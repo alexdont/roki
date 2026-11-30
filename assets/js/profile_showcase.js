@@ -134,7 +134,12 @@ export const ProfileShowcase = {
     draw({ loading: true })
     this.pushEvent("item_details", { type: it.type, id: it.id, href: it.href }, (d) => { if (this.vw === vw) draw(d) })
     if (this.view === "3d") {
-      load3d().then((m) => { if (this.vw === vw) this.vcase = m.viewerCase(stage, it) }).catch(() => {})
+      load3d().then((m) => {
+        if (this.vw !== vw) return
+        this.vcase = m.viewerCase(stage, it)
+        const hint = Object.assign(document.createElement("div"), { className: "vhint", textContent: "Drag to turn · click to close or open" })
+        stage.appendChild(hint)
+      }).catch(() => {})
     } else if (it.poster) {
       stage.innerHTML = `<img src="${esc(it.poster.replace("/w342/", "/w500/"))}" alt="">`
     }
@@ -145,7 +150,7 @@ export const ProfileShowcase = {
       if (t.closest("a")) return this.close(true)
       if (t.closest(".vinfo") && t !== info) return
       if (t.tagName === "IMG" && t.closest(".vstage")) return
-      if (t.tagName === "CANVAS" && this.vcase) { if (this.vcase.wasDrag()) return; if (this.vcase.onCase(e)) return }
+      if (t.tagName === "CANVAS" && this.vcase) { if (this.vcase.wasDrag()) return; if (this.vcase.onCase(e)) { this.vcase.toggle?.(); return } }
       this.close()
     })
   },

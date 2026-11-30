@@ -722,7 +722,8 @@ export function viewerCase(el, it) {
   const V = viewer3d(el)
   const c = motion(fullCase(it, 0)); V.scene.add(c.g)
   c.pos.set(0.4, -2.6, -1.5); c.rot.set(0.3, -1.6, 0.1); V.yawT = 0; V.c = c
-  discArt(c); const t = setTimeout(() => { if (V.c === c) c.tlid = c.book ? -2.75 : -2.55 }, 1300)
+  const OPEN = c.book ? -2.75 : -2.55
+  discArt(c); let t = setTimeout(() => { if (V.c === c) c.tlid = OPEN }, 1300)
   picture(it.poster).then((p) => {
     if (!p || V.c !== c) return
     V.tint.color.copy(toColor(p.pal.light))
@@ -734,6 +735,15 @@ export function viewerCase(el, it) {
   return {
     onCase: (e) => V.onCase(e),
     wasDrag: () => { const w = V.wasDrag; V.wasDrag = false; return w },
+    // A click on the case (not a turn of it) shuts the lid, the cover turned to face you; another
+    // opens it again. The lid's own spring makes the movement.
+    toggle() {
+      clearTimeout(t); t = null
+      const shut = c.tlid !== 0
+      c.tlid = shut ? 0 : OPEN
+      if (shut) V.yawT = -0.12
+      return shut
+    },
     destroy() { clearTimeout(t); cancelAnimationFrame(V.raf); V.r.dispose(); V.r.forceContextLoss?.(); V.r.domElement.remove() },
   }
 }

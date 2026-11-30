@@ -1680,3 +1680,6 @@ body.showcase-open { overflow: hidden; }
   #showcase.is-3d section[aria-label="Where it was made"] { flex: 2 1 0; }
   #showcase.is-3d section[aria-label="Ratings"] { flex: 3 1 0; }
 }
+
+.showcase-viewer .vhint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; pointer-events: none;
+  font: 500 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: rgb(255 255 255 / .38); }
