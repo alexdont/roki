@@ -333,7 +333,7 @@ defmodule Roki.Watch.Resolver do
   defp prioritise(sources, %{episode: episode} = ctx) when is_integer(episode) do
     {other, mine} =
       Enum.split_with(sources, fn s ->
-        not Laev.Episodes.pack?(s.name) and Laev.Episodes.wrong_numbering?(s.name, ctx)
+        not Laev.Episodes.pack?(s.name) and Laev.Episodes.wrong_numbering?(s.name, laev_ctx(ctx))
       end)
 
     tier = fn s ->
@@ -691,10 +691,29 @@ defmodule Roki.Watch.Resolver do
 
   defp names_season?(_name, _season), do: false
 
-  defp probe_opts(opts, %{anime: true} = ctx), do: Keyword.put(opts, :ctx, ctx)
+  defp probe_opts(opts, %{anime: true} = ctx) do
+    case laev_ctx(ctx) do
+      ^ctx -> Keyword.put(opts, :ctx, ctx)
+      asked -> opts |> Keyword.put(:ctx, asked) |> Keyword.put(:season, ctx.season)
+    end
+  end
 
   defp probe_opts(opts, ctx),
     do: opts |> Keyword.put(:ctx, ctx) |> Keyword.put(:season, ctx.season)
+
+  # The context laev checks a file against. For anime laev assumes that an episode numbered alike
+  # on TMDB and on MyAnimeList is in the first season ("S01E03" right, "S02E03" another episode)
+  # — true for a show in cours, wrong for an anime TMDB splits into seasons as MAL does:
+  # Cyberpunk: Edgerunners 2 is TMDB season 2 and MAL 61990, both numbering 1..10, and every
+  # "S02E03" was refused while season 1's "S01E03" played (2026-11-29). Asked without the TMDB
+  # number, laev wants a season other than the first; given the season, its file picker takes
+  # this season's file out of a pack of several ("[S01-02]").
+  @doc false
+  def laev_ctx(%{anime: true, season: s, episode: e, tmdb_episode: e} = ctx)
+      when is_integer(s) and s > 1 and is_integer(e),
+      do: %{ctx | tmdb_episode: nil}
+
+  def laev_ctx(ctx), do: ctx
 
   defp needs_reencode(source, {:ok, stream} = result, caps) do
     cond do

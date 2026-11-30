@@ -14,8 +14,9 @@ defmodule Roki.Watch.SourceCache do
   """
 
   # Bumped when what is stored changes meaning; older entries are not served. (2: a pack is only
-  # playable if the file picked in it really is the episode — earlier lists could hold the wrong one.)
-  @version 2
+  # playable if the file picked in it really is the episode — earlier lists could hold the wrong one.
+  # 3: a later anime season no longer takes the first season's batches — Edgerunners 2, 2026-11-30.)
+  @version 3
 
   def hours(web), do: configured_hours(web)
 

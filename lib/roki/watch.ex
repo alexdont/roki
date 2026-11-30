@@ -1071,7 +1071,25 @@ defmodule Roki.Watch do
              )
            end) do
       # Whether an episode is out is counted at the time of asking, not of keeping.
-      {:ok, Enum.map(eps, &Map.put(&1, :aired?, is_binary(&1.air_date) and &1.air_date <= today))}
+      eps = Enum.map(eps, &Map.put(&1, :aired?, is_binary(&1.air_date) and &1.air_date <= today))
+      {:ok, anime_air_dates(eps, tv_id, season, uuid)}
+    end
+  end
+
+  # An anime season still airing: AniList's dates over TMDB's, which can be days late for a
+  # simulcast (`Roki.AnimeAiring`). Only asked while some episode reads as not out yet.
+  defp anime_air_dates(eps, tv_id, season, uuid) do
+    if Enum.any?(eps, &(not &1.aired?)) do
+      parts =
+        try do
+          Roki.Laev.public(uuid, fn -> Laev.Anime.Parts.parts(tv_id, season) end)
+        rescue
+          _ -> []
+        end
+
+      Roki.AnimeAiring.overlay(eps, if(is_list(parts), do: parts, else: []))
+    else
+      eps
     end
   end
 
@@ -1266,10 +1284,22 @@ defmodule Roki.Watch do
         Sources.anime_episode_search(name, local,
           anidb_id: Laev.AnimeMap.anidb(mal),
           kitsu_id: Laev.AnimeMap.kitsu_id(mal),
-          search_title: name
+          # laev reads the season wanted from the entry's name ("2nd Season"); "Cyberpunk:
+          # Edgerunners 2" reads as the first, and its "S02E03" releases were dropped. When
+          # TMDB's season is the entry's, the season is said outright.
+          search_title:
+            if(episode == local and is_integer(season) and season > 1,
+              do: "#{name} Season #{season}",
+              else: name
+            )
         )
 
-      {:ok, %{query: name, sources: Sources.rank(Enum.uniq_by(found, & &1.hash))}}
+      sources =
+        found
+        |> Enum.uniq_by(& &1.hash)
+        |> Enum.filter(&anime_release_ok?(&1, t, season, episode == local && name))
+
+      {:ok, %{query: name, sources: Sources.rank(sources)}}
     else
       search_sources(%{t | anime?: false}, season, episode, uuid)
     end
@@ -1298,6 +1328,53 @@ defmodule Roki.Watch do
       {:ok, %{query: q, sources: finish(found ++ extra ++ scene ++ packs, t, :tv)}}
     end
   end
+
+  # A text search for an anime brings back whatever names a word of it ("Ken to Maou no
+  # Cyberpunk" for Cyberpunk: Edgerunners) and every season of it: the release must name this
+  # title (Torrentio answers by id, so its releases already do), and when TMDB's season is the
+  # MAL entry's (`entry` is that entry's name, nil for a season in cours) it must not be another
+  # season's. A later season must also say it is this one — by number ("Season 2", "S02",
+  # "S01-02") or by the entry's own name ("Edgerunners 2") — or it is the first season's batch,
+  # whose "- 03" passes for this season's third episode.
+  @doc false
+  def anime_release_ok?(%{name: name} = source, t, season, entry) do
+    named? =
+      String.starts_with?(source[:provider] || "", "Torrentio") or
+        Sources.release_ok?(name, t.search.accept, nil, :tv)
+
+    named? and anime_season_ok?(name, season, entry)
+  end
+
+  @doc false
+  def anime_season_ok?(_name, _season, entry) when not is_binary(entry), do: true
+  def anime_season_ok?(_name, season, _entry) when not is_integer(season), do: true
+
+  def anime_season_ok?(name, season, entry) do
+    case seasons_named(name) do
+      [] -> season == 1 or squash(name) =~ squash(entry)
+      ranges -> Enum.any?(ranges, fn {a, b} -> season in a..b//1 end)
+    end
+  end
+
+  # The seasons a release says it holds: "S02", "S01-02", "S01-S03", "Season 2", "2nd Season",
+  # "[S1 Fin]"; an episode's "S02E03" names its season too.
+  defp seasons_named(name) do
+    ranges =
+      Regex.scan(~r/\bS(\d{1,2})(?:\s*[-~–]\s*S?(\d{1,2}))?(?=E\d|\b)/i, name)
+      |> Enum.map(fn
+        [_, a, b] when b != "" -> {String.to_integer(a), String.to_integer(b)}
+        [_, a | _] -> {String.to_integer(a), String.to_integer(a)}
+      end)
+
+    words =
+      Regex.scan(~r/\bseason\s*0?(\d{1,2})\b|\b(\d)(?:st|nd|rd|th)\s+season\b/i, name)
+      |> Enum.map(fn m -> m |> Enum.drop(1) |> Enum.find(&(&1 != "")) |> String.to_integer() end)
+      |> Enum.map(&{&1, &1})
+
+    ranges ++ words
+  end
+
+  defp squash(s), do: s |> String.downcase() |> String.replace(~r/[^\p{L}\p{N}]+/u, "")
 
   # An episode few releases are named for (a later episode of a season released in parts is often
   # only inside the whole-season download) is also looked for among the season packs; the file
