@@ -1001,24 +1001,46 @@ defmodule Roki.Watch do
   # Nothing happens without a MyAnimeList login, and a failure never reaches the page.
   defp scrobble(uuid, ctxs) do
     Task.start(fn ->
-      Roki.Laev.run(uuid, fn ->
-        if Laev.MAL.authenticated?() do
-          ctxs
-          |> Enum.filter(&(is_integer(&1[:mal_id]) and is_integer(&1[:episode])))
-          |> Enum.group_by(& &1.mal_id, & &1.episode)
-          |> Enum.each(fn {mal, eps} ->
-            Laev.MAL.set_progress(mal, Enum.max(eps), Laev.Anime.episodes(mal))
-          end)
-        end
-      end)
+      changed? =
+        Roki.Laev.run(uuid, fn ->
+          if Laev.MAL.authenticated?() do
+            ctxs
+            |> Enum.filter(&(is_integer(&1[:mal_id]) and is_integer(&1[:episode])))
+            |> Enum.group_by(& &1.mal_id, & &1.episode)
+            |> Enum.map(fn {mal, eps} ->
+              Laev.MAL.set_progress(mal, Enum.max(eps), Laev.Anime.episodes(mal))
+              |> follow_list(mal)
+            end)
+            |> Enum.any?()
+          end
+        end)
 
       date_finished_seasons(uuid, ctxs)
+      # laev's copy of the list moved: the stats, the profile and the other devices hear of it.
+      if changed?, do: library_changed(uuid)
     end)
 
     :ok
   rescue
     _ -> :ok
   end
+
+  # What MyAnimeList now says goes into laev's copy of the list too, which is what the site reads
+  # (the shelves, the stats' dates): Overgeared stayed "Plan to watch" here with ten episodes
+  # marked while MyAnimeList said Watching 10/12 (2026-11-30). `set_status` stamps the entry as
+  # watched now.
+  @doc false
+  def follow_list({:ok, %{status: status}}, mal) when is_binary(status) do
+    if Laev.Anime.get(mal) == nil, do: Laev.Anime.learn(mal)
+
+    case Laev.Anime.get(mal) do
+      %{status: ^status} -> false
+      %{} -> Laev.Anime.set_status(mal, status) && true
+      _ -> false
+    end
+  end
+
+  def follow_list(_answer, _mal), do: false
 
   # A season whose last episode has just been marked is watched *today*, and that is kept
   # (`Profile.set_season_date_once/5`): rating the season later, or marking more of it, never moves
