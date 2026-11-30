@@ -237,7 +237,12 @@ function step(c, dt) {
   for (const ax of ["x", "y", "z"]) { ;[c.pos[ax], c.vel[ax]] = spring(c.pos[ax], c.vel[ax], c.tpos[ax], dt); ;[c.rot[ax], c.rvel[ax]] = spring(c.rot[ax], c.rvel[ax], c.trot[ax], dt, 110) }
   c.hover += (c.thover - c.hover) * (1 - Math.exp(-dt * 14))
   c.g.position.copy(c.pos); c.g.rotation.set(c.rot.x, c.rot.y, c.rot.z, "YXZ")
-  if (c.full) { ;[c.lid, c.lvel] = spring(c.lid, c.lvel, c.tlid, dt, 70); c.hinge.rotation.y = c.lid; if (c.disc && c.lid < -0.4) { c.spin += dt * 2.2; c.disc.rotation.z = -c.spin } }
+  if (c.full) {
+    ;[c.lid, c.lvel] = spring(c.lid, c.lvel, c.tlid, dt, 70)
+    // Shut is a stop, not a target to swing past: the spring overshot by ~0.2 rad and the lid went
+    // into the tray (the disc, the book's pages). It meets the edge and gives a small bounce.
+    if (c.lid > 0) { c.lid = 0; c.lvel = c.lvel > 0.4 ? -c.lvel * 0.12 : 0 }
+    c.hinge.rotation.y = c.lid; if (c.disc && c.lid < -0.4) { c.spin += dt * 2.2; c.disc.rotation.z = -c.spin } }
 }
 
 // ── a stage: one canvas, its scene and lights, the cases in an arrangement ────────────────
