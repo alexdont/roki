@@ -805,15 +805,17 @@ defmodule Roki.Watch do
 
   @doc "Mark a film or one episode watched, or clear the mark. Sent to the user's other devices."
   def set_watched(uuid, title, season, episode, watched?, opts \\ []) do
-    ctx =
+    {ctx, fresh} =
       Roki.Laev.run(uuid, fn ->
         ctx = build_ctx(title, season, episode)
+        fresh = if watched?, do: fresh_marks([ctx]), else: []
         Laev.Position.set_watched(ctx, watched?)
-        ctx
+        {ctx, fresh}
       end)
 
     if watched? do
       scrobble(uuid, [ctx])
+      add_marked_time(uuid, title, fresh)
       # One film or episode marked on its own (after an external player, say) is a finish.
       Roki.Activity.record(uuid, ctx, "finished")
     else
@@ -841,17 +843,17 @@ defmodule Roki.Watch do
   progress is linked with (`Roki.Link`) unless `solo: true` or `mirrored: true` is given.
   """
   def set_many_watched(uuid, title, pairs, watched?, opts \\ []) do
-    ctxs =
+    {ctxs, fresh} =
       Roki.Laev.run(uuid, fn ->
-        for {s, e} <- pairs do
-          ctx = build_ctx(title, s, e)
-          Laev.Position.set_watched(ctx, watched?)
-          ctx
-        end
+        ctxs = for {s, e} <- pairs, do: build_ctx(title, s, e)
+        fresh = if watched?, do: fresh_marks(ctxs), else: []
+        for ctx <- ctxs, do: Laev.Position.set_watched(ctx, watched?)
+        {ctxs, fresh}
       end)
 
     if watched? do
       scrobble(uuid, ctxs)
+      add_marked_time(uuid, title, fresh)
     else
       for {s, e} <- pairs,
           do: Roki.Activity.retract(uuid, title.type, title.id, ["finished", "backdated"], s, e)
@@ -861,6 +863,61 @@ defmodule Roki.Watch do
     if watched? and title.type == "tv", do: Roki.Link.mirror(uuid, title.id, pairs, opts)
 
     library_changed(uuid)
+  end
+
+  # ── marked time on the day ──────────────────────────────────────────
+
+  # A mark made by hand is watching done today (an external player, a TV, a cinema): its running
+  # time goes into the day log the heatmap, the weekday chart and the streaks are made of — less
+  # whatever playback already put there. Only marks that are new count, and a marking worth more
+  # than half a day is history being caught up, not today, and adds nothing to the day.
+  @marked_day_cap 12 * 3600
+
+  # Before marking (inside the scope): the ones not watched yet, with what playback already logged.
+  defp fresh_marks(ctxs) do
+    for ctx <- ctxs, not Laev.Position.finished?(ctx) do
+      {ctx, (Laev.Position.played(ctx) || %{})[:watched] || 0}
+    end
+  end
+
+  defp add_marked_time(_uuid, _title, []), do: :ok
+
+  defp add_marked_time(uuid, title, fresh) do
+    Task.start(fn ->
+      lengths = mark_lengths(uuid, title, Enum.map(fresh, &elem(&1, 0)))
+
+      seconds =
+        marked_seconds(Enum.zip_with(lengths, fresh, fn len, {_ctx, played} -> {len, played} end))
+
+      if seconds > 0 do
+        Roki.Laev.run(uuid, fn ->
+          File.write(Laev.Position.log_file(), "#{Laev.Days.today()} #{seconds}\n", [:append])
+          Roki.Laev.serial(&Laev.Sync.live_push/0)
+        end)
+
+        Roki.Stats.forget(uuid)
+      end
+    end)
+
+    :ok
+  rescue
+    _ -> :ok
+  end
+
+  @doc false
+  # `[{length, already_played}]` in seconds → what goes on today: the unplayed rest of each, or
+  # nothing when the whole is more than half a day (a backfill).
+  def marked_seconds(entries) do
+    total = entries |> Enum.map(fn {len, played} -> max(len - played, 0) end) |> Enum.sum()
+    if total > @marked_day_cap, do: 0, else: total
+  end
+
+  defp mark_lengths(_uuid, %{type: "movie"} = title, ctxs),
+    do: for(_ <- ctxs, do: (title[:minutes] || 0) * 60)
+
+  defp mark_lengths(uuid, title, ctxs) do
+    pairs = for c <- ctxs, do: {c.season, c[:tmdb_episode] || c.episode}
+    for {_s, _e, minutes} <- episode_minutes(uuid, title, pairs), do: minutes * 60
   end
 
   @doc """
