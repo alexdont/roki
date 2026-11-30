@@ -414,11 +414,10 @@ defmodule RokiWeb.ProfileLive do
   # Which shelves a page shows. A visitor sees the ones with something on them. Manga also
   # needs a signed-in viewer: the covers that are not in the media library are fetched from the
   # sources by this site, which only does that for someone signed in.
-  defp show_shelf?(:manga, owner?, viewer, favorites),
-    do: viewer != nil and (favorites == nil or owner? or (favorites[:manga] || []) != [])
-
-  defp show_shelf?(kind, owner?, _viewer, favorites),
-    do: favorites == nil or owner? or (favorites[kind] || []) != []
+  # Every shelf shows, an empty one as its placeholder (so the two-by-two stays even); manga only
+  # to someone signed in.
+  defp show_shelf?(:manga, _owner?, viewer, _favorites), do: viewer != nil
+  defp show_shelf?(_kind, _owner?, _viewer, _favorites), do: true
 
   defp on_shelf_keys(favorites, kind) do
     for i <- (favorites || %{})[kind] || [], into: MapSet.new() do
@@ -641,6 +640,7 @@ defmodule RokiWeb.ProfileLive do
               stats={@stats}
               watched={@watched}
               kinds={@kinds}
+              owner?={@owner?}
             />
             <%!-- On a wide screen it sits on the banner's right, level with the numbers; below that
                   it follows them. --%>
@@ -751,14 +751,31 @@ defmodule RokiWeb.ProfileLive do
                 label={shelf_title(@profile, kind, label)}
                 ranked?={Profile.ranked?(@profile, kind)}
               />
-              <p
+              <%!-- An empty shelf: the outlines of the cases it will hold, and what to do about it. --%>
+              <div
                 :if={@shelf != kind and @favorites != nil and (@favorites[kind] || []) == []}
-                class="text-sm text-base-content/50"
+                class="showcase-empty"
               >
-                {if @owner?,
-                  do: "Nothing on this shelf yet. Press Edit to add what you loved.",
-                  else: "Nothing here yet."}
-              </p>
+                <ul aria-hidden="true">
+                  <li :for={_ <- 1..5}></li>
+                </ul>
+                <div class="msg">
+                  <p>
+                    {if @owner?,
+                      do: "Nothing on this shelf yet",
+                      else: "No #{String.downcase(shelf_title(@profile, kind, label))} picked yet"}
+                  </p>
+                  <button
+                    :if={@owner?}
+                    type="button"
+                    phx-click="shelf_edit"
+                    phx-value-kind={kind}
+                    class="btn btn-primary btn-sm rounded-full"
+                  >
+                    <.icon name="hero-plus" class="h-4 w-4" /> Add favorites
+                  </button>
+                </div>
+              </div>
 
               <%!-- Editing: a cross in a corner takes one off, the grip along the bottom drags it to
                 a new place, and the empty places open the picker. --%>
@@ -894,6 +911,7 @@ defmodule RokiWeb.ProfileLive do
   attr :stats, :any, default: nil
   attr :watched, :any, default: nil
   attr :kinds, :any, default: nil
+  attr :owner?, :boolean, default: false
 
   # The numbers by weight (the profile lab's): the hours as the headline in the serif, the days
   # under it; then the titles, what they are made of with a dot of each kind's colour, the
@@ -915,7 +933,12 @@ defmodule RokiWeb.ProfileLive do
 
     ~H"""
     <div class="showcase-numbers">
-      <div class="hero-num">
+      <%!-- The owner's hours open their stats (the page is theirs alone). --%>
+      <.link :if={@owner?} navigate={"/u/#{@username}/stats"} class="hero-num">
+        <b>{if @hours, do: "#{thousands(@hours)} hours", else: "…"}</b>
+        <span :if={@days}>of watching · {thousands(@days)} days</span>
+      </.link>
+      <div :if={!@owner?} class="hero-num">
         <b>{if @hours, do: "#{thousands(@hours)} hours", else: "…"}</b>
         <span :if={@days}>of watching · {thousands(@days)} days</span>
       </div>
@@ -937,7 +960,12 @@ defmodule RokiWeb.ProfileLive do
         >
           <i :for={{_k, _l, color, n} <- @parts} style={"flex: #{n}; background: #{color}"}></i>
         </div>
-        <.link navigate={"/u/#{@username}/watched"} class="seeall">See everything watched →</.link>
+        <div class="seealls">
+          <.link navigate={"/u/#{@username}/watched"} class="seeall">See everything watched →</.link>
+          <.link :if={@owner?} navigate={"/u/#{@username}/stats"} class="seeall">
+            Your stats →
+          </.link>
+        </div>
       </div>
     </div>
     """
@@ -1034,7 +1062,8 @@ defmodule RokiWeb.ProfileLive do
         </div>
       </button>
       <%!-- 3D: the globe is drawn here (ProfileShowcase); hidden in Simple. --%>
-      <div :if={!@loading?} id="globe-slot" class="showcase-globe" data-globe phx-update="ignore"></div>
+      <div :if={!@loading?} id="globe-slot" class="showcase-globe" data-globe phx-update="ignore">
+      </div>
       <p :if={@loading?} class="flex h-4 items-center" aria-hidden="true">
         <span class="h-2.5 w-2/3 animate-pulse rounded-full bg-white/15"></span>
       </p>
@@ -1243,7 +1272,15 @@ defmodule RokiWeb.ProfileLive do
       </div>
 
       <%!-- 3D: the piles of cases are drawn here (ProfileShowcase); hidden in Simple. --%>
-      <div :if={@b} id="piles-slot" class="showcase-piles" data-piles data-kind={@kind} phx-update="ignore"></div>
+      <div
+        :if={@b}
+        id="piles-slot"
+        class="showcase-piles"
+        data-piles
+        data-kind={@kind}
+        phx-update="ignore"
+      >
+      </div>
       <div :if={@b} class="showcase-bars">
         <ol class="flex h-20 items-end gap-0.5 sm:h-28 sm:gap-1">
           <li

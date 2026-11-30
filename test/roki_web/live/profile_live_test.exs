@@ -27,8 +27,10 @@ defmodule RokiWeb.ProfileLiveTest do
     {:ok, view, html} = live(conn, "/u/quietone/profile")
     assert html =~ "quietone"
     assert html =~ "written anything here yet"
-    # Empty shelves are the owner's to see, not a visitor's.
-    refute render_async(view, 3000) =~ "Favorite Movies"
+    # An empty shelf shows a visitor its placeholder (no button: it is not theirs to fill).
+    html = render_async(view, 3000)
+    assert html =~ "No favorite movies picked yet"
+    refute html =~ "Add favorites"
   end
 
   test "the owner writes the words where they go, and the rest from the banner's button", %{
@@ -74,9 +76,9 @@ defmodule RokiWeb.ProfileLiveTest do
     assert html =~ "Favorite Movies"
     assert html =~ "Nothing on this shelf yet"
 
-    # A visitor sees only the shelves with something on them.
+    # A visitor sees the empty shelves as placeholders.
     {:ok, visitor, _} = live(conn, "/u/shelfowner/profile")
-    refute render_async(visitor) =~ "Favorite Movies"
+    assert render_async(visitor, 3000) =~ "No favorite movies picked yet"
 
     assert {:ok, favs} = Roki.Profile.add_favorite(user.uuid, :movie, {"movie", 10_331}, "Easy A")
     assert [%{title: "Easy A", position: 1, badge: "#1"}] = favs.movie
@@ -195,7 +197,10 @@ defmodule RokiWeb.ProfileLiveTest do
 
     {:ok, view, _} = live(signed_in(user), "/u/shelfedit/profile")
     render_async(view, 3000)
-    view |> element("button[phx-click=shelf_edit][phx-value-kind=movie]") |> render_click()
+
+    view
+    |> element(".showcase-shelf-head button[phx-click=shelf_edit][phx-value-kind=movie]")
+    |> render_click()
 
     # Ten empty places, each one opens the picker; the grid is the drag hook's.
     assert has_element?(

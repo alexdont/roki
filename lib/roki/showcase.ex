@@ -25,7 +25,9 @@ defmodule Roki.Showcase do
         type: i.type,
         id: i.id,
         title: i.title,
-        poster: i.poster,
+        # The site's own copy (same origin): a 3D case's picture is a WebGL texture, which a
+        # cross-origin picture can fail to become on a phone (grey cases).
+        poster: Roki.Images.local(i.poster),
         year: i[:year],
         at: i.at,
         score: Map.get(scores, {i.type, i.id})
@@ -42,7 +44,7 @@ defmodule Roki.Showcase do
            type: i.type || "manga",
            id: i.id || i[:mal_id],
            title: i.title,
-           poster: i[:poster],
+           poster: Roki.Images.local(i[:poster]),
            position: i[:position],
            score: Map.get(scores, {i.type, i.id}),
            href: RokiWeb.PosterComponents.href(i)

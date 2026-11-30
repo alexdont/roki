@@ -50,20 +50,36 @@ function pal(main, lively) {
 }
 const toColor = (() => { const c = document.createElement("canvas").getContext("2d"); return (css) => { c.fillStyle = "#000"; c.fillStyle = css; c.fillRect(0, 0, 1, 1); const [r, g, b] = c.getImageData(0, 0, 1, 1).data; return new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace) } })()
 
+const PHONE = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 820
 // One picture per address for the whole page: the image, its texture and its palette.
 const pictures = new Map()
+// A picture that fails (a phone's connection drops one, Safari's cache refuses one taken without
+// CORS for the page's own <img>) is asked again, a little later each time, the last time under
+// another address; one that never comes is forgotten, so the next ask tries afresh.
 function picture(url) {
   if (!url) return Promise.resolve(null)
-  if (!pictures.has(url)) pictures.set(url, new Promise((res) => {
-    const img = new Image(); img.crossOrigin = "anonymous"; img.decoding = "async"
-    img.onload = () => {
-      let tex = null
-      if (THREE) { tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true }
-      res({ img, tex, pal: paletteOf(img) })
+  if (!pictures.has(url)) {
+    const load = (src) => new Promise((res) => {
+      const img = new Image(); img.crossOrigin = "anonymous"
+      img.onload = () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(() => res(img))
+      img.onerror = () => res(null)
+      img.src = src
+    })
+    const attempt = async () => {
+      for (let n = 0; n < 4; n++) {
+        if (n) await new Promise((r) => setTimeout(r, 700 * n))
+        const img = await load(n < 3 ? url : url + (url.includes("?") ? "&" : "?") + "r=" + Date.now())
+        if (img && img.naturalWidth) {
+          let tex = null
+          if (THREE) { tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true }
+          return { img, tex, pal: paletteOf(img) }
+        }
+      }
+      pictures.delete(url)
+      return null
     }
-    img.onerror = () => res(null)
-    img.src = url
-  }))
+    pictures.set(url, attempt())
+  }
   return pictures.get(url)
 }
 function spineTexture(item, p) {
@@ -229,8 +245,9 @@ let stages = []
 class Stage {
   constructor(el, opts) {
     this.el = el; this.opts = opts; this.cases = []; this.out = null; this.pointer = { x: 0, y: 0, in: false }
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" })
+    // A phone holds several of these at once: a lighter canvas and shadow keep them all alive.
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.5 : 2))
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace; this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     el.appendChild(this.renderer.domElement)
@@ -238,7 +255,7 @@ class Stage {
     this.camera = new THREE.PerspectiveCamera(opts.fov || 32, 1, 0.1, 200)
     this.scene.add(new THREE.HemisphereLight(0xcfd6ff, 0x1a1410, 0.6))
     const key = new THREE.DirectionalLight(0xfff1de, 2.2); key.position.set(-4, 8, 6); key.castShadow = true
-    key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02
+    key.shadow.mapSize.set(PHONE ? 512 : 1024, PHONE ? 512 : 1024); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02
     Object.assign(key.shadow.camera, { left: -10, right: 10, top: 8, bottom: -4, near: 1, far: 30 })
     this.key = key; this.scene.add(key, key.target)
     const rim = new THREE.DirectionalLight(0x8fb4ff, 0.6); rim.position.set(6, 3, -5); this.scene.add(rim)
@@ -270,14 +287,24 @@ class Stage {
   }
   bindInput() {
     const cv = this.renderer.domElement
+    // A drag's step is measured here (touch has no `movementX` in Safari, which is why a finger
+    // barely turned the ring). The canvas lets the page scroll up and down (`pan-y`); sideways
+    // is the ring's. A touch looks straight on: the camera does not lean after a finger.
     let down = null, dragged = false
-    cv.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, moved: 0 } })
+    cv.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, last: e.clientX, moved: 0 }; this.dragging = true; this.touched = performance.now() })
     cv.addEventListener("pointermove", (e) => {
-      const r = cv.getBoundingClientRect(); this.pointer = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: ((e.clientY - r.top) / r.height) * 2 - 1, in: true }
-      if (down) { const dx = e.clientX - down.x; down.moved = Math.max(down.moved, Math.abs(dx)); this.opts.drag?.call(this, e.movementX || 0, dx) }
+      const r = cv.getBoundingClientRect()
+      this.pointer = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: ((e.clientY - r.top) / r.height) * 2 - 1, in: e.pointerType === "mouse" }
+      if (down) {
+        const step = e.clientX - down.last; down.last = e.clientX
+        down.moved = Math.max(down.moved, Math.abs(e.clientX - down.x))
+        this.opts.drag?.call(this, step * (e.pointerType === "mouse" ? 1 : 1.6), e.clientX - down.x)
+      }
       if (e.pointerType === "mouse" && (!down || down.moved < 6)) this.hover(this.pick(e))
     })
-    cv.addEventListener("pointerup", () => { dragged = !!(down && down.moved > 6); down = null })
+    const end = () => { dragged = !!(down && down.moved > 6); down = null; this.dragging = false; this.touched = performance.now() }
+    cv.addEventListener("pointerup", end)
+    cv.addEventListener("pointercancel", () => { down = null; this.dragging = false })
     cv.addEventListener("pointerleave", () => { this.pointer.in = false; this.hover(null) })
     cv.addEventListener("click", (e) => { if (dragged) { dragged = false; return } this.click(this.pick(e)) })
     cv.addEventListener("wheel", (e) => { if (this.opts.wheel) { this.opts.wheel.call(this, e); } }, { passive: true })
@@ -358,13 +385,19 @@ function carousel(el, items, label = "recently watched", mode = "ring", wide = f
       if (mode === "arc") {
         // Cases at even steps along a gentle curve; `slide` moves them along it, settling on one.
         slide += slideV; slideV *= 0.9
-        if (Math.abs(slideV) < 0.002 && !this.pointer.in) slide += (Math.round(slide) - slide) * 0.08
-        if (!this.pointer.in && !this.out) slideV += 0.0006
+        // A few cases (a short shelf) all fit: they stand centred, a drag only sways them and
+        // they spring back; more slide along and wrap round.
+        const few = n < 5
+        if (few) { if (!this.dragging) slide += (0 - slide) * 0.08; slide = Math.max(-0.6, Math.min(0.6, slide)) }
+        else {
+          if (Math.abs(slideV) < 0.002 && !this.pointer.in) slide += (Math.round(slide) - slide) * 0.08
+          if (!this.pointer.in && !this.out) slideV += 0.0006
+        }
         const gap = W + 0.25
         const viewW = 2 * this.tPos.z * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * this.camera.aspect
         this.cases.forEach((c, i) => {
           if (c === this.out) return
-          let k = i - slide; k = ((k % n) + n * 1.5) % n - n / 2          // wraps round, centred
+          let k = i - slide; k = few ? i - (n - 1) / 2 - slide : ((k % n) + n * 1.5) % n - n / 2          // wraps round, centred
           const x = k * gap, z = -Math.pow(Math.abs(k), 1.6) * 0.18 + c.hover * 0.5
           c.tpos.set(x, H / 2 + 0.04, z); c.trot.set(0, -Math.sign(k) * Math.min(0.9, Math.abs(k) * 0.16), 0)
           c.g.visible = Math.abs(x) < viewW / 2 + gap * 1.5
@@ -376,7 +409,7 @@ function carousel(el, items, label = "recently watched", mode = "ring", wide = f
       // is hovered or the ring is being dragged, and for a moment after; a drag's fling coasts.
       const now = performance.now(), dtR = Math.min(0.05, (now - (this.lastT || now)) / 1000); this.lastT = now
       const held = this.cases.some((c) => c.thover > 0) || this.dragging || now - (this.touched || 0) < 1500
-      ring += ringV; ringV *= Math.pow(0.92, dtR * 60)
+      if (!this.dragging) ring += ringV; ringV *= Math.pow(0.92, dtR * 60)
       if (!held && !this.out) ring += 0.16 * dtR
       if (mode === "inside") {
         // A big ring with the camera at its middle: the cases face in, round you.
@@ -410,7 +443,11 @@ function carousel(el, items, label = "recently watched", mode = "ring", wide = f
       // of its box instead of floating in the middle of empty space.
       if (!wide && mode === "ring" && this.el.clientWidth < 700) this.tLook.y -= 0.3
     },
-    drag(mx) { this.touched = performance.now(); if (mode === "arc") slideV = -mx * 0.02; else ringV = mx * (mode === "inside" ? -0.0015 : 0.0025) },
+    drag(mx) {
+      this.touched = performance.now()
+      if (mode === "arc") slideV = -mx * 0.02
+      else { const k = mode === "inside" ? -0.0015 : 0.0025; ring += mx * k; ringV = ringV * 0.5 + mx * k * 0.5 }
+    },
     wheel(e) { if (!e.deltaX) return; this.touched = performance.now(); if (mode === "arc") slideV += e.deltaX * 0.002; else ringV += e.deltaX * -0.0003 },
   })
   const order = mode === "two" ? [...rows[0], ...rows[1]] : items
@@ -446,7 +483,7 @@ function viewer3d(vstage) {
   }
   r.domElement.addEventListener("pointerdown", (e) => { if (st.onCase(e)) { st.drag = { x: e.clientX, yaw: st.yawT, moved: 0 }; r.domElement.setPointerCapture(e.pointerId) } })
   r.domElement.addEventListener("pointermove", (e) => {
-    if (st.drag) { st.drag.moved += Math.abs(e.movementX); st.yawT = st.drag.yaw + (e.clientX - st.drag.x) * 0.008 }
+    if (st.drag) { st.drag.moved = Math.max(st.drag.moved, Math.abs(e.clientX - st.drag.x)); st.yawT = st.drag.yaw + (e.clientX - st.drag.x) * 0.008 }
     r.domElement.style.cursor = st.drag ? "grabbing" : st.onCase(e) ? "grab" : "default"
   })
   r.domElement.addEventListener("pointerup", () => { st.wasDrag = !!(st.drag && st.drag.moved > 4); st.drag = null })
@@ -525,7 +562,7 @@ async function globe(el) {
   r.domElement.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, yaw, pitch, moved: 0 } })
   addEventListener("pointerup", () => { setTimeout(() => { drag = null }, 0) })
   r.domElement.addEventListener("pointermove", (e) => {
-    if (drag && e.buttons) { drag.moved += Math.abs(e.movementX) + Math.abs(e.movementY); yaw = drag.yaw + (e.clientX - drag.x) * 0.008; pitch = Math.max(-1.1, Math.min(1.1, drag.pitch + (e.clientY - drag.y) * 0.006)); idle = 0 }
+    if (drag && (e.buttons || e.pointerType !== "mouse")) { drag.moved = Math.max(drag.moved, Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y)); yaw = drag.yaw + (e.clientX - drag.x) * 0.008; pitch = Math.max(-1.1, Math.min(1.1, drag.pitch + (e.clientY - drag.y) * 0.006)); idle = 0 }
     hover = pickAt(e); const b = r.domElement.getBoundingClientRect()
     tip.hidden = !hover; if (hover) { tip.innerHTML = `${esc(hover.name)} <b>${hover.n}</b>`; tip.style.left = `${e.clientX - b.left}px`; tip.style.top = `${e.clientY - b.top}px` }
     r.domElement.style.cursor = drag && e.buttons ? "grabbing" : hover?.n ? "pointer" : "grab"
@@ -658,7 +695,9 @@ export function mount(root, opts) {
   for (const el of root.querySelectorAll("[data-stage]")) {
     const k = el.dataset.stage
     if (k === "recent") { if (recent.length) carousel(el, recent, "recently watched", "ring", true) }
-    else if ((favs[k] || []).length) carousel(el, favs[k], (el.closest("section")?.querySelector("h2")?.textContent || labels[k] || "").trim().toLowerCase())
+    // A short shelf is a ring small enough that one case always shows its back: under five, the
+    // cases stand in an arc facing you instead.
+    else if ((favs[k] || []).length) carousel(el, favs[k], (el.closest("section")?.querySelector("h2")?.textContent || labels[k] || "").trim().toLowerCase(), favs[k].length < 5 ? "arc" : "ring")
   }
   const mapEl = root.querySelector("[data-globe]")
   if (mapEl && Object.keys(counts).length) globe(mapEl).catch((e) => console.warn("globe", e))

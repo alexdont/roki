@@ -1561,6 +1561,9 @@ html[data-tint] body { transition: background-color .7s; }
 .showcase-numbers .mix i { display: block; }
 .showcase-numbers .seeall { display: inline-block; margin-top: 12px; font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #fff; border-bottom: 1px solid rgb(255 255 255 / .45); padding-bottom: 2px; }
 .showcase-numbers .seeall:hover { border-bottom-color: #fff; }
+.showcase-numbers .seealls { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.showcase-numbers a.hero-num { display: block; color: inherit; }
+.showcase-numbers a.hero-num:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
 
 /* the two cards on the banner, editorial: no boxes, the page's type, hairline bars */
 #showcase section[aria-label="Where it was made"], #showcase section[aria-label="Ratings"] { background: none; border: 0; backdrop-filter: none; padding: 0; text-shadow: 0 1px 12px rgb(0 0 0 / .7); }
@@ -1580,7 +1583,8 @@ html[data-tint] body { transition: background-color .7s; }
 #showcase.is-3d section[aria-label="Where it was made"] > button, #showcase.is-3d .showcase-bars { display: none; }
 #showcase.is-3d section[aria-label="Where it was made"] { width: min(260px, 100%); }
 #showcase.is-3d section[aria-label="Ratings"] { width: min(26rem, 100%); }
-.showcase-globe canvas, .showcase-piles canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+/* pan-y: a finger moving up or down over the globe or the piles scrolls the page. */
+.showcase-globe canvas, .showcase-piles canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
 .showcase-globe .maptip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); pointer-events: none; white-space: nowrap; padding: 5px 10px; border-radius: 8px; background: rgb(0 0 0 / .85); border: 1px solid rgb(255 255 255 / .15); font-size: 12.5px; color: #fff; z-index: 3; }
 .showcase-globe .maptip b { font: italic 400 16px var(--serif); margin-left: 4px; color: #ffb37a; }
 .showcase-globe .maptip[hidden] { display: none; }
@@ -1652,3 +1656,13 @@ body.showcase-open { overflow: hidden; }
   .showcase-viewer .vinfo * { min-width: 0; max-width: 100%; } .showcase-viewer .vover, .showcase-viewer .vrow dd { overflow-wrap: anywhere; }
   .showcase-viewer h2 { font-size: 44px; } .showcase-viewer .vstage img { max-height: 50svh; }
 }
+
+/* An empty shelf: faint outlines of the cases to come, the message over them. */
+.showcase-empty { position: relative; padding: 4px 0 8px; }
+.showcase-empty ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 30%, transparent 100%); mask-image: linear-gradient(90deg, #000 30%, transparent 100%); }
+.showcase-empty li { aspect-ratio: 2 / 3; border-radius: 10px; border: 1.5px dashed color-mix(in oklab, var(--color-base-content) 22%, transparent);
+  background: linear-gradient(160deg, color-mix(in oklab, var(--color-base-content) 6%, transparent), transparent 70%); }
+.showcase-empty .msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+.showcase-empty .msg p { font: italic 400 22px/1.2 var(--serif, "Instrument Serif", serif); color: color-mix(in oklab, var(--color-base-content) 70%, transparent); }
+#showcase.is-3d .showcase-empty { padding: 30px 8%; }
