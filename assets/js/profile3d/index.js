@@ -97,16 +97,21 @@ function spineTexture(item, p) {
 }
 
 // ── geometry and materials, shared by every stage ──────────────────────────────────────────
-let plastic, inner, sleeveMat, hubMat, trayGeo, lidGeo, slimGeo, faceGeo, spineGeo, discGeo, hubGeo
+let plastic, inner, sleeveMat, hubMat, trayGeo, lidGeo, slimGeo, faceGeo, spineGeo, discGeo, hubGeo, spindleGeo, seatGeo, spindleMat
 if (THREE) {
   plastic = new THREE.MeshStandardMaterial({ color: 0x101012, roughness: 0.32, metalness: 0.05 })
   inner = new THREE.MeshStandardMaterial({ color: 0x1b1b20, roughness: 0.6 })
   sleeveMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.06, transparent: true, opacity: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 })
-  hubMat = new THREE.MeshStandardMaterial({ color: 0xc9ccd4, roughness: 0.25, metalness: 0.9 })
+  spindleMat = new THREE.MeshStandardMaterial({ color: 0x4a4b55, roughness: 0.35, metalness: 0.1 })
+  // The clear plastic round the hole (nothing printed there), frosted a little.
+  hubMat = new THREE.MeshPhysicalMaterial({ color: 0xdfe3ea, roughness: 0.3, metalness: 0, transparent: true, opacity: 0.78, clearcoat: 0.6 })
   trayGeo = new RoundedBoxGeometry(W, H, D - LID, 2, 0.02), lidGeo = new RoundedBoxGeometry(W, H, LID, 2, 0.012)
   slimGeo = new RoundedBoxGeometry(W, H, D, 2, 0.02)
   faceGeo = new THREE.PlaneGeometry(W - 0.04, H - 0.04), spineGeo = new THREE.PlaneGeometry(D, H - 0.01)
-  discGeo = new THREE.CircleGeometry(0.6, 64), hubGeo = new THREE.RingGeometry(0.07, 0.17, 48)
+  // A disc is a ring: the hole in its middle sits on the tray's spindle. (RingGeometry maps its
+  // UVs over the whole square, as CircleGeometry does, so the art lines up the same.)
+  discGeo = new THREE.RingGeometry(0.075, 0.6, 96), hubGeo = new THREE.RingGeometry(0.075, 0.17, 64)
+  spindleGeo = new THREE.CylinderGeometry(0.062, 0.07, 0.016, 32), seatGeo = new THREE.RingGeometry(0.07, 0.15, 48)
 }
 
 // A full case (opens): tray, a lid on the spine's hinge with the cover under a sleeve, a disc.
@@ -179,6 +184,10 @@ function fullCase(item, idx) {
   const disc = new THREE.Group(); disc.position.z = trayFace.position.z + 0.004
   const discFace = new THREE.Mesh(discGeo, new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.3, metalness: 0.5 })); disc.add(discFace)
   const hub = new THREE.Mesh(hubGeo, hubMat); hub.position.z = 0.002; disc.add(hub); g.add(disc)
+  // The tray's spindle (it does not turn with the disc): a raised button showing through the hole,
+  // on a seat of the tray's plastic.
+  const seat = new THREE.Mesh(seatGeo, plastic); seat.position.z = trayFace.position.z + 0.001; g.add(seat)
+  const spindle = new THREE.Mesh(spindleGeo, spindleMat); spindle.rotation.x = Math.PI / 2; spindle.position.z = trayFace.position.z + 0.008; g.add(spindle)
   const back = new THREE.Mesh(faceGeo, plastic.clone()); back.rotation.y = Math.PI; back.position.z = -D / 2 - 0.001; g.add(back)
   const hinge = new THREE.Group(); hinge.position.set(-W / 2, 0, (D - LID) / 2); g.add(hinge)
   const lid = new THREE.Mesh(lidGeo, plastic); lid.position.set(W / 2, 0, LID / 2); lid.castShadow = true; hinge.add(lid)
