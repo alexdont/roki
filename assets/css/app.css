@@ -1666,3 +1666,17 @@ body.showcase-open { overflow: hidden; }
 .showcase-empty .msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
 .showcase-empty .msg p { font: italic 400 22px/1.2 var(--serif, "Instrument Serif", serif); color: color-mix(in oklab, var(--color-base-content) 70%, transparent); }
 #showcase.is-3d .showcase-empty { padding: 30px 8%; }
+
+/* Below 1400px the two cards leave the banner's corner for the flow: they share the row (side
+   by side from lg, stacked under), the globe and the piles centred in their share rather than
+   held at a fixed width against the left edge. */
+@media (max-width: 1399.98px) {
+  #showcase.is-3d section[aria-label="Where it was made"],
+  #showcase.is-3d section[aria-label="Ratings"] { width: 100%; min-width: 0; }
+  #showcase.is-3d .showcase-globe { max-width: 420px; margin-inline: auto; }
+  #showcase.is-3d .showcase-piles { max-width: 640px; margin-inline: auto; }
+}
+@media (min-width: 1024px) and (max-width: 1399.98px) {
+  #showcase.is-3d section[aria-label="Where it was made"] { flex: 2 1 0; }
+  #showcase.is-3d section[aria-label="Ratings"] { flex: 3 1 0; }
+}
