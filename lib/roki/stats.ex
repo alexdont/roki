@@ -141,7 +141,53 @@ defmodule Roki.Stats do
     anime =
       Map.new(Shelf.anime_list(), fn {mal_id, entry} -> {{"mal", mal_id}, entry[:updated]} end)
 
-    Map.merge(history, anime)
+    # A mark made on the site or the terminal app is the latest sign of watching too: ten episodes
+    # of Overgeared marked on 2026-11-29 were dated by its list entry (2026-06-09, put on Plan to
+    # watch), so every range but "all time" left them out.
+    history
+    |> Map.merge(anime)
+    |> Map.merge(marked_at(), fn _key, a, b -> max(a || 0, b) end)
+  end
+
+  @doc false
+  # When each title was last marked, from the times laev's sync keeps per mark (`sync.json`,
+  # `positions`; only those saying "seen"). A second that carries marks of more than three titles is an import or a sync
+  # (2026-10-01 stamped 12,224 marks at once), not someone watching, and dates nothing.
+  def marked_at(path \\ nil) do
+    path = path || Path.join(Laev.Scope.dir(), "sync.json")
+
+    with {:ok, bin} <- File.read(path),
+         {:ok, %{"positions" => %{} = marks}} <- Jason.decode(bin) do
+      marks
+      |> Enum.flat_map(fn
+        # Only a mark of "watched": a position cleared (`""`) or a place to resume is not.
+        {name, %{"deleted" => false, "data" => "seen", "updated_at" => at}} when is_integer(at) ->
+          case mark_title(name) do
+            nil -> []
+            key -> [{at, key}]
+          end
+
+        _ ->
+          []
+      end)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.reject(fn {_at, keys} -> keys |> Enum.uniq() |> length() > 3 end)
+      |> Enum.reduce(%{}, fn {at, keys}, acc ->
+        Enum.reduce(keys, acc, &Map.update(&2, &1, at, fn old -> max(old, at) end))
+      end)
+    else
+      _ -> %{}
+    end
+  rescue
+    _ -> %{}
+  end
+
+  # "mal-64340-e3" → {"mal", 64340}; "movie-129"; "tv-1396-s1e2", "tv-1396".
+  defp mark_title(name) do
+    case Regex.run(~r/^(mal|movie|tv)-(\d+)/, name) do
+      [_, type, id] -> {type, String.to_integer(id)}
+      _ -> nil
+    end
   end
 
   defp title(t, seen, posters, plays) do
