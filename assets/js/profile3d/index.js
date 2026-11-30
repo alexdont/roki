@@ -215,8 +215,85 @@ function dress(c) {
     }
   })
 }
-function discArt(c) {
+// The disc's face. `style` (the disc lab, /lab/discs.html): "poster" (as it was), "backdrop" (a
+// scene from it), "printed" (its colours and its logo), "logo" (the scene, darker, the logo on
+// it), "silver" (the shiny side with a printed ring of the name), "random" (one of its scenes).
+const DISC = 1024, R_PX = (r) => (r / 0.6) * DISC / 2
+function discCanvas() { const cv = document.createElement("canvas"); cv.width = cv.height = DISC; return [cv, cv.getContext("2d")] }
+function coverFill(g, img, darken = 0) {
+  const k = Math.max(DISC / img.width, DISC / img.height), w = img.width * k, h = img.height * k
+  g.drawImage(img, (DISC - w) / 2, (DISC - h) / 2, w, h)
+  if (darken) { g.fillStyle = `rgba(0,0,0,${darken})`; g.fillRect(0, 0, DISC, DISC) }
+}
+function logoOrName(g, logo, item, cx, cy, maxW, maxH, ink) {
+  if (logo) {
+    const k = Math.min(maxW / logo.width, maxH / logo.height), w = logo.width * k, h = logo.height * k
+    g.save(); g.shadowColor = "rgba(0,0,0,.55)"; g.shadowBlur = 18; g.drawImage(logo, cx - w / 2, cy - h / 2, w, h); g.restore()
+  } else {
+    g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "middle"
+    let size = 92; g.font = `italic 400 ${size}px "Instrument Serif", serif`
+    while (g.measureText(item.title || "").width > maxW && size > 40) { size -= 4; g.font = `italic 400 ${size}px "Instrument Serif", serif` }
+    g.fillText(item.title || "", cx, cy)
+  }
+}
+// The clear ring round the hole every real disc has.
+function clearRing(g, alpha = 0.55) {
+  const c = DISC / 2
+  g.save(); g.beginPath(); g.arc(c, c, R_PX(0.25), 0, Math.PI * 2); g.arc(c, c, R_PX(0.17), 0, Math.PI * 2, true)
+  g.fillStyle = `rgba(214,220,228,${alpha})`; g.fill(); g.restore()
+}
+function textRound(g, text, radius, size, ink) {
+  const c = DISC / 2
+  g.save(); g.translate(c, c); g.fillStyle = ink; g.font = `600 ${size}px Outfit, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"
+  const per = (ch) => g.measureText(ch).width / radius
+  let a = -Math.PI / 2 - [...text].reduce((t, ch) => t + per(ch), 0) / 2
+  for (const ch of text) { const w = per(ch); g.save(); g.rotate(a + w / 2); g.translate(0, -radius); g.fillText(ch, 0, 0); g.restore(); a += w }
+  g.restore()
+}
+async function paintDisc(c, style) {
+  const it = c.item
+  const poster = await picture(it.poster)
+  const pal = poster?.pal || pal_fallback()
+  const [cv, g] = discCanvas()
+  let rough = 0.3, metal = 0.25
+  const scene = async (url) => (await picture(url))?.img
+  if (style === "backdrop" || style === "random" || style === "logo") {
+    const url = style === "random" && it.backdrops?.length ? it.backdrops[Math.floor(Math.random() * it.backdrops.length)] : it.backdrop
+    const img = (await scene(url)) || poster?.img
+    if (!img) return
+    coverFill(g, img, style === "logo" ? 0.4 : 0)
+    if (style === "logo") logoOrName(g, (await picture(it.logo))?.img, it, DISC / 2, DISC * 0.3, DISC * 0.58, DISC * 0.2, "#fff")
+    clearRing(g, 0.35)
+  } else if (style === "printed") {
+    const base = g.createRadialGradient(DISC / 2, DISC / 2, R_PX(0.2), DISC / 2, DISC / 2, DISC / 2)
+    base.addColorStop(0, pal.spine); base.addColorStop(0.82, pal.spine); base.addColorStop(0.83, pal.light); base.addColorStop(1, pal.light)
+    g.fillStyle = base; g.fillRect(0, 0, DISC, DISC)
+    logoOrName(g, (await picture(it.logo))?.img, it, DISC / 2, DISC * 0.27, DISC * 0.56, DISC * 0.18, pal.ink)
+    g.fillStyle = pal.ink; g.globalAlpha = 0.8; g.font = '500 30px "JetBrains Mono", monospace'; g.textAlign = "center"
+    g.fillText([it.year, it.type === "tv" ? "SERIES" : "FEATURE FILM"].filter(Boolean).join("  ·  "), DISC / 2, DISC * 0.77); g.globalAlpha = 1
+    clearRing(g, 0.6); rough = 0.5; metal = 0.05
+  } else if (style === "silver") {
+    const sil = g.createRadialGradient(DISC / 2, DISC / 2, R_PX(0.17), DISC / 2, DISC / 2, DISC / 2)
+    sil.addColorStop(0, "#f2f4f7"); sil.addColorStop(0.6, "#c9ced6"); sil.addColorStop(1, "#e9ecf0")
+    g.fillStyle = sil; g.fillRect(0, 0, DISC, DISC)
+    // The rainbow sheen of the data side.
+    const rainbow = g.createConicGradient(0.6, DISC / 2, DISC / 2)
+    ;["#ff6ec7", "#7a8cff", "#5df2d6", "#fff27a", "#ff9e5e", "#ff6ec7"].forEach((col, i, a) => rainbow.addColorStop(i / (a.length - 1), col))
+    g.globalAlpha = 0.22; g.fillStyle = rainbow; g.fillRect(0, 0, DISC, DISC); g.globalAlpha = 1
+    for (let r = R_PX(0.3); r < DISC / 2; r += 9) { g.strokeStyle = `rgba(255,255,255,${0.05 + 0.04 * Math.sin(r)})`; g.lineWidth = 1; g.beginPath(); g.arc(DISC / 2, DISC / 2, r, 0, Math.PI * 2); g.stroke() }
+    textRound(g, `${(it.title || "").toUpperCase()}${it.year ? "  ·  " + it.year : ""}`, R_PX(0.285), 26, "#2a2d33")
+    clearRing(g, 0.7); rough = 0.16; metal = 0.6
+  } else {
+    if (!poster) return
+    coverFill(g, poster.img); rough = 0.25; metal = 0.35
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8
+  c.discFace.material = new THREE.MeshStandardMaterial({ map: tex, roughness: rough, metalness: metal })
+}
+function pal_fallback() { return pal({ h: 300, c: 0.02 }, { h: 30, c: 0.12 }) }
+function discArt(c, style) {
   if (c.discLoaded || c.book) return; c.discLoaded = true
+  if (style) { document.fonts.ready.then(() => paintDisc(c, style)); return }
   const url = c.item.backdrop || c.item.poster
   picture(url).then((p) => {
     if (!p) return
@@ -242,7 +319,7 @@ function step(c, dt) {
     // Shut is a stop, not a target to swing past: the spring overshot by ~0.2 rad and the lid went
     // into the tray (the disc, the book's pages). It meets the edge and gives a small bounce.
     if (c.lid > 0) { c.lid = 0; c.lvel = c.lvel > 0.4 ? -c.lvel * 0.12 : 0 }
-    c.hinge.rotation.y = c.lid; if (c.disc && c.lid < -0.4) { c.spin += dt * 2.2; c.disc.rotation.z = -c.spin } }
+    c.hinge.rotation.y = c.lid; if (c.disc && c.lid < -0.4 && !c.still) { c.spin += dt * 2.2; c.disc.rotation.z = -c.spin } }
 }
 
 // ── a stage: one canvas, its scene and lights, the cases in an arrangement ────────────────
@@ -723,12 +800,13 @@ export function destroy() {
 }
 
 // The opened view's case (or book): into `el`, turning to face you and opening. `{ destroy }`.
-export function viewerCase(el, it) {
+export function viewerCase(el, it, opts = {}) {
   const V = viewer3d(el)
   const c = motion(fullCase(it, 0)); V.scene.add(c.g)
   c.pos.set(0.4, -2.6, -1.5); c.rot.set(0.3, -1.6, 0.1); V.yawT = 0; V.c = c
   const OPEN = c.book ? -2.75 : -2.55
-  discArt(c); let t = setTimeout(() => { if (V.c === c) c.tlid = OPEN }, 1300)
+  c.still = !!opts.still   // the disc lab: a disc held upright, to read its art
+  discArt(c, opts.disc); let t = setTimeout(() => { if (V.c === c) c.tlid = OPEN }, 1300)
   picture(it.poster).then((p) => {
     if (!p || V.c !== c) return
     V.tint.color.copy(toColor(p.pal.light))

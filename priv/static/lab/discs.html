@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disc lab · Roki</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+  :root { --bg: #0f0d14; --ink: #f2eef8; --dim: rgb(242 238 248 / .55); --line: rgb(255 255 255 / .1); --acc: #ff6a13; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 Outfit, system-ui, sans-serif; }
+  header { padding: 28px 16px 8px; max-width: 1320px; margin: 0 auto; }
+  h1 { font: italic 400 44px/1 "Instrument Serif", serif; margin: 0 0 6px; }
+  header p { margin: 0; color: var(--dim); max-width: 60ch; }
+  .titles { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 4px; }
+  .titles button { font: 500 13px Outfit, sans-serif; color: var(--ink); background: rgb(255 255 255 / .06); border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+  .titles button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  main { max-width: 1320px; margin: 0 auto; padding: 8px 16px 48px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); }
+  .cell { border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(ellipse at 50% 40%, rgb(255 255 255 / .05), transparent 70%); overflow: hidden; }
+  .cell .stage { position: relative; height: 500px; cursor: pointer; }
+  .cell .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+  .cell .cap { padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+  .cell .cap b { display: block; font-weight: 600; }
+  .cell .cap b span { font: 500 11px "JetBrains Mono", monospace; color: var(--acc); margin-right: 8px; letter-spacing: .1em; }
+  .cell .cap small { color: var(--dim); }
+  .still { display: inline-flex; gap: 8px; align-items: center; margin: 6px 0 10px; color: var(--dim); font-size: 13px; cursor: pointer; }
+  .hint { max-width: 1320px; margin: 0 auto; padding: 0 16px; color: var(--dim); font: 500 11px "JetBrains Mono", monospace; letter-spacing: .1em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<header>
+  <h1>What goes on the disc</h1>
+  <p>Each case opens by itself. Drag a case to turn it, click it to close or open the lid. Pick another title above to see it on a different film.</p>
+  <div class="titles" id="titles"></div>
+  <label class="still"><input type="checkbox" id="still" checked> Hold the discs still (to read them upright; on the profile they spin)</label>
+</header>
+<div class="hint">Recommended: 4 — the scene with the logo</div>
+<main id="grid"></main>
+<script type="module">
+  const STYLES = [
+    ["poster", "Now", "The poster again, as the profile has it today."],
+    ["backdrop", "1", "A scene from it (TMDB's backdrop), cut into the circle."],
+    ["printed", "2", "Printed: the poster's colours, its logo, the year."],
+    ["silver", "3", "The silver side: a rainbow sheen and a printed ring of the name."],
+    ["logo", "4", "The scene, darkened, with the logo on it."],
+    ["random", "5", "A different scene each time it opens."],
+  ]
+  const [m, items] = await Promise.all([import("/vendor/profile3d.js"), fetch("/lab/discs-data.json").then((r) => r.json())])
+  const grid = document.getElementById("grid"), bar = document.getElementById("titles")
+  let viewers = []
+  function show(item) {
+    for (const v of viewers) v.destroy()
+    viewers = []; grid.innerHTML = ""
+    for (const b of bar.children) b.setAttribute("aria-pressed", String(b.dataset.id === String(item.id)))
+    for (const [style, n, words] of STYLES) {
+      const cell = document.createElement("section"); cell.className = "cell"
+      cell.innerHTML = `<div class="stage"></div><div class="cap"><b><span>${n}</span>${style === "poster" ? "As it is" : words.split(":")[0].split(" (")[0].replace(/\.$/, "")}</b><small>${words}</small></div>`
+      grid.appendChild(cell)
+      const stage = cell.querySelector(".stage"), v = m.viewerCase(stage, item, { disc: style, still: document.getElementById("still").checked })
+      stage.addEventListener("click", (e) => { if (!v.wasDrag() && v.onCase(e)) v.toggle() })
+      viewers.push(v)
+    }
+  }
+  for (const it of items) {
+    const b = Object.assign(document.createElement("button"), { textContent: it.title, type: "button" })
+    b.dataset.id = it.id; b.onclick = () => show(it); bar.appendChild(b)
+  }
+  let current = items[0]
+  const showIt = (it) => { current = it; show(it) }
+  for (const b of bar.children) b.onclick = () => showIt(items.find((x) => String(x.id) === b.dataset.id))
+  document.getElementById("still").onchange = () => show(current)
+  show(items[0])
+</script>
+</body>
+</html>
