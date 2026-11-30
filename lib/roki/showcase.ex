@@ -55,7 +55,7 @@ defmodule Roki.Showcase do
 
   @doc """
   What a title is, for the opened view: `%{overview, tagline, genres, minutes, vote, year, status,
-  seasons, episodes, networks, studios, countries, directors, cast, authors}` — any of them nil or
+  seasons, episodes, networks, studios, countries, directors, cast, authors, backdrop, logo}` — any of them nil or
   empty when not known. A manga is read from the manga library (`source`/`slug` from its link).
   """
   def details(type, id, viewer \\ nil)
@@ -80,7 +80,10 @@ defmodule Roki.Showcase do
           studios: Enum.take(names(t[:studios]), 2),
           countries: Enum.take(names(t[:countries]), 2),
           directors: Enum.take(names(credits[:directors]), 2),
-          cast: Enum.take(names(credits[:cast]), 5)
+          cast: Enum.take(names(credits[:cast]), 5),
+          # For the 3D disc (a scene from it, darkened, its logo on it): the site's own copies.
+          backdrop: Roki.Images.local(t[:backdrop]),
+          logo: Roki.Images.local(Roki.TitleLogo.for_title(type, id, viewer))
         }
 
       _ ->

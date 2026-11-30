@@ -132,11 +132,13 @@ export const ProfileShowcase = {
         ${href ? `<a class="vgo" href="${esc(href)}" data-phx-link="redirect" data-phx-link-state="push">Open on Roki →</a>` : ""}`
     }
     draw({ loading: true })
-    this.pushEvent("item_details", { type: it.type, id: it.id, href: it.href }, (d) => { if (this.vw === vw) draw(d) })
+    // The details also carry the scene and the logo the 3D disc is printed with.
+    let settle; const details = new Promise((r) => { settle = r }); setTimeout(() => settle({}), 6000)
+    this.pushEvent("item_details", { type: it.type, id: it.id, href: it.href }, (d) => { settle(d || {}); if (this.vw === vw) draw(d) })
     if (this.view === "3d") {
       load3d().then((m) => {
         if (this.vw !== vw) return
-        this.vcase = m.viewerCase(stage, it)
+        this.vcase = m.viewerCase(stage, it, { disc: "logo", details })
         const hint = Object.assign(document.createElement("div"), { className: "vhint", textContent: "Drag to turn · click to close or open" })
         stage.appendChild(hint)
       }).catch(() => {})

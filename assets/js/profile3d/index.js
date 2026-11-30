@@ -260,7 +260,8 @@ function textRound(g, text, radius, size, ink) {
   g.restore()
 }
 async function paintDisc(c, style) {
-  const it = c.item
+  const more = c.details ? await c.details.catch(() => ({})) : {}
+  const it = { ...c.item, backdrop: c.item.backdrop || more?.backdrop, logo: c.item.logo || more?.logo }
   const poster = await picture(it.poster)
   const pal = poster?.pal || pal_fallback()
   const [cv, g] = discCanvas()
@@ -814,6 +815,7 @@ export function viewerCase(el, it, opts = {}) {
   const c = motion(fullCase(it, 0)); V.scene.add(c.g)
   c.pos.set(0.4, -2.6, -1.5); c.rot.set(0.3, -1.6, 0.1); V.yawT = 0; V.c = c
   const OPEN = c.book ? -2.75 : -2.55
+  c.details = opts.details   // a promise of {backdrop, logo}, when the page asks for them on opening
   c.still = !!opts.still   // the disc lab: a disc held upright, to read its art
   discArt(c, opts.disc); let t = setTimeout(() => { if (V.c === c) c.tlid = OPEN }, 1300)
   picture(it.poster).then((p) => {
