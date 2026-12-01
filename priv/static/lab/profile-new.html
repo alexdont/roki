@@ -130,13 +130,33 @@
   /* The ratings card is as tall as the map beside it: the chart fills it (a fixed 150px left an
      empty band under the bars), the scores staying at its foot. */
   .duo .card:has(#bars) { display: flex; flex-direction: column; }
-  .bars { display: flex; align-items: flex-end; gap: 4px; flex: 1; min-height: 150px; margin-top: 22px; }
+  .bars { display: flex; align-items: flex-end; gap: 4px; flex: 1; min-height: 120px; margin-top: 16px; }
   .bars a { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-decoration: none; }
   .bars a i { display: block; border-radius: 6px 6px 3px 3px; min-height: 4px; transition: filter .2s; }
   .bars a:hover i { filter: brightness(1.15); }
   .bars a span { font: 500 10px "JetBrains Mono"; color: var(--dim); text-align: center; margin-bottom: 4px; }
   .bars-x { display: flex; gap: 4px; margin-top: 6px; } .bars-x span { flex: 1; text-align: center; font: 500 10px "JetBrains Mono"; color: var(--dim); }
-  .map svg { width: 100%; height: auto; display: block; margin-top: 12px; }
+  /* Shorter: the map drawn smaller (the ratings card beside it, as tall, follows), the countries one
+     row. The card opens the big map. */
+  .map { cursor: pointer; }
+  .map svg { width: 100%; height: auto; max-height: 190px; display: block; margin: 10px auto 0; }
+  .map .open { position: absolute; right: 16px; top: 14px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--pill); color: var(--card-ink, var(--ink)); cursor: pointer; font-size: 15px; box-shadow: 0 2px 8px rgb(0 0 0 / .1); }
+  .map .countries { flex-wrap: nowrap; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  /* The big map: a glass sheet; the country under the pointer outlined and named. */
+  /* Nearly solid: the page behind showed through the map. */
+  html[data-cards] .sheet.card, .sheet.card { background: linear-gradient(var(--card), var(--card)), var(--table); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px); }
+  .sheet { position: relative; width: min(1100px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; padding: 20px 22px 24px; animation: deal .4s cubic-bezier(.2,.8,.2,1) both; }
+  .sheet .x2 { position: absolute; right: 14px; top: 14px; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--pill); color: inherit; font-size: 20px; cursor: pointer; }
+  .sheet .bigmap { position: relative; margin-top: 10px; }
+  .sheet .bigmap svg { width: 100%; height: auto; display: block; }
+  .sheet .bigmap path { stroke: var(--card); stroke-width: .5; transition: fill .15s; }
+  .sheet .bigmap path.has { cursor: pointer; }
+  .sheet .bigmap path.hot { stroke: var(--card-ink, var(--ink)); stroke-width: 1.4; }
+  .sheet .tip { position: absolute; z-index: 3; pointer-events: none; translate: -50% calc(-100% - 12px); padding: 6px 12px; border-radius: 999px; background: #111; color: #fff; font: 500 13px Outfit; white-space: nowrap; }
+  .sheet .tip b { font: italic 400 17px "Instrument Serif", serif; color: #ffb37a; margin-left: 6px; }
+  .sheet .tip[hidden] { display: none; }
+  .sheet .all { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .sheet .all .pill { padding: 5px 11px; font-size: 12.5px; box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
   .map path { fill: color-mix(in oklab, var(--ink) 10%, transparent); stroke: var(--card); stroke-width: .4; transition: fill .2s; }
   .countries { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
   .countries .pill { padding: 5px 11px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
@@ -478,7 +498,7 @@
     <div class="card tilt" data-z="0.55"><div class="rate-top"><div class="avg-s"><b id="ravg"></b></div><div><div class="mono">ratings</div><div style="font:800 24px Outfit" id="rtot"></div></div>
       <div class="seg" id="rseg"><button data-k="all" aria-pressed="true">All</button><button data-k="movie">Films</button><button data-k="tv">Shows</button><button data-k="mal">Anime</button></div></div>
       <div class="bars" id="bars"></div><div class="bars-x">${[1,2,3,4,5,6,7,8,9,10].map((n) => `<span>${n}</span>`).join("")}</div></div>
-    <div class="card map tilt" data-z="0.7"><div class="mono">around the world</div><div style="font:800 24px Outfit">${Object.keys(D.countries.counts).length} countries</div><div id="map"></div><div class="countries" id="clist"></div></div>
+    <div class="card map tilt" data-z="0.7" id="mapCard" role="button" tabindex="0" aria-label="Open the big map"><button class="open" type="button" aria-label="Open the big map">⤢</button><div class="mono">around the world</div><div style="font:800 24px Outfit">${Object.keys(D.countries.counts).length} countries</div><div id="map"></div><div class="countries" id="clist"></div></div>
   </div>`)
   function showRatings(key) {
     const b = R[key]; if (!b) return
@@ -491,15 +511,61 @@
   document.getElementById("rseg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; for (const o of b.parentNode.children) o.setAttribute("aria-pressed", String(o === b)); showRatings(b.dataset.k) }
   showRatings("all")
   const counts = D.countries.counts, cmax = Math.max(...Object.values(counts))
+  // A country the 110m map has no outline for (Hong Kong, Singapore, Malta…) is named by the
+  // browser; TMDB's historic codes by hand.
+  const OLD = { SU: "Soviet Union", XC: "Czechoslovakia", XG: "East Germany", YU: "Yugoslavia", XI: "Northern Ireland", XK: "Kosovo" }
+  const regionName = (() => { let dn = null; try { dn = new Intl.DisplayNames(["en"], { type: "region" }) } catch {} return (c) => OLD[c] || (dn && (() => { try { return dn.of(c) } catch { return null } })()) || c })()
   fetch("/data/world-110m.svg").then((r) => r.text()).then((svg) => {
     const m = document.getElementById("map"); m.innerHTML = svg
     const names = {}
     for (const p of m.querySelectorAll("path[data-c]")) {
-      const n = counts[p.dataset.c]; names[p.dataset.c] = p.querySelector("title")?.textContent || p.dataset.c
+      const n = counts[p.dataset.c]; names[p.dataset.c] = p.querySelector("title")?.textContent || regionName(p.dataset.c)
       if (n) p.style.fill = `color-mix(in oklab, var(--acc) ${Math.round(28 + 72 * Math.log(1 + n) / Math.log(1 + cmax))}%, transparent)`
     }
+    for (const c of Object.keys(counts)) names[c] ||= regionName(c)
     document.getElementById("clist").innerHTML = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c, n]) => `<a class="pill" href="/u/${esc(P.name)}/watched?country=${c}">${esc(names[c] || c)} <b>${n}</b></a>`).join("")
+    worldSvg = svg; worldNames = names
   })
+  let worldSvg = null, worldNames = {}
+  const heatFill = (n) => `color-mix(in oklab, var(--acc) ${Math.round(28 + 72 * Math.log(1 + n) / Math.log(1 + cmax))}%, transparent)`
+  const mapCard = document.getElementById("mapCard")
+  const openMap = () => {
+    if (!worldSvg) return
+    const all = Object.entries(counts).sort((a, b) => b[1] - a[1])
+    veil.innerHTML = `<div class="card sheet" role="dialog" aria-label="Around the world"><button class="x2" type="button" aria-label="Close">×</button>
+      <div class="mono">around the world</div><div style="font:800 28px Outfit">${all.length} countries</div>
+      <div class="bigmap">${worldSvg}<div class="tip" hidden></div></div>
+      <div class="all">${all.map(([c, n]) => `<a class="pill" href="/u/${esc(P.name)}/watched?country=${c}">${esc(worldNames[c] || c)} <b>${n}</b></a>`).join("")}</div></div>`
+    veil.hidden = false
+    const box = veil.querySelector(".bigmap"), svg = box.querySelector("svg"), tip = box.querySelector(".tip")
+    for (const p of svg.querySelectorAll("path[data-c]")) {
+      const n = counts[p.dataset.c]
+      p.style.fill = n ? heatFill(n) : "color-mix(in oklab, var(--ink) 10%, transparent)"
+      if (n) p.classList.add("has")
+    }
+    let hot = null, ring = null
+    const name = (p) => { const n = counts[p.dataset.c] || 0; return `${esc(worldNames[p.dataset.c] || p.dataset.c)}${n ? `<b>${n}</b>` : ""}` }
+    // The hovered country outlined by a copy drawn on top (raising the country itself takes it out of the
+    // pointer's path), and named.
+    const show = (p, e) => {
+      if (p !== hot) { ring?.remove(); hot = p; if (p) { ring = p.cloneNode(true); ring.classList.add("hot"); ring.style.pointerEvents = "none"; ring.style.fill = "none"; svg.appendChild(ring) } }
+      if (!p) { tip.hidden = true; return }
+      const r = box.getBoundingClientRect(); tip.innerHTML = name(p); tip.hidden = false
+      const half = tip.offsetWidth / 2 + 6
+      tip.style.left = `${Math.max(half, Math.min(r.width - half, e.clientX - r.left))}px`; tip.style.top = `${Math.max(tip.offsetHeight + 16, e.clientY - r.top)}px`
+    }
+    svg.addEventListener("pointermove", (e) => show(e.target.closest("path[data-c]"), e))
+    svg.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") show(null) })
+    // A country with titles opens them; on touch the first tap names it, the second opens.
+    svg.addEventListener("click", (e) => {
+      const p = e.target.closest("path[data-c]"); if (!p || !counts[p.dataset.c]) return
+      if (e.pointerType !== "mouse" && hot !== p) return show(p, e)
+      location.href = `/u/${encodeURIComponent(P.name)}/watched?country=${p.dataset.c}`
+    })
+    veil.querySelector(".x2").onclick = () => { veil.hidden = true }
+  }
+  mapCard.addEventListener("click", (e) => { if (e.target.closest(".countries a")) return; openMap() })
+  mapCard.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openMap() } })
 
   // ── 4. the wall ──
   loose(logoAt("left:2%;top:-10px;rotate:6deg", 1.1) + sceneAt(2, "right:6%;top:-60px;rotate:-4deg", 0.35, "hide-s"))
