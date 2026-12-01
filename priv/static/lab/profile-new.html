@@ -77,6 +77,13 @@
   @media (prefers-reduced-motion: reduce) { .me .face .ring { animation: none; } }
   html[data-hero="centred"] .me .face { margin-inline: auto; }
   .me .face + h1 { margin-top: -18px; position: relative; z-index: 2; }
+  /* The name through an effect (Options → Name effect): the canvas takes the name's place, which stays
+     for screen readers. Own ground: a badge; on the page: no background. */
+  .namefx { display: block; width: min(100%, 560px); height: clamp(104px, 13vw, 160px); margin: -6px 0 4px; }
+  html[data-nameground="own"] .namefx { border-radius: 18px; box-shadow: var(--shadow); rotate: -1.5deg; }
+  html[data-hero="centred"] .namefx { margin-inline: auto; }
+  .me h1.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .me .face + h1.sr + .namefx { margin-top: -14px; position: relative; z-index: 2; }
   .me h1 { margin: 18px 0 0; font: 900 clamp(64px, 14vw, 128px)/.86 Outfit; letter-spacing: -.055em; }
   .me .since { margin-top: 10px; color: var(--dim); }
   .me .bio { display: inline-block; margin-top: 18px; padding: 12px 16px; max-width: 340px; rotate: -1.5deg; font-size: 15px; }
@@ -407,6 +414,7 @@
 <div class="opts" id="opts" hidden></div>
 
 <script type="module">
+  import { mountNameFx, NAME_FX } from "/lab/name-fx.js"
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
   const thou = (n) => Number(n).toLocaleString("en-US")
   const [D, LOGO] = await Promise.all([fetch("/lab/profile3d-data.json").then((r) => r.json()), fetch("/lab/profile-logos.json").then((r) => r.json()).catch(() => ({}))])
@@ -425,6 +433,7 @@
     <div class="me">
       <div class="face drift" style="--t:9s"><span class="ring"></span><img class="avatar" src="${esc(P.avatar_medium || P.avatar)}" srcset="${P.avatar_small ? `${esc(P.avatar_small)} 300w, ${esc(P.avatar_medium)} 800w` : ""}" sizes="(max-width: 600px) 140px, 210px" alt="${esc(P.name)}" decoding="async"></div>
       <h1>${esc(P.name)}</h1>
+      <canvas class="namefx" id="namefx" aria-hidden="true" hidden></canvas>
       <div class="since">On roki since October 2026</div>
       <div class="note bio" id="bio" spellcheck="false">Миллиардер филантроп</div>
       <div class="acts">
@@ -870,13 +879,15 @@
     ["table", "Table", [["light", "Light table"], ["cork", "Corkboard"], ["night", "Night studio"], ["blueprint", "Blueprint"], ["mesh", "Colour mesh"]]],
     ["cards", "Cards", [["clean", "Clean"], ["polaroid", "Polaroid"], ["tape", "Taped"], ["glass", "Glass"]]],
     ["name", "Name", [["bold", "Bold"], ["serif", "Serif"], ["mono", "Mono"], ["outline", "Outline"]]],
+    ["namefx", "Name effect", [["none", "None"], ...NAME_FX.map(([id, label], i) => [id, `${i + 1} ${label}`])]],
+    ["nameground", "Effect ground", [["own", "Own"], ["page", "On the page"]]],
     ["hero", "Hero", [["scatter", "Scatter"], ["centred", "Centred"]]],
     ["fav", "Favorites", [["fan", "Fan"], ["flow", "Cover flow"], ["spines", "Spines"], ["pin", "Pinboard"]]],
     ["wall", "Watched wall", [["masonry", "Masonry"], ["film", "Filmstrips"], ["contact", "Contact sheet"]]],
     ["motion", "Motion", [["calm", "Calm"], ["alive", "Alive"], ["wild", "Wild"]]],
   ]
   // alex's pick (2026-12-01): the default, and the first preset.
-  const YOURS = { table: "mesh", cards: "glass", name: "serif", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive" }
+  const YOURS = { table: "mesh", cards: "glass", name: "serif", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive", namefx: "none", nameground: "own" }
   const PRESETS = {
     "Yours": YOURS,
     "Light table": { table: "light", cards: "clean", name: "bold", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive" },
@@ -885,6 +896,24 @@
     "Blueprint": { table: "blueprint", cards: "tape", name: "mono", hero: "scatter", fav: "spines", wall: "contact", motion: "calm" },
     "Gallery": { table: "mesh", cards: "glass", name: "serif", hero: "centred", fav: "flow", wall: "masonry", motion: "calm" },
   }
+  // The name effect follows the options: which effect, its ground, the name's font, the page's ink.
+  const fxCanvas = document.getElementById("namefx"), h1el = document.querySelector(".me h1")
+  let nameFx = null
+  function syncNameFx() {
+    const r = document.documentElement, fx = r.dataset.namefx
+    if (!fx || fx === "none") { fxCanvas.hidden = true; h1el.classList.remove("sr"); nameFx?.set({ fx: null }); return }
+    fxCanvas.hidden = false; h1el.classList.add("sr")
+    const opts = { name: P.name, fx, ground: r.dataset.nameground || "own", serif: r.dataset.name !== "bold" && r.dataset.name !== "mono",
+      ink: getComputedStyle(r).getPropertyValue("--ink").trim(), align: r.dataset.hero === "centred" ? "center" : "left" }
+    // As wide as the name at this height (the effect fits the name to 90% of the width, at most 82% of
+    // the height), plus room for it to move: a badge the column's width left the name at one end.
+    fxCanvas.style.width = ""
+    const H = fxCanvas.getBoundingClientRect().height || 140, m = document.createElement("canvas").getContext("2d")
+    m.font = opts.serif ? `italic 400 ${H * 0.82}px "Instrument Serif", serif` : `900 ${H * 0.82}px Outfit, sans-serif`
+    fxCanvas.style.width = `min(100%, ${Math.ceil(m.measureText(P.name).width / 0.9 + H * 0.35)}px)`
+    nameFx ? nameFx.set(opts) : (nameFx = mountNameFx(fxCanvas, opts))
+  }
+  document.fonts?.ready.then(() => syncNameFx())
   const KEY = "roki:lab:profile-new"
   let picked = {}
   try { picked = JSON.parse(localStorage.getItem(KEY) || "{}") } catch {}
@@ -904,6 +933,7 @@
     history.replaceState(null, "", `#look=${look}`)
     const sum = panel.querySelector("#lookline"); if (sum) sum.textContent = OPTS.map(([key, , ch]) => ch.find(([v]) => v === root.dataset[key])?.[1]).join(" · ")
     hand.dispatchEvent(new Event("scroll"))
+    syncNameFx()
     requestAnimationFrame(() => requestAnimationFrame(placeAll))
   }
   panel.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><b style="font:800 18px Outfit">Try a look</b><span style="flex:1"></span>
@@ -1022,6 +1052,7 @@
   document.getElementById("theme").onclick = () => {
     const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches
     r.dataset.theme = dark ? "light" : "dark"
+    syncNameFx()   // the effect's ink follows the page's
   }
 </script>
 </body>
