@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Name Effects Lab · Roki</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;900&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+  /* The name as the profile's showpiece, drawn through a screen effect (after the generative
+     logo reel the user sent): every effect reads the name as a mask and draws it its own way. */
+  :root { --bg: #0b0b0f; --ink: #f3f1f8; --dim: rgb(243 241 248 / .55); --line: rgb(255 255 255 / .1); --acc: #ff6a13; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 Outfit, system-ui, sans-serif; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font: italic 400 40px/1 "Instrument Serif", serif; margin: 6px 0 4px; }
+  .sub { color: var(--dim); margin: 0 0 16px; max-width: 70ch; }
+  .stage { position: relative; border-radius: 22px; overflow: hidden; background: #000; box-shadow: 0 30px 80px -30px rgb(0 0 0 / .8), 0 0 0 1px var(--line); touch-action: pan-y; }
+  canvas { display: block; width: 100%; height: clamp(220px, 34vw, 400px); cursor: crosshair; }
+  .label { position: absolute; left: 16px; bottom: 14px; font: 500 11px "JetBrains Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: rgb(255 255 255 / .6); pointer-events: none; mix-blend-mode: difference; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0 10px; }
+  .fx { display: flex; flex-wrap: wrap; gap: 6px; }
+  .fx button, .ctl button { border: 1px solid var(--line); background: rgb(255 255 255 / .04); color: var(--ink); font: 600 13px Outfit; padding: 8px 14px; border-radius: 999px; cursor: pointer; }
+  .fx button[aria-pressed="true"] { background: var(--acc); border-color: var(--acc); color: #fff; }
+  .fx button span { opacity: .6; font: 500 11px "JetBrains Mono"; margin-right: 6px; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+  .ctl input[type=text] { background: rgb(255 255 255 / .06); border: 1px solid var(--line); color: var(--ink); border-radius: 999px; padding: 8px 14px; font: 15px Outfit; width: 180px; }
+  .ctl label { color: var(--dim); font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+  .note { color: var(--dim); font-size: 13px; margin-top: 18px; }
+  /* The same name small, as it would sit in the hero, beside the face. */
+  .inhero { margin-top: 26px; display: flex; gap: 18px; align-items: center; padding: 22px; border-radius: 22px; background: radial-gradient(at 12% 8%, #ffc9de 0, transparent 38%), radial-gradient(at 88% 14%, #bfe0ff 0, transparent 40%), radial-gradient(at 70% 70%, #fff0b3 0, transparent 40%), #f4f0f8; color: #111; }
+  .inhero img { width: 110px; height: 110px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 7px #ffffffb0, 0 14px 30px -10px rgb(0 0 0 / .35); rotate: -4deg; flex: none; }
+  .inhero canvas { height: 130px; width: min(520px, 100%); border-radius: 14px; }
+  .inhero small { color: rgb(0 0 0 / .55); display: block; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Your name, as an effect</h1>
+  <p class="sub">The name drawn through a screen effect, after the reel you sent. Move the pointer over it (or drag a finger) — each effect answers it. Pick one, or let them cycle.</p>
+  <div class="stage"><canvas id="cv"></canvas><div class="label" id="label"></div></div>
+  <div class="bar"><div class="fx" id="fx"></div></div>
+  <div class="ctl">
+    <input type="text" id="name" value="alex" maxlength="16" aria-label="Name">
+    <button type="button" id="cycle">▶ Cycle</button>
+    <label><input type="checkbox" id="serif" checked> Serif</label>
+    <label><input type="checkbox" id="mouse" checked> React to the pointer</label>
+  </div>
+  <div class="inhero"><img src="/phoenix_kit/file/01a16856-ea29-7fc6-8883-fec33973c4ed/small/7db1" alt=""><div style="flex:1;min-width:0"><canvas id="mini"></canvas><small>How it sits in the profile's hero, beside the face (on your colour mesh).</small></div></div>
+  <p class="note">Lab only — the profile still shows the plain name. Tell me the number you like.</p>
+</div>
+
+<script type="module">
+  const cv = document.getElementById("cv"), g = cv.getContext("2d")
+  const mini = document.getElementById("mini"), mg = mini.getContext("2d")
+  const input = document.getElementById("name")
+  let name = input.value, serif = true, react = true
+  const P = { x: -1e4, y: -1e4, on: false, vx: 0, vy: 0 }
+
+  // ── the mask: the name drawn once, read back as a grid ───────────────────────────────────────
+  // `mask(w, h)` draws the name to fill w×h and returns its alpha (0..1) per pixel; `cell(m, s)` the
+  // average over s×s cells, so an effect asks for the grid it draws on. A blurred copy gives the
+  // effects that want a soft edge (halftone, stripes) a gradient to read.
+  function mask(w, h, blur = 0) {
+    const c = new OffscreenCanvas(w, h), x = c.getContext("2d", { willReadFrequently: true })
+    let size = h * 0.82
+    const font = (s) => serif ? `italic 400 ${s}px "Instrument Serif", serif` : `900 ${s}px Outfit, sans-serif`
+    x.font = font(size); while (x.measureText(name).width > w * 0.86 && size > 10) { size -= 2; x.font = font(size) }
+    if (blur) x.filter = `blur(${blur}px)`
+    x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"
+    x.fillText(name || " ", w / 2, h / 2 + size * (serif ? 0.04 : 0.02))
+    const d = x.getImageData(0, 0, w, h).data, a = new Float32Array(w * h)
+    for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] / 255
+    return { w, h, a }
+  }
+  function cell(m, s) {
+    const cw = Math.ceil(m.w / s), ch = Math.ceil(m.h / s), a = new Float32Array(cw * ch)
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) a[((y / s) | 0) * cw + ((x / s) | 0)] += m.a[y * m.w + x]
+    for (let i = 0; i < a.length; i++) a[i] /= s * s
+    return { cw, ch, a, s }
+  }
+  // Is a cell near the edge (the outline)? The mask differs from a neighbour.
+  const edge = (c, i, x, y) => { const v = c.a[i] > 0.5; return v && ((x > 0 && c.a[i - 1] <= 0.5) || (x < c.cw - 1 && c.a[i + 1] <= 0.5) || (y > 0 && c.a[i - c.cw] <= 0.5) || (y < c.ch - 1 && c.a[i + c.cw] <= 0.5)) }
+  // The pointer's pull at a point (0..1), for effects that answer it.
+  const pull = (x, y, r) => { if (!react || !P.on) return 0; const d = Math.hypot(x - P.x, y - P.y); return Math.max(0, 1 - d / r) }
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16)
+
+  // ── the effects ──────────────────────────────────────────────────────────────────────────────
+  // Each: `prep(w, h)` once per size/name (its masks), `draw(g, w, h, t, st)` every frame.
+  const FX = [
+    { id: "dither", name: "Dithered pixels", bg: "#1d6b3f",
+      prep: (w, h) => ({ c: cell(mask(w, h, 6), 6), sharp: cell(mask(w, h), 6) }),
+      draw(g, w, h, t, { c, sharp }) {
+        g.fillStyle = this.bg; g.fillRect(0, 0, w, h)
+        // The ground: faint vertical dashes, like the reel's green.
+        g.fillStyle = "rgb(255 255 255 / .22)"
+        for (let x = 3; x < w; x += 7) for (let y = (x * 13) % 9; y < h; y += 9) g.fillRect(x, y, 1, 4)
+        const s = c.s
+        for (let y = 0; y < c.ch; y++) for (let x = 0; x < c.cw; x++) {
+          const i = y * c.cw + x, v = c.a[i]; if (v < 0.04) continue
+          const px = x * s, py = y * s, p = pull(px, py, 120)
+          // A shifting threshold: the pixels boil; near the pointer they burn white.
+          const th = BAYER[(y % 4) * 4 + (x % 4)] * 0.9 + 0.08 * Math.sin(t * 3 + x * 0.6 + y * 0.4)
+          const on = v + p * 0.6 > th
+          g.fillStyle = on ? (sharp.a[i] > 0.5 ? "#fff" : "#d9d9d9") : sharp.a[i] > 0.5 ? "#111" : "#2a2a2a"
+          if (v > 0.15) g.fillRect(px, py, s, s)
+        }
+      } },
+    { id: "smear", name: "Colour smear", bg: "#5a63a8",
+      prep: (w, h) => ({ m: mask(w, h) }),
+      draw(g, w, h, t, st) {
+        const { m } = st
+        g.fillStyle = this.bg; g.fillRect(0, 0, w, h)
+        if (!st.img) {
+          // The name as an image to stamp, once.
+          const c = new OffscreenCanvas(w, h), x = c.getContext("2d"), id = x.createImageData(w, h)
+          for (let i = 0; i < m.a.length; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = 255; id.data[i * 4 + 3] = m.a[i] * 255 }
+          x.putImageData(id, 0, 0); st.img = { c }
+        }
+        const tint = (col) => { const c = new OffscreenCanvas(w, h), x = c.getContext("2d"); x.drawImage(st.img.c, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = col; x.fillRect(0, 0, w, h); return c }
+        st.tints ||= { blue: tint("#2f6bff"), orange: tint("#ff7a1a"), pink: tint("#ff2d8a") }
+        // Stamped many times along a swaying path: blue trails, orange and pink lead; the pointer drags it.
+        const sway = Math.sin(t * 1.4) * w * 0.045 + (P.on && react ? (P.x - w / 2) * 0.08 : 0)
+        g.globalCompositeOperation = "screen"
+        // Seven stamps a colour (fifteen of two ran at 21 fps), spaced wider so the trail stays as long.
+        for (let k = 7; k >= 0; k--) {
+          const f = k / 7, dx = sway * f * 2 - sway, dy = Math.sin(t * 2 + f * 3) * 6 * f
+          g.globalAlpha = 0.16 + 0.08 * (1 - f); g.drawImage(st.tints.blue, dx - 22 * f, dy)
+          if (k % 2 === 0) { g.globalAlpha = 0.12 * (1 - f) + 0.04; g.drawImage(st.tints.orange, dx * 0.5 + 12 * f, -dy) }
+        }
+        g.globalAlpha = 0.9; g.drawImage(st.tints.pink, sway * 0.15, 0); g.globalAlpha = 0.55; g.drawImage(st.tints.orange, sway * 0.15 + 3, 2)
+        g.globalAlpha = 1; g.globalCompositeOperation = "source-over"
+      } },
+    { id: "dots", name: "Dot-matrix outline", bg: "#05060a",
+      prep: (w, h) => ({ c: cell(mask(w, h), 4) }),
+      draw(g, w, h, t, { c }) {
+        g.fillStyle = this.bg; g.fillRect(0, 0, w, h)
+        const s = c.s
+        for (let y = 0; y < c.ch; y++) for (let x = 0; x < c.cw; x++) {
+          const i = y * c.cw + x; if (c.a[i] < 0.5) continue
+          const px = x * s + s / 2, py = y * s + s / 2, e = edge(c, i, x, y), p = pull(px, py, 110)
+          // The outline lit; the inside a faint fill, a scan line running through it; the pointer lights what it nears.
+          const scan = Math.max(0, 1 - Math.abs(((py / h + t * 0.25) % 1) - 0.5) * 8)
+          const lit = e ? 0.95 : 0.08 + scan * 0.35 + p * 0.8
+          if (lit < 0.05) continue
+          g.fillStyle = `rgb(235 240 255 / ${lit})`; g.beginPath(); g.arc(px, py, s * (e ? 0.42 : 0.3), 0, 7); g.fill()
+        }
+      } },
+    { id: "morse", name: "Morse dashes", bg: "#000",
+      prep: (w, h) => ({ c: cell(mask(w, h), 8) }),
+      draw(g, w, h, t, { c }) {
+        g.fillStyle = this.bg; g.fillRect(0, 0, w, h)
+        const s = c.s
+        // Each row of the name as rounded dashes: runs of the mask, broken where a wave passes.
+        for (let y = 0; y < c.ch; y += 2) {
+          let x = 0
+          while (x < c.cw) {
+            while (x < c.cw && c.a[y * c.cw + x] < 0.45) x++
+            let e = x; while (e < c.cw && c.a[y * c.cw + e] >= 0.45) e++
+            if (e > x) {
+              // Long runs break into a dash-dot rhythm that drifts.
+              for (let k = x; k < e; ) {
+                const len = 1 + (((k * 7 + y * 3 + ((t * 4) | 0)) % 5) > 2 ? 3 : 1), end = Math.min(e, k + len)
+                const px = k * s, py = y * s + s / 2, pw = (end - k) * s - 4, p = pull(px + pw / 2, py, 100)
+                g.fillStyle = `rgb(255 255 255 / ${0.85 + p * 0.15})`
+                const ph = s * (0.55 + p * 0.5)
+                g.beginPath(); g.roundRect(px + 2, py - ph / 2 - p * 6 * Math.sin(t * 8 + k), Math.max(3, pw), ph, ph / 2); g.fill()
+                k = end + 1
+              }
+            }
+            x = e
+          }
+        }
+      } },
+    { id: "halftone", name: "Halftone colour", bg: "#000",
+      prep: (w, h) => ({ c: cell(mask(w, h, 7), 7) }),
+      draw(g, w, h, t, { c }) {
+        g.fillStyle = this.bg; g.fillRect(0, 0, w, h)
+        const s = c.s
+        for (let y = 0; y < c.ch; y++) for (let x = 0; x < c.cw; x++) {
+          const v = c.a[y * c.cw + x]; if (v < 0.05) continue
+          const px = x * s + s / 2, py = y * s + s / 2, p = pull(px, py, 130)
+          // Dots sized by the soft mask; the colour a slow band from blue through orange to pink.
+          const band = (Math.sin(px * 0.012 - t * 1.2 + py * 0.004) + 1) / 2
+          const col = band < 0.33 ? "#2f6bff" : band < 0.66 ? "#ff7a1a" : "#e85bff"
+          g.fillStyle = col; g.beginPath(); g.arc(px, py, Math.min(s * 0.62, s * 0.5 * v + p * s * 0.4), 0, 7); g.fill()
+        }
+      } },
+    { id: "stripes", name: "Stripes", bg: "#1846d8",
+      prep: (w, h) => ({ c: cell(mask(w, h, 10), 2), sharp: cell(mask(w, h), 2) }),
+      draw(g, w, h, t, { c, sharp }) {
+        g.fillStyle = this.bg; g.fillRect(0, 0, w, h)
+        // Vertical lines; inside the name they bend away and turn orange at the edge, like the reel's blue.
+        const step = 6, s = c.s
+        for (let lx = 0; lx < w; lx += step) {
+          g.beginPath()
+          for (let y = 0; y < h; y += 2) {
+            const i = ((y / s) | 0) * c.cw + ((lx / s) | 0), v = c.a[i] || 0, p = pull(lx, y, 120)
+            const x = lx + v * 9 * Math.sin(t * 2 + y * 0.03) + p * 14 * Math.sign(lx - P.x)
+            y ? g.lineTo(x, y) : g.moveTo(x, y)
+          }
+          g.strokeStyle = "rgb(120 170 255 / .55)"; g.lineWidth = 2; g.stroke()
+        }
+        // The name itself: dark inside, an orange seam on its edge.
+        for (let y = 0; y < sharp.ch; y++) for (let x = 0; x < sharp.cw; x++) {
+          const i = y * sharp.cw + x; if (sharp.a[i] < 0.5) continue
+          const e = edge(sharp, i, x, y)
+          g.fillStyle = e ? "#ff8a2a" : "rgb(6 16 50 / .55)"; g.fillRect(x * 2, y * 2, 2, 2)
+        }
+      } },
+    { id: "ascii", name: "ASCII", bg: "#050505",
+      prep: (w, h) => ({ c: cell(mask(w, h, 3), 10) }),
+      draw(g, w, h, t, { c }) {
+        g.fillStyle = this.bg; g.fillRect(0, 0, w, h)
+        const ramp = " .:-=+*#%@", s = c.s
+        g.font = `700 ${s * 1.15}px "JetBrains Mono", monospace`; g.textAlign = "center"; g.textBaseline = "middle"
+        for (let y = 0; y < c.ch; y++) for (let x = 0; x < c.cw; x++) {
+          const v = c.a[y * c.cw + x], px = x * s + s / 2, py = y * s + s / 2, p = pull(px, py, 110)
+          if (v < 0.04 && p < 0.1) continue
+          const flick = Math.sin(t * 6 + x * 1.7 + y * 2.3) * 0.12
+          const k = Math.max(0, Math.min(ramp.length - 1, Math.round((v + flick + p * 0.5) * (ramp.length - 1))))
+          g.fillStyle = v > 0.5 ? "#9dffb0" : `rgb(157 255 176 / ${0.25 + p * 0.6})`; g.fillText(ramp[k], px, py)
+        }
+      } },
+    { id: "glitch", name: "Glitch", bg: "#000",
+      prep: (w, h) => ({ m: mask(w, h) }),
+      draw(g, w, h, t, st) {
+        const { m } = st
+        g.fillStyle = this.bg; g.fillRect(0, 0, w, h)
+        if (!st.img) {
+          const c = new OffscreenCanvas(w, h), x = c.getContext("2d"), id = x.createImageData(w, h)
+          for (let i = 0; i < m.a.length; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = 255; id.data[i * 4 + 3] = m.a[i] * 255 }
+          x.putImageData(id, 0, 0); st.img = { c }
+        }
+        // Slices torn sideways now and then (more under the pointer), on a layer of their own, split into
+        // red and cyan there — tinting the whole canvas coloured the ground too.
+        st.layer ||= new OffscreenCanvas(w, h)
+        const L = st.layer.getContext("2d"); L.clearRect(0, 0, w, h)
+        const burst = (Math.sin(t * 1.7) > 0.6 ? 1 : 0.15) + (P.on && react ? 0.8 : 0)
+        const rows = 18, rh = h / rows, tick = Math.floor(t * 9)
+        for (let r = 0; r < rows; r++) {
+          const y = r * rh, rand = Math.abs(Math.sin(r * 12.9898 + tick * 78.233) * 43758.5453) % 1
+          const jitter = (rand - 0.5) * 80 * burst * (rand > 0.62 ? 1 : 0.08)
+          L.drawImage(st.img.c, 0, y, w, rh, jitter, y, w, rh)
+        }
+        L.globalCompositeOperation = "source-atop"
+        L.fillStyle = "rgb(255 70 100 / .55)"; L.fillRect(0, 0, w / 2 + Math.sin(t) * 40, h)
+        L.fillStyle = "rgb(70 220 255 / .5)"; L.fillRect(w / 2 + Math.sin(t) * 40, 0, w, h)
+        L.globalCompositeOperation = "source-over"
+        // The split: the layer twice, a few pixels apart, added together.
+        g.globalCompositeOperation = "lighter"; g.globalAlpha = 0.9
+        g.drawImage(st.layer, -3 * burst, 0); g.drawImage(st.layer, 3 * burst, 1)
+        g.globalCompositeOperation = "source-over"; g.globalAlpha = 1
+        for (let y = 0; y < h; y += 3) { g.fillStyle = "rgb(0 0 0 / .25)"; g.fillRect(0, y, w, 1) }
+      } },
+  ]
+
+  // ── the loop ─────────────────────────────────────────────────────────────────────────────────
+  let cur = 0, cycling = false, cycleT = 0, state = null, stateKey = "", miniState = null, miniKey = ""
+  const fxBar = document.getElementById("fx"), label = document.getElementById("label")
+  fxBar.innerHTML = FX.map((f, i) => `<button type="button" data-i="${i}"><span>${i + 1}</span>${f.name}</button>`).join("")
+  const pick = (i) => { cur = i; for (const b of fxBar.children) b.setAttribute("aria-pressed", String(+b.dataset.i === i)); label.textContent = `${i + 1} · ${FX[i].name}`; stateKey = ""; miniKey = "" }
+  fxBar.onclick = (e) => { const b = e.target.closest("button"); if (b) { cycling = false; cycleBtn.textContent = "▶ Cycle"; pick(+b.dataset.i) } }
+  const cycleBtn = document.getElementById("cycle")
+  cycleBtn.onclick = () => { cycling = !cycling; cycleT = 0; cycleBtn.textContent = cycling ? "■ Stop" : "▶ Cycle" }
+  input.oninput = () => { name = input.value.trim() || " "; stateKey = ""; miniKey = "" }
+  document.getElementById("serif").onchange = (e) => { serif = e.target.checked; stateKey = ""; miniKey = "" }
+  document.getElementById("mouse").onchange = (e) => { react = e.target.checked }
+  addEventListener("keydown", (e) => { if (e.target === input) return; const n = +e.key; if (n >= 1 && n <= FX.length) pick(n - 1) })
+
+  const size = (c) => { const r = c.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); const w = Math.round(r.width * d), h = Math.round(r.height * d); if (c.width !== w || c.height !== h) { c.width = w; c.height = h } return [w, h, d] }
+  cv.addEventListener("pointermove", (e) => { const r = cv.getBoundingClientRect(), d = cv.width / r.width; P.x = (e.clientX - r.left) * d; P.y = (e.clientY - r.top) * d; P.on = true })
+  cv.addEventListener("pointerleave", () => { P.on = false })
+  cv.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") cv.dispatchEvent(new PointerEvent("pointermove", e)) })
+
+  let last = performance.now()
+  function frame(now) {
+    const t = now / 1000, dt = (now - last) / 1000; last = now
+    if (cycling) { cycleT += dt; if (cycleT > 2.4) { cycleT = 0; pick((cur + 1) % FX.length) } }
+    const f = FX[cur]
+    const [w, h] = size(cv), key = `${f.id}|${w}|${h}|${name}|${serif}`
+    if (key !== stateKey) { state = f.prep(w, h); stateKey = key }
+    f.draw(g, w, h, t, state)
+    // The hero preview: the same effect small.
+    const [mw, mh] = size(mini), mkey = `${f.id}|${mw}|${mh}|${name}|${serif}`
+    if (mkey !== miniKey) { miniState = f.prep(mw, mh); miniKey = mkey }
+    const keepP = { ...P }; P.on = false; f.draw(mg, mw, mh, t, miniState); Object.assign(P, keepP)
+    requestAnimationFrame(frame)
+  }
+  pick(0)
+  document.fonts.load('italic 400 100px "Instrument Serif"').then(() => document.fonts.load('900 100px Outfit')).finally(() => { stateKey = ""; miniKey = ""; requestAnimationFrame(frame) })
+</script>
+</body>
+</html>
