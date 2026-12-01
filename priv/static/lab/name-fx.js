@@ -2,7 +2,8 @@
 // name lab and the profile lab. `mountNameFx(canvas, opts)` → `{ set(opts), destroy() }`.
 //
 // opts: name, fx (one of FX ids), serif (italic Instrument Serif, else Outfit 900),
-//       ground: "own" (the effect's own background, a badge) | "page" (no background, drawn in `ink`),
+//       ground: "own" (the effect's own background, a badge) | "page" (no background, drawn in `ink`)
+//               | "glass" (as "page"; the frosted card behind it is the canvas element's CSS),
 //       ink: the page's text colour (any CSS colour), react: answer the pointer.
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16)
@@ -53,7 +54,7 @@ export function mountNameFx(cv, init = {}) {
     x.putImageData(id, 0, 0); return c
   }
   const tinted = (img, col, w, h) => { const c = new OffscreenCanvas(w, h), x = c.getContext("2d"); x.drawImage(img, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = col; x.fillRect(0, 0, w, h); return c }
-  const own = () => o.ground !== "page"
+  const own = () => o.ground === "own"
   const ground = (col) => { g.clearRect(0, 0, cv.width, cv.height); if (own()) { g.fillStyle = col; g.fillRect(0, 0, cv.width, cv.height) } }
 
   const FX = {
