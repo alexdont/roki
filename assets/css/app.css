@@ -1589,7 +1589,8 @@ html[data-tint] body { transition: background-color .7s; }
 .showcase-globe .maptip b { font: italic 400 16px var(--serif); margin-left: 4px; color: #ffb37a; }
 .showcase-globe .maptip[hidden] { display: none; }
 .showcase-piles .slabels { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
-.showcase-piles .slabels span { position: absolute; left: 0; top: 0; margin-left: -12px; width: 24px; text-align: center; font: 500 10px var(--mono); color: rgb(255 255 255 / .55); }
+/* Hidden until a frame has put them over their pile: unplaced, they stacked in the corner. */
+.showcase-piles .slabels span { position: absolute; left: 0; top: 0; visibility: hidden; margin-left: -12px; width: 24px; text-align: center; font: 500 10px var(--mono); color: rgb(255 255 255 / .55); }
 .showcase-piles .slabels .sn { color: #fff; font: italic 400 16px var(--serif); }
 .showcase-piles .detail, .showcase-stage .detail { display: none; }
 

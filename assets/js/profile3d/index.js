@@ -715,6 +715,7 @@ function caseStacks(el) {
         p.n.style.transform = `translate(${(top.x + 1) / 2 * w}px, ${(1 - top.y) / 2 * h - 18}px)`
         p.s.style.transform = `translate(${(bot.x + 1) / 2 * w}px, ${(1 - bot.y) / 2 * h + 4}px)`
         p.n.style.opacity = p === hot || !hot ? 1 : 0.35
+        p.n.style.visibility = p.s.style.visibility = "visible"
       }
     },
   })
