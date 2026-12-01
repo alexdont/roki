@@ -71,7 +71,9 @@ export function mountNameFx(cv, init = {}) {
           const inside = sharp.a[i] > 0.5
           // Without its own ground, the soft look alex chose (2026-12-01): the halo of faint pixels round
           // the letters kept, big pixels, the whole thing boiling gently.
-          g.fillStyle = own() ? (on ? (inside ? "#fff" : "#d9d9d9") : inside ? "#111" : "#2a2a2a") : rgba(ink, on ? (inside ? 1 : 0.55) : inside ? 0.18 : 0.06)
+          // …and the pixels the pointer stirs flick to Roki orange.
+          g.fillStyle = own() ? (on ? (inside ? "#fff" : "#d9d9d9") : inside ? "#111" : "#2a2a2a")
+            : p > 0.2 && on ? `rgb(255 106 19 / ${(inside ? 0.6 : 0.35) + p * 0.4})` : rgba(ink, on ? (inside ? 1 : 0.55) : inside ? 0.18 : 0.06)
           g.fillRect(px, py, s, s)
         }
       } },

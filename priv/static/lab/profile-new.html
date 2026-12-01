@@ -424,7 +424,7 @@
 <div class="opts" id="opts" hidden></div>
 
 <script type="module">
-  import { mountNameFx, NAME_FX } from "/lab/name-fx.js?v=5"
+  import { mountNameFx, NAME_FX } from "/lab/name-fx.js?v=6"
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
   const thou = (n) => Number(n).toLocaleString("en-US")
   const [D, LOGO] = await Promise.all([fetch("/lab/profile3d-data.json").then((r) => r.json()), fetch("/lab/profile-logos.json").then((r) => r.json()).catch(() => ({}))])
