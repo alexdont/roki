@@ -31,8 +31,12 @@
   html { background: var(--table); overflow-x: clip; }
   body { overflow-x: clip; margin: 0; background: var(--table) radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px; color: var(--ink); font: 15px/1.45 Outfit, system-ui, sans-serif; overflow-x: hidden; }
   a { color: inherit; }
-  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
-  @media (min-width: 1024px) { .wrap { padding: 0 32px; } }
+  /* The site's own measure (the profile, the home page, the header): full width, the gutters
+     px-4 / sm:px-6 / lg:px-12 / xl:px-16. */
+  .wrap { margin: 0; padding: 0 16px; }
+  @media (min-width: 640px) { .wrap { padding: 0 24px; } }
+  @media (min-width: 1024px) { .wrap { padding: 0 48px; } }
+  @media (min-width: 1280px) { .wrap { padding: 0 64px; } }
 
   /* The site's header, as a frosted bar (the real one is the site's). */
   .top { position: sticky; top: 0; z-index: 60; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); background: color-mix(in oklab, var(--table) 72%, transparent); border-bottom: 1px solid var(--line); }
