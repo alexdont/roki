@@ -84,6 +84,11 @@
   html[data-hero="centred"] .namefx { margin-inline: auto; }
   .me h1.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .me .face + h1.sr + .namefx { margin-top: -14px; position: relative; z-index: 2; }
+  /* The lab's switcher for the name effect, under the name (also in Options). */
+  .fxpick { display: inline-flex; flex-wrap: wrap; gap: 3px; margin: 8px 0 2px; padding: 4px; border-radius: 999px; background: var(--chrome); box-shadow: 0 2px 10px rgb(0 0 0 / .08); }
+  .fxpick button { border: 0; background: none; color: var(--card-ink, var(--ink)); font: 600 12px Outfit; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 999px; cursor: pointer; }
+  .fxpick button[aria-pressed="true"] { background: var(--acc); color: #fff; }
+  .fxpick .sep { width: 1px; background: var(--line); margin: 4px 2px; }
   .me h1 { margin: 18px 0 0; font: 900 clamp(64px, 14vw, 128px)/.86 Outfit; letter-spacing: -.055em; }
   .me .since { margin-top: 10px; color: var(--dim); }
   .me .bio { display: inline-block; margin-top: 18px; padding: 12px 16px; max-width: 340px; rotate: -1.5deg; font-size: 15px; }
@@ -434,6 +439,7 @@
       <div class="face drift" style="--t:9s"><span class="ring"></span><img class="avatar" src="${esc(P.avatar_medium || P.avatar)}" srcset="${P.avatar_small ? `${esc(P.avatar_small)} 300w, ${esc(P.avatar_medium)} 800w` : ""}" sizes="(max-width: 600px) 140px, 210px" alt="${esc(P.name)}" decoding="async"></div>
       <h1>${esc(P.name)}</h1>
       <canvas class="namefx" id="namefx" aria-hidden="true" hidden></canvas>
+      <div class="fxpick" id="fxpick" role="group" aria-label="Name effect (lab)"></div>
       <div class="since">On roki since October 2026</div>
       <div class="note bio" id="bio" spellcheck="false">Миллиардер филантроп</div>
       <div class="acts">
@@ -914,6 +920,14 @@
     nameFx ? nameFx.set(opts) : (nameFx = mountNameFx(fxCanvas, opts))
   }
   document.fonts?.ready.then(() => syncNameFx())
+  const fxPick = document.getElementById("fxpick")
+  fxPick.innerHTML = `<button type="button" data-v="none" title="Plain name">Aa</button>${NAME_FX.map(([id, l], i) => `<button type="button" data-v="${id}" title="${esc(l)}">${i + 1}</button>`).join("")}<span class="sep"></span><button type="button" data-g="1" title="Own ground / on the page">⬚</button>`
+  fxPick.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return
+    if (b.dataset.v) picked.namefx = b.dataset.v
+    else picked.nameground = (document.documentElement.dataset.nameground === "page") ? "own" : "page"
+    apply()
+  })
   const KEY = "roki:lab:profile-new"
   let picked = {}
   try { picked = JSON.parse(localStorage.getItem(KEY) || "{}") } catch {}
@@ -927,6 +941,8 @@
     // The tables carry their own colours; the light/dark switch is for the light table.
     if (["cork", "night", "blueprint"].includes(root.dataset.table)) delete root.dataset.theme
     for (const b of panel.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", String(root.dataset[b.dataset.key] === b.dataset.val))
+    for (const b of fxPick.querySelectorAll("[data-v]")) b.setAttribute("aria-pressed", String(root.dataset.namefx === b.dataset.v))
+    const gb = fxPick.querySelector("[data-g]"); gb.textContent = root.dataset.nameground === "page" ? "◌ on page" : "⬚ own ground"
     if (save) try { localStorage.setItem(KEY, JSON.stringify(picked)) } catch {}
     // The look, written into the address: copy the link and the same look opens anywhere.
     const look = OPTS.map(([key]) => `${key}:${root.dataset[key]}`).join(",")
