@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Profile Board Lab · Roki</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+  /* The board: a light table things are laid on (the Pixlpin "floating moodboard"), its dark twin. */
+  :root {
+    --table: #e7e8ea; --dot: rgb(0 0 0 / .07); --ink: #111214; --dim: rgb(17 18 20 / .55);
+    --card: #fbfbfa; --note: #f2e25a; --note-ink: #1a1a10; --pill: #ffffffee; --shadow: 0 1px 2px rgb(0 0 0 / .08), 0 10px 24px -6px rgb(0 0 0 / .22), 0 28px 50px -22px rgb(0 0 0 / .28);
+    --chrome: rgb(255 255 255 / .78); --acc: #ff6a13;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --table: #17171b; --dot: rgb(255 255 255 / .06); --ink: #f1f0f4; --dim: rgb(241 240 244 / .55);
+    --card: #26262c; --note: #e6d348; --pill: #2c2c33ee; --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 12px 26px -6px rgb(0 0 0 / .6), 0 30px 50px -22px rgb(0 0 0 / .7);
+    --chrome: rgb(30 30 36 / .78);
+  } }
+  :root[data-theme="dark"] {
+    --table: #17171b; --dot: rgb(255 255 255 / .06); --ink: #f1f0f4; --dim: rgb(241 240 244 / .55);
+    --card: #26262c; --note: #e6d348; --pill: #2c2c33ee; --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 12px 26px -6px rgb(0 0 0 / .6), 0 30px 50px -22px rgb(0 0 0 / .7);
+    --chrome: rgb(30 30 36 / .78);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--table); color: var(--ink); font: 15px/1.4 Outfit, system-ui, sans-serif; overflow: hidden; }
+  body { background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 22px 22px; }
+
+  /* The top bar: the view switch, as the video's "Favorites ⌄". */
+  .bar { position: fixed; z-index: 50; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 14px 16px; pointer-events: none; }
+  .bar > * { pointer-events: auto; }
+  .bar h1 { margin: 0; font: 800 26px/1 Outfit, sans-serif; letter-spacing: -.02em; }
+  .bar .views { margin-left: auto; display: flex; background: var(--chrome); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 999px; padding: 4px; box-shadow: 0 2px 10px rgb(0 0 0 / .08); }
+  .bar .views button { border: 0; background: none; color: var(--ink); font: 600 13px Outfit, sans-serif; padding: 7px 14px; border-radius: 999px; cursor: pointer; }
+  .bar .views button[aria-pressed="true"] { background: var(--ink); color: var(--table); }
+  .bar .theme { border: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--chrome); backdrop-filter: blur(14px); color: var(--ink); cursor: pointer; font-size: 16px; box-shadow: 0 2px 10px rgb(0 0 0 / .08); }
+  .hint { position: fixed; z-index: 50; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--chrome); backdrop-filter: blur(14px); padding: 8px 14px; border-radius: 999px; font: 500 11px "JetBrains Mono", monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); white-space: nowrap; pointer-events: none; transition: opacity .6s; }
+
+  /* ── the board ── */
+  /* Its own layer, so the cards' depths never rise above the bar. */
+  #board { position: fixed; inset: 0; z-index: 0; isolation: isolate; touch-action: none; cursor: grab; }
+  #board.dragging { cursor: grabbing; }
+  #world { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+  .item { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; will-change: transform; user-select: none; -webkit-user-select: none; }
+  .item .body { transform: rotate(var(--r, 0deg)); animation: bob var(--bob, 7s) ease-in-out infinite alternate; animation-delay: var(--delay, 0s); }
+  .item.tap { cursor: pointer; }
+  .item.tap:hover .body { filter: brightness(1.04); }
+  @keyframes bob { from { translate: 0 -3px; rotate: -.4deg; } to { translate: 0 4px; rotate: .5deg; } }
+  @media (prefers-reduced-motion: reduce) { .item .body { animation: none; } }
+
+  .card { background: var(--card); border-radius: 22px; box-shadow: var(--shadow); padding: 16px 18px; }
+  .note { background: var(--note); color: var(--note-ink); border-radius: 14px; box-shadow: var(--shadow); padding: 12px 14px; }
+  .mono { font: 500 10.5px "JetBrains Mono", monospace; letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
+  .pill { position: absolute; background: var(--pill); color: var(--ink); backdrop-filter: blur(8px); border-radius: 999px; padding: 6px 12px; font: 500 12.5px Outfit, sans-serif; box-shadow: 0 4px 14px rgb(0 0 0 / .14); white-space: nowrap; }
+  .photo { border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); background: #ccc; }
+  .photo img, .poster img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+  .poster { border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); background: #bbb; aspect-ratio: 2 / 3; }
+  /* A tight dark edge first, so a white logo (Spirited Away) still stands out on the light table. */
+  .sticker img { display: block; width: 100%; pointer-events: none; filter: drop-shadow(0 0 1px rgb(0 0 0 / .55)) drop-shadow(0 2px 1px rgb(0 0 0 / .18)) drop-shadow(0 14px 16px rgb(0 0 0 / .28)); }
+
+  .who { display: flex; align-items: center; gap: 14px; width: 300px; }
+  .who img { width: 66px; height: 66px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 3px var(--card), 0 4px 12px rgb(0 0 0 / .25); }
+  .who b { display: block; font: italic 400 44px/0.9 "Instrument Serif", serif; }
+  .who span { color: var(--dim); font-size: 13px; }
+  .big { width: 190px; }
+  .big b { display: block; font: 800 62px/0.9 Outfit, sans-serif; letter-spacing: -.04em; }
+  .big .sub { margin-top: 6px; color: var(--dim); font-size: 13px; }
+  .mix { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; margin-top: 10px; }
+  .round { width: 116px; height: 116px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; text-align: center; box-shadow: var(--shadow); }
+  .round b { font: italic 400 46px/0.85 "Instrument Serif", serif; display: block; }
+  .bars { display: flex; align-items: flex-end; gap: 3px; height: 56px; margin-top: 8px; }
+  .bars i { flex: 1; border-radius: 2px 2px 0 0; }
+
+  /* A shelf: posters fanned like a hand; it opens out when tapped. */
+  .stack { position: relative; }
+  .stack .poster { position: absolute; left: 0; top: 0; transition: transform .55s cubic-bezier(.2,.8,.2,1); }
+
+  /* The opened view: what was tapped, brought forward over a soft veil. */
+  #veil { position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .0); backdrop-filter: blur(0px); -webkit-backdrop-filter: blur(0px); pointer-events: none; transition: background .4s, backdrop-filter .4s; }
+  #veil.on { background: rgb(0 0 0 / .32); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); pointer-events: auto; }
+  #open { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; pointer-events: none; }
+  #open .fan { display: flex; gap: 14px; padding: 0 24px; overflow-x: auto; max-width: 100vw; scroll-snap-type: x mandatory; pointer-events: auto; padding-block: 30px; }
+  #open .fan .poster { width: min(42vw, 190px); flex: none; scroll-snap-align: center; animation: deal .5s cubic-bezier(.2,.8,.2,1) both; position: relative; }
+  #open .fan .poster span { position: absolute; left: 8px; right: 8px; bottom: 8px; font: 600 12px Outfit; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / .9); }
+  #open .title { text-align: center; font: italic 400 34px "Instrument Serif", serif; color: #fff; margin-bottom: -10px; pointer-events: none; text-shadow: 0 2px 18px rgb(0 0 0 / .5); }
+  #open .one { pointer-events: auto; width: min(86vw, 420px); animation: deal .45s cubic-bezier(.2,.8,.2,1) both; }
+  #open .one .photo { aspect-ratio: 16 / 10; }
+  #open .one .info { margin-top: 14px; background: var(--card); border-radius: 18px; padding: 14px 16px; box-shadow: var(--shadow); }
+  #open .one h3 { margin: 0 0 4px; font: 700 20px Outfit; }
+  #open .one p { margin: 0; color: var(--dim); font-size: 13.5px; }
+  @keyframes deal { from { opacity: 0; transform: translateY(26px) scale(.92) rotate(-2deg); } }
+
+  /* ── the wall (the video's "Photo") ── */
+  #wall { position: fixed; inset: 0; overflow-y: auto; padding: 64px 12px 96px; display: none; }
+  body.wall #wall { display: block; } body.wall #board { display: none; }
+  #wall .month { font: 800 22px Outfit; margin: 18px 4px 8px; }
+  #wall .grid { columns: 3 110px; column-gap: 6px; }
+  #wall .grid > div { break-inside: avoid; margin-bottom: 6px; border-radius: 6px; overflow: hidden; background: #bbb; }
+  #wall .grid img { display: block; width: 100%; }
+  .scrub { position: fixed; z-index: 50; bottom: 14px; left: 50%; transform: translateX(-50%); display: none; gap: 2px; background: var(--chrome); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 999px; padding: 4px; box-shadow: 0 4px 16px rgb(0 0 0 / .14); max-width: calc(100vw - 32px); overflow-x: auto; }
+  body.wall .scrub { display: flex; } body.wall .hint { display: none; }
+  .scrub button { border: 0; background: none; color: var(--dim); font: 500 12px Outfit; padding: 7px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .scrub button[aria-current="true"] { background: var(--ink); color: var(--table); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <h1 id="h">Profile</h1>
+  <div class="views" role="group" aria-label="View">
+    <button type="button" data-v="board" aria-pressed="true">Board</button>
+    <button type="button" data-v="wall" aria-pressed="false">Wall</button>
+  </div>
+  <button type="button" class="theme" id="theme" aria-label="Light or dark">◐</button>
+</div>
+<div id="board"><div id="world"></div></div>
+<div id="wall"></div>
+<div class="scrub" id="scrub"></div>
+<div id="veil"></div>
+<div id="open"></div>
+<div class="hint" id="hint">Drag the board · tap anything</div>
+
+<script type="module">
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
+  const thou = (n) => Number(n).toLocaleString("en-US")
+  const [D, discs] = await Promise.all([fetch("/lab/profile3d-data.json").then((r) => r.json()), fetch("/lab/discs-data.json").then((r) => r.json()).catch(() => [])])
+  const P = D.profile, F = D.favorites, H = D.history, R = D.ratings.all
+  const det = (t) => D.details[`${t.type}:${t.id}`] || {}
+  const big = (u) => (u || "").replace("/w342/", "/w500/")
+  document.getElementById("h").textContent = P.name
+
+  // A little seeded randomness, so the board is the same every visit.
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const tilt = (m = 6) => (rnd() * 2 - 1) * m
+
+  const world = document.getElementById("world"), items = []
+  // x, y: centre on the board (px); z: depth (0 far … 1 near) — near things move more as you drag.
+  function put(html, x, y, { z = 0.5, r = tilt(), w, cls = "", open } = {}) {
+    const el = document.createElement("div"); el.className = "item" + (open ? " tap" : "")
+    el.innerHTML = `<div class="body ${cls}" style="--r:${r}deg;--bob:${6 + rnd() * 5}s;--delay:${-rnd() * 8}s;${w ? `width:${w}px;` : ""}">${html}</div>`
+    world.appendChild(el)
+    const it = { el, x, y, z }
+    if (open) el.addEventListener("click", (e) => { if (!moved) open(e) })
+    items.push(it); return it
+  }
+
+  // ── what goes on the board ─────────────────────────────────────────────────────────────
+  // The middle: who it is, the hours, the mix.
+  put(`<div class="card who"><img src="${esc(P.avatar)}" alt=""><div><b>${esc(P.name)}</b><span>on roki since Oct 2026</span></div></div>`, 0, -40, { z: 0.8, r: -2 })
+  put(`<div class="card big"><div class="mono">hours watched</div><b>${thou(P.hours)}</b><div class="sub">${thou(Math.round(P.hours / 24))} days of it</div></div>`, 250, -150, { z: 0.65, r: 4 })
+  const k = P.kinds, tot = k.films + k.shows + k.anime
+  put(`<div class="card" style="width:230px"><div class="mono">titles</div><div style="font:800 34px/1 Outfit">${thou(P.watched)}</div>
+    <div class="mix"><i style="flex:${k.films};background:#ff6a13"></i><i style="flex:${k.shows};background:#3b82f6"></i><i style="flex:${k.anime};background:#d946ef"></i></div>
+    <div style="margin-top:8px;font-size:12.5px;color:var(--dim)">${thou(k.films)} films · ${thou(k.shows)} shows · ${thou(k.anime)} anime</div></div>`, -270, 130, { z: 0.55, r: -5 })
+  put(`<div class="note" style="width:150px"><div class="mono">episodes</div><div style="font:800 30px/1 Outfit">${thou(P.episodes)}</div><div style="font-size:12px;margin-top:4px">and counting</div></div>`, 230, 120, { z: 0.7, r: 7 })
+  const bars = R.bars.filter((b) => Number.isInteger(b.score)), mx = Math.max(...bars.map((b) => b.n))
+  put(`<div class="card" style="width:220px"><div class="mono">ratings · ${thou(R.total || 1900)}</div><div class="bars">${bars.map((b) => `<i style="height:${Math.max(4, b.n / mx * 100)}%;background:${b.color}"></i>`).join("")}</div></div>`, 20, 210, { z: 0.6, r: -3 })
+  put(`<div class="round"><div><b>${esc(R.avg_text)}</b><span class="mono" style="opacity:.6">avg</span></div></div>`, -120, -230, { z: 0.75, r: 0 })
+  const cc = Object.entries(D.countries.counts).sort((a, b) => b[1] - a[1])
+  put(`<div class="card" style="width:180px"><div class="mono">made in</div><div style="font:800 30px/1 Outfit">${cc.length} countries</div><div style="font-size:12.5px;color:var(--dim);margin-top:6px">${cc.slice(0, 3).map(([c, n]) => `${c} ${n}`).join(" · ")}</div></div>`, -310, -110, { z: 0.5, r: 5 })
+
+  // The shelves: a fanned hand of posters each, with its name on a pill; tapped, it is dealt out.
+  const shelf = (key, label, x, y, z) => {
+    const list = (F[key] || []).slice(0, 10)
+    if (!list.length) return
+    const hand = list.slice(0, 4)
+    const html = `<div class="stack" style="width:150px;height:225px">${hand.map((t, i) => `<div class="poster" style="width:150px;transform:translate(${(i - 1.5) * 26}px,${Math.abs(i - 1.5) * 8}px) rotate(${(i - 1.5) * 7}deg);z-index:${i}"><img src="${esc(t.poster)}" alt="" loading="lazy" onerror="this.parentNode.style.display='none'"></div>`).join("")}
+      <div class="pill" style="left:50%;top:-14px;transform:translateX(-50%);z-index:9">${esc(label)} · ${list.length}</div></div>`
+    put(html, x, y, { z, r: tilt(4), open: () => fan(label, list) })
+  }
+  shelf("movie", "Favorite Movies", -560, -300, 0.45)
+  shelf("tv", "Favorite Shows", 560, -330, 0.45)
+  shelf("anime", "Favorite Anime", -600, 330, 0.4)
+  shelf("manga", "Favorite Manga", 600, 340, 0.4)
+  const recent = H.filter((h) => h.poster).slice(0, 24)
+  const rhand = recent.slice(0, 5)
+  put(`<div class="stack" style="width:130px;height:195px">${rhand.map((t, i) => `<div class="poster" style="width:130px;transform:translate(${i * 6}px,${-i * 6}px) rotate(${(i - 2) * 3}deg);z-index:${5 - i}"><img src="${esc(t.poster)}" alt="" loading="lazy"></div>`).join("")}
+    <div class="pill" style="left:-8px;bottom:-10px;z-index:9">Recently watched</div></div>`, 0, -400, { z: 0.35, r: -3, open: () => fan("Recently watched", recent) })
+
+  // Scenes from what was watched lately, tilted, a label on each (the video's "Stones in nature").
+  const scenes = recent.filter((t) => det(t).backdrop).slice(0, 8)
+  const spots = [[-900, -40], [900, -20], [-330, -470], [380, 480], [-260, 470], [880, 560], [-880, -520], [880, -560]]
+  scenes.forEach((t, i) => {
+    const [x, y] = spots[i]; const w = 210 + rnd() * 70
+    put(`<div class="photo" style="width:${w}px;aspect-ratio:16/10"><img src="${esc(det(t).backdrop.replace("/w1280/", "/w780/"))}" alt="" loading="lazy"></div>
+      <div class="pill" style="right:-14px;top:18%">${esc(t.title)}</div>`, x, y, { z: 0.2 + rnd() * 0.3, r: tilt(8), open: () => one(t) })
+  })
+
+  // Cut-outs: the titles' own logos, standing on the board with a shadow (the video's 3D objects).
+  const stickers = [[-70, 360], [430, -420], [-470, -520], [520, 40], [-640, 40], [300, 300]]
+  discs.filter((d) => d.logo).forEach((d, i) => {
+    const [x, y] = stickers[i % stickers.length]
+    put(`<div class="sticker" style="width:170px"><img src="${esc(d.logo)}" alt="${esc(d.title)}" loading="lazy"></div>`, x, y, { z: 0.9, r: tilt(10) })
+  })
+
+  // ── moving round the board ─────────────────────────────────────────────────────────────
+  const board = document.getElementById("board")
+  let cam = { x: 0, y: 0 }, vel = { x: 0, y: 0 }, drag = null, moved = false
+  // Start zoomed out enough that the middle fits a phone.
+  const zoom = () => Math.min(1, Math.max(0.42, innerWidth / 940))
+  function layout() {
+    const s = zoom()
+    for (const it of items) {
+      const k = 0.7 + it.z * 0.6   // depth: nearer moves more
+      it.el.style.transform = `translate(${(it.x + cam.x * k) * s}px, ${(it.y + cam.y * k) * s}px) translate(-50%, -50%) scale(${s * (0.92 + it.z * 0.12)})`
+      it.el.style.zIndex = Math.round(it.z * 100)
+    }
+  }
+  board.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, t: performance.now() }; moved = false; board.setPointerCapture(e.pointerId); board.classList.add("dragging") })
+  board.addEventListener("pointermove", (e) => {
+    if (!drag) return
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+    if (Math.abs(dx) + Math.abs(dy) > 6) moved = true
+    const s = zoom(), nx = drag.cx + dx / s, ny = drag.cy + dy / s
+    vel = { x: (nx - cam.x) * 0.9, y: (ny - cam.y) * 0.9 }; cam = { x: nx, y: ny }
+  })
+  const end = () => { drag = null; board.classList.remove("dragging"); setTimeout(() => { moved = false }, 0) }
+  board.addEventListener("pointerup", end); board.addEventListener("pointercancel", end)
+  board.addEventListener("wheel", (e) => { e.preventDefault(); cam.x -= e.deltaX / zoom(); cam.y -= e.deltaY / zoom(); vel = { x: 0, y: 0 } }, { passive: false })
+  const LIM = { x: 950, y: 620 }
+  ;(function loop() {
+    if (!drag) { cam.x += vel.x; cam.y += vel.y; vel.x *= 0.92; vel.y *= 0.92 }
+    // A soft edge: the board pulls back when dragged past its things.
+    for (const a of ["x", "y"]) { const o = Math.abs(cam[a]) - LIM[a]; if (o > 0 && !drag) cam[a] -= Math.sign(cam[a]) * o * 0.12 }
+    layout(); requestAnimationFrame(loop)
+  })()
+  setTimeout(() => { document.getElementById("hint").style.opacity = 0 }, 5000)
+
+  // ── the opened view ─────────────────────────────────────────────────────────────────────
+  const veil = document.getElementById("veil"), open = document.getElementById("open")
+  const close = () => { veil.classList.remove("on"); open.innerHTML = "" }
+  veil.addEventListener("click", close); addEventListener("keydown", (e) => { if (e.key === "Escape") close() })
+  open.addEventListener("click", (e) => { if (e.target === open) close() })
+  function fan(label, list) {
+    veil.classList.add("on")
+    open.innerHTML = `<div style="pointer-events:none"><div class="title">${esc(label)}</div><div class="fan">${list.map((t, i) => `<div class="poster" style="animation-delay:${i * 40}ms"><img src="${esc(big(t.poster))}" alt=""><span>${esc(t.title)}</span></div>`).join("")}</div></div>`
+    open.querySelector(".fan").addEventListener("click", (e) => { const i = [...e.currentTarget.children].indexOf(e.target.closest(".poster")); if (i >= 0 && list[i].type !== "manga") one(list[i]) })
+  }
+  function one(t) {
+    const d = det(t); veil.classList.add("on")
+    open.innerHTML = `<div class="one"><div class="photo"><img src="${esc((d.backdrop || big(t.poster)).replace("/w1280/", "/w780/"))}" alt=""></div>
+      <div class="info"><h3>${esc(t.title)}</h3><p>${[t.year || d.year, (d.genres || []).slice(0, 2).join(", "), t.score && `★ ${t.score}`].filter(Boolean).map(esc).join(" · ")}</p>${d.overview ? `<p style="margin-top:8px;color:var(--ink);opacity:.8">${esc(d.overview.slice(0, 220))}${d.overview.length > 220 ? "…" : ""}</p>` : ""}</div></div>`
+  }
+
+  // ── the wall: everything lately, as a masonry, a month scrubber at the foot ──────────────
+  const wall = document.getElementById("wall"), scrub = document.getElementById("scrub")
+  const months = new Map()
+  for (const t of H.filter((h) => h.poster && h.at)) {
+    const m = new Date(t.at * 1000).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+    if (!months.has(m)) months.set(m, []); months.get(m).push(t)
+  }
+  let i = 0
+  for (const [m, list] of months) {
+    wall.insertAdjacentHTML("beforeend", `<div class="month" id="m${i}">${esc(m)}</div><div class="grid">${list.map((t) => {
+      const b = det(t).backdrop, wide = b && rnd() < 0.28
+      return `<div data-k="${t.type}:${t.id}"><img src="${esc(wide ? b.replace("/w1280/", "/w500/") : t.poster)}" alt="" loading="lazy"></div>`
+    }).join("")}</div>`)
+    scrub.insertAdjacentHTML("beforeend", `<button type="button" data-m="m${i}">${esc(m.split(" ")[0].slice(0, 3))}</button>`); i++
+  }
+  scrub.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) document.getElementById(b.dataset.m).scrollIntoView({ behavior: "smooth" }) })
+  wall.addEventListener("scroll", () => {
+    let cur = null; for (const el of wall.querySelectorAll(".month")) if (el.getBoundingClientRect().top < 140) cur = el.id
+    for (const b of scrub.children) b.setAttribute("aria-current", String(b.dataset.m === (cur || "m0")))
+  }); wall.dispatchEvent(new Event("scroll"))
+  wall.addEventListener("click", (e) => { const c = e.target.closest("[data-k]"); if (c) one(H.find((t) => `${t.type}:${t.id}` === c.dataset.k)) })
+
+  // ── switches ───────────────────────────────────────────────────────────────────────────
+  for (const b of document.querySelectorAll(".views button")) b.addEventListener("click", () => {
+    document.body.classList.toggle("wall", b.dataset.v === "wall")
+    for (const o of document.querySelectorAll(".views button")) o.setAttribute("aria-pressed", String(o === b))
+  })
+  document.getElementById("theme").addEventListener("click", () => {
+    const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches
+    r.dataset.theme = dark ? "light" : "dark"
+  })
+</script>
+</body>
+</html>
