@@ -199,6 +199,94 @@
   .avg, .hours { cursor: pointer; }
   .facts { font: 600 15px/1.25 Outfit; min-height: 2.5em; }
   @media (prefers-reduced-motion: reduce) { .deal { opacity: 1; scale: 1; } .live { transform: none; } }
+
+  /* ════ options (the panel at the bottom left): each a data-* on <html> ════ */
+  .card, .seg, .seg button, .pill:not(.dark) { color: var(--card-ink, var(--ink)); }
+  .seg button[aria-pressed="true"] { color: var(--table); }
+  html:is([data-table="blueprint"], [data-table="cork"]) .seg button[aria-pressed="true"] { color: #fff; }
+  .card .mono, .card span, .titles p, .hours span { color: color-mix(in oklab, var(--card-ink, var(--ink)) 58%, transparent); }
+
+  /* Table */
+  html[data-table="cork"] { --table: #c39a6b; --ink: #2a1e12; --dim: rgb(42 30 18 / .66); --card: #fffdf6; --card-ink: #1d1a16; --pill: #fffdf6ee; --chrome: rgb(255 253 246 / .85); --line: rgb(0 0 0 / .12); }
+  html[data-table="cork"] body { background: radial-gradient(rgb(0 0 0 / .10) 1px, transparent 1.6px) 0 0 / 7px 7px, radial-gradient(rgb(255 255 255 / .08) 1px, transparent 1.6px) 3px 4px / 9px 9px, linear-gradient(160deg, #c9a173, #b98e5f); }
+  html[data-table="cork"] :is(.card, .note, .avg)::before { content: ""; position: absolute; top: -7px; left: 50%; translate: -50% 0; width: 15px; height: 15px; border-radius: 50%; z-index: 4; background: radial-gradient(circle at 35% 35%, #ff9a8f, #c62828 60%, #7f1010); box-shadow: 0 4px 4px rgb(0 0 0 / .35); }
+  html[data-table="night"] { --table: #0d0c12; --dot: rgb(255 255 255 / .05); --ink: #f3f1f8; --dim: rgb(243 241 248 / .55); --card: #1e1d25; --card-ink: #f3f1f8; --pill: #26252eee; --chrome: rgb(30 29 37 / .85); --line: rgb(255 255 255 / .08);
+    --shadow: 0 0 0 1px rgb(255 255 255 / .05), 0 14px 30px -8px rgb(0 0 0 / .8), 0 0 60px -20px rgb(140 120 255 / .25); }
+  html[data-table="night"] body { background: radial-gradient(ellipse 70% 50% at 50% 0%, #2b2545, transparent 70%), radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px, var(--table); }
+  html[data-table="blueprint"] { --table: #1d4f91; --ink: #ffffff; --dim: rgb(255 255 255 / .7); --card: #f4f8fd; --card-ink: #0f2747; --pill: #f4f8fdee; --chrome: rgb(244 248 253 / .9); --line: rgb(255 255 255 / .2); }
+  html[data-table="blueprint"] body { background: linear-gradient(rgb(255 255 255 / .13) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, rgb(255 255 255 / .13) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(rgb(255 255 255 / .06) 1px, transparent 1px) 0 0 / 6px 6px, var(--table); }
+  html[data-table="blueprint"] .seg button[aria-pressed="true"], html[data-table="blueprint"] .scrub button[aria-current="true"] { background: #0f2747; color: #fff; }
+  html[data-table="mesh"] { --table: #f4f0f8; --card: #ffffffcc; }
+  html[data-table="mesh"] body { background: radial-gradient(at 12% 8%, #ffc9de 0, transparent 38%), radial-gradient(at 88% 14%, #bfe0ff 0, transparent 40%), radial-gradient(at 70% 70%, #fff0b3 0, transparent 40%), radial-gradient(at 18% 80%, #cdf5dd 0, transparent 38%), #f4f0f8; background-attachment: fixed; }
+
+  /* Cards */
+  html[data-cards="polaroid"] :is(.card, .note) { border-radius: 4px; padding-bottom: 30px; }
+  html[data-cards="polaroid"] :is(.poster, .shot, .banner, .wall .grid > a) { border-radius: 3px; padding: 8px 8px 30px; background: #fff; }
+  html[data-cards="polaroid"] :is(.poster, .shot, .banner, .wall .grid > a) img { border-radius: 1px; }
+  html[data-cards="polaroid"] .hand .p .name { bottom: 8px; opacity: 1; color: #333; font: 500 13px "Instrument Serif", serif; font-style: italic; }
+  html[data-cards="tape"] :is(.card, .note, .poster, .shot, .banner, .wall .grid > a)::before { content: ""; position: absolute; top: 2px; left: 50%; width: 70px; height: 20px; translate: -50% -50%; rotate: -5deg; z-index: 4;
+    background: repeating-linear-gradient(90deg, rgb(255 236 170 / .75) 0 6px, rgb(255 228 150 / .75) 6px 12px); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+  html[data-cards="tape"] :is(.poster, .shot, .banner, .wall .grid > a) { overflow: visible; }
+  html[data-cards="tape"] :is(.poster, .shot, .banner, .wall .grid > a) img { border-radius: inherit; }
+  html[data-cards="tape"] .wall .grid > a:nth-child(even)::before { left: 85%; rotate: 38deg; }
+  /* Not on a strip, a sheet or a row of spines: tape on every frame is noise. */
+  html[data-cards="tape"]:is([data-wall="film"], [data-wall="contact"]) .wall .grid > a::before,
+  html[data-cards="tape"][data-fav="spines"] .hand .poster::before { display: none; }
+  html[data-cards="glass"] :is(.card) { background: color-mix(in oklab, var(--card) 45%, transparent); backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5); border: 1px solid rgb(255 255 255 / .45); }
+  html[data-cards="glass"] .note { background: color-mix(in oklab, var(--note) 70%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+
+  /* Name */
+  html[data-name="serif"] .me h1 { font: italic 400 clamp(76px, 16vw, 150px)/.85 "Instrument Serif", serif; letter-spacing: -.02em; }
+  html[data-name="mono"] .me h1 { font: 500 clamp(52px, 11vw, 100px)/.9 "JetBrains Mono", monospace; letter-spacing: -.04em; text-transform: uppercase; }
+  html[data-name="outline"] .me h1 { color: transparent; -webkit-text-stroke: 2px var(--ink); }
+  html[data-name="outline"] .me h1 span.up { color: var(--acc); -webkit-text-stroke: 0; }
+
+  /* Hero */
+  html[data-hero="centred"] .hero { grid-template-columns: minmax(0, 1fr); text-align: center; min-height: 0; }
+  html[data-hero="centred"] .me { display: grid; justify-items: center; }
+  html[data-hero="centred"] .me .acts { justify-content: center; }
+  html[data-hero="centred"] .cluster { width: min(100%, 820px); margin: 0 auto; text-align: left; }
+
+  /* Favorites: cover flow (turned by JS), spines (widen on hover), pinboard */
+  html[data-fav="flow"] .hand { perspective: 900px; padding-block: 40px 50px; }
+  html[data-fav="flow"] .hand .p { margin-right: -48px; rotate: 0deg; translate: 0 0; }
+  html[data-fav="spines"] .hand { align-items: flex-end; gap: 3px; padding-block: 30px; }
+  html[data-fav="spines"] .hand .p { width: 44px; margin-right: 0; rotate: 0deg; translate: 0 0; transition: width .45s cubic-bezier(.2,.8,.2,1); }
+  html[data-fav="spines"] .hand .p .poster { aspect-ratio: auto; height: clamp(200px, 40vw, 280px); border-radius: 4px; }
+  html[data-fav="spines"] .hand .p:is(:hover, :focus-within) { width: clamp(140px, 30vw, 186px); }
+  html[data-fav="spines"] .hand .p .name { opacity: 1; bottom: auto; top: 50%; left: 50%; right: auto; width: 240px; translate: -50% -50%; rotate: -90deg; color: #fff; font-weight: 700; text-shadow: 0 1px 6px rgb(0 0 0 / .9); transition: opacity .2s; }
+  html[data-fav="spines"] .hand .p:hover .name { opacity: 0; }
+  html[data-fav="spines"] .hand .p .rank { display: none; }
+  html[data-fav="pin"] .hand { flex-wrap: wrap; overflow: visible; justify-content: center; gap: 26px 18px; margin: 0; padding: 20px 0 30px; }
+  html[data-fav="pin"] .hand .p { margin-right: 0; width: clamp(110px, 26vw, 160px); }
+  html[data-fav="pin"] .hand .p .name { opacity: 1; }
+  html[data-fav="pin"] #spread { display: none; }
+
+  /* Wall: filmstrips (a row per month), contact sheet (small even frames on black) */
+  html[data-wall="film"] .wall .grid { columns: auto; display: flex; gap: 6px; overflow-x: auto; padding: 18px 10px; border-radius: 6px; scrollbar-width: none;
+    background: radial-gradient(circle, transparent 3.5px, #111 4px) 0 3px / 16px 14px repeat-x, radial-gradient(circle, transparent 3.5px, #111 4px) 0 calc(100% - 3px) / 16px 14px repeat-x, #111; }
+  html[data-wall="film"] .wall .grid > a { flex: none; height: 190px; margin: 0; rotate: 0deg; border-radius: 3px; box-shadow: none; }
+  html[data-wall="film"] .wall .grid img { height: 100%; width: auto; }
+  html[data-wall="contact"] .wall .grid { columns: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 5px; background: #121212; padding: 12px; border-radius: 4px; box-shadow: var(--shadow); }
+  html[data-wall="contact"] .wall .grid > a { margin: 0; rotate: 0deg; border-radius: 2px; aspect-ratio: 2 / 3; box-shadow: none; }
+  html[data-wall="contact"] .wall .grid img { width: 100%; height: 100%; object-fit: cover; }
+  html[data-wall="contact"] .wall .grid .sc { font-size: 9px; }
+
+  /* Motion */
+  html[data-motion="calm"] .drift { animation: none; }
+  html[data-motion="wild"] .drift { animation-name: driftWild; animation-duration: calc(var(--t, 8s) * .6); }
+  @keyframes driftWild { from { translate: 0 -10px; rotate: -1.6deg; } to { translate: 0 12px; rotate: 1.8deg; } }
+
+  /* The panel */
+  .opts-btn { position: fixed; left: 16px; bottom: 16px; z-index: 90; }
+  .opts { position: fixed; left: 16px; bottom: 64px; z-index: 90; width: min(400px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow-y: auto; padding: 14px 16px 16px; border-radius: 20px;
+    background: color-mix(in oklab, var(--card) 88%, transparent); color: var(--card-ink, var(--ink)); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 20px 60px -10px rgb(0 0 0 / .4), 0 0 0 1px var(--line); }
+  .opts[hidden] { display: none; }
+  .opts h4 { margin: 12px 0 6px; font: 500 10.5px "JetBrains Mono", monospace; letter-spacing: .1em; text-transform: uppercase; opacity: .6; }
+  .opts .row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .opts .row button { border: 1px solid color-mix(in oklab, currentColor 18%, transparent); background: none; color: inherit; font: 500 12.5px Outfit; padding: 6px 11px; border-radius: 999px; cursor: pointer; }
+  .opts .row button[aria-pressed="true"] { background: var(--acc); border-color: var(--acc); color: #fff; }
+  .opts .presets button { font-weight: 700; }
   .labnote { margin: 60px auto 30px; text-align: center; color: var(--dim); font-size: 12.5px; }
 </style>
 </head>
@@ -210,6 +298,8 @@
 
 <main class="wrap" id="page"></main>
 <div id="veil" hidden></div>
+<button class="pill dark opts-btn" id="optsBtn" type="button" aria-expanded="false">✦ Options</button>
+<div class="opts" id="opts" hidden></div>
 
 <script type="module">
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
@@ -283,7 +373,11 @@
   // As the hand is swiped right, each poster lifts and turns a little by where it is in the strip.
   hand.addEventListener("scroll", () => {
     const w = hand.clientWidth
-    for (const p of hand.querySelectorAll(".p")) { const r = p.getBoundingClientRect(), c = (r.left + r.width / 2) / w - 0.5; p.style.setProperty("--ly", `${(Math.abs(c) * 22).toFixed(1)}px`); p.style.setProperty("--ry", `${(c * -18).toFixed(1)}deg`) }
+    for (const p of hand.querySelectorAll(".p")) { const r = p.getBoundingClientRect(), c = (r.left + r.width / 2) / w - 0.5; const flow = document.documentElement.dataset.fav === "flow", sp = document.documentElement.dataset.fav === "spines" || document.documentElement.dataset.fav === "pin"
+      p.style.setProperty("--ly", sp ? "0px" : `${(Math.abs(c) * (flow ? 10 : 22)).toFixed(1)}px`)
+      p.style.setProperty("--ry", sp ? "0deg" : `${(c * (flow ? -70 : -18)).toFixed(1)}deg`)
+      p.style.setProperty("--lift", flow ? (1.12 - Math.min(0.3, Math.abs(c) * 0.5)).toFixed(3) : "1")
+      p.style.zIndex = flow ? String(100 - Math.round(Math.abs(c) * 100)) : "" }
   }, { passive: true })
 
   // ── 3. ratings · around the world ──
@@ -454,6 +548,7 @@
     el.addEventListener("click", (e) => { if (el._dragged) { e.stopPropagation(); e.preventDefault(); el._dragged = false } }, true)
   }
 
+  const MOT = () => ({ calm: 0, alive: 1, wild: 2.4 })[document.documentElement.dataset.motion || "alive"] ?? 1
   // 3 · inertia: a fast scroll sways the loose pieces, which lag and settle.
   let lastY = scrollY, vel = 0, sway = new Map()
   addEventListener("scroll", () => { vel = scrollY - lastY; lastY = scrollY; kick() }, { passive: true })
@@ -472,7 +567,7 @@
     vel *= 0.86
     for (const el of pieces) {
       if (el.classList.contains("held") || springs.has(el._spring)) continue
-      const z = +el.dataset.z || 0.5, target = Math.max(-5, Math.min(5, vel * 0.09 * (z + 0.2) * (el.matches(".logo-cut, .shot-wrap, .note, .avg") ? 1.6 : 0.6)))
+      const z = +el.dataset.z || 0.5, target = Math.max(-5 * MOT(), Math.min(5 * MOT(), vel * 0.09 * MOT() * (z + 0.2) * (el.matches(".logo-cut, .shot-wrap, .note, .avg") ? 1.6 : 0.6)))
       const cur = sway.get(el) || 0, next = cur + (target - cur) * 0.18
       if (Math.abs(next) > 0.02 || cur) { sway.set(el, Math.abs(next) < 0.02 ? 0 : next); el.style.setProperty("--sw", `${next.toFixed(2)}deg`) }
       if (Math.abs(next) > 0.02) busy = true
@@ -551,6 +646,52 @@
     hours.classList.remove("flip"); void hours.offsetWidth; hours.classList.add("flip")
     setTimeout(() => { hours.innerHTML = facts[hi] ? `<div class="mono">hours watched · ${thou(H0)}</div><div class="facts">${esc(facts[hi])}</div><span>tap for more</span>` : hoursHTML }, 250)
   })
+
+  // ════ options: switch the design's parts, mix them, keep the mix ═══════════════════════
+  const OPTS = [
+    ["table", "Table", [["light", "Light table"], ["cork", "Corkboard"], ["night", "Night studio"], ["blueprint", "Blueprint"], ["mesh", "Colour mesh"]]],
+    ["cards", "Cards", [["clean", "Clean"], ["polaroid", "Polaroid"], ["tape", "Taped"], ["glass", "Glass"]]],
+    ["name", "Name", [["bold", "Bold"], ["serif", "Serif"], ["mono", "Mono"], ["outline", "Outline"]]],
+    ["hero", "Hero", [["scatter", "Scatter"], ["centred", "Centred"]]],
+    ["fav", "Favorites", [["fan", "Fan"], ["flow", "Cover flow"], ["spines", "Spines"], ["pin", "Pinboard"]]],
+    ["wall", "Watched wall", [["masonry", "Masonry"], ["film", "Filmstrips"], ["contact", "Contact sheet"]]],
+    ["motion", "Motion", [["calm", "Calm"], ["alive", "Alive"], ["wild", "Wild"]]],
+  ]
+  const PRESETS = {
+    "Light table": { table: "light", cards: "clean", name: "bold", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive" },
+    "Corkboard": { table: "cork", cards: "polaroid", name: "serif", hero: "scatter", fav: "pin", wall: "masonry", motion: "alive" },
+    "Night studio": { table: "night", cards: "glass", name: "outline", hero: "centred", fav: "flow", wall: "film", motion: "alive" },
+    "Blueprint": { table: "blueprint", cards: "tape", name: "mono", hero: "scatter", fav: "spines", wall: "contact", motion: "calm" },
+    "Gallery": { table: "mesh", cards: "glass", name: "serif", hero: "centred", fav: "flow", wall: "masonry", motion: "calm" },
+  }
+  const KEY = "roki:lab:profile-new"
+  let picked = {}
+  try { picked = JSON.parse(localStorage.getItem(KEY) || "{}") } catch {}
+  const panel = document.getElementById("opts"), btn = document.getElementById("optsBtn")
+  function apply(save = true) {
+    const root = document.documentElement
+    for (const [key, , choices] of OPTS) root.dataset[key] = picked[key] || choices[0][0]
+    // The tables carry their own colours; the light/dark switch is for the light table.
+    if (picked.table && picked.table !== "light") delete root.dataset.theme
+    for (const b of panel.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", String(root.dataset[b.dataset.key] === b.dataset.val))
+    if (save) try { localStorage.setItem(KEY, JSON.stringify(picked)) } catch {}
+    hand.dispatchEvent(new Event("scroll"))
+    requestAnimationFrame(() => requestAnimationFrame(placeAll))
+  }
+  panel.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><b style="font:800 18px Outfit">Try a look</b><span style="flex:1"></span>
+      <button class="pill" type="button" id="shuffle">🎲 Shuffle</button><button class="pill" type="button" id="reset">Reset</button></div>
+    <h4>Presets</h4><div class="row presets">${Object.keys(PRESETS).map((n) => `<button type="button" data-preset="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+    ${OPTS.map(([key, label, choices]) => `<h4>${esc(label)}</h4><div class="row">${choices.map(([v, l]) => `<button type="button" data-key="${key}" data-val="${v}">${esc(l)}</button>`).join("")}</div>`).join("")}`
+  panel.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return
+    if (b.dataset.key) picked[b.dataset.key] = b.dataset.val
+    else if (b.dataset.preset) picked = { ...PRESETS[b.dataset.preset] }
+    else if (b.id === "shuffle") picked = Object.fromEntries(OPTS.map(([key, , ch]) => [key, ch[Math.floor(Math.random() * ch.length)][0]]))
+    else if (b.id === "reset") picked = {}
+    apply()
+  })
+  btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)) })
+  apply(false)
 
   // ── the opened view ──
   const veil = document.getElementById("veil")
