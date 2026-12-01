@@ -629,7 +629,15 @@
   }
   addEventListener("scroll", () => {
     let cur = "m0"; for (const el of document.querySelectorAll(".wall .month")) if (el.getBoundingClientRect().top < innerHeight * 0.5) cur = el.id
-    for (const b of document.querySelectorAll("#scrub button")) { const on = b.dataset.m === cur; b.setAttribute("aria-current", String(on)); if (on && b._cur !== true) b.scrollIntoView({ block: "nearest", inline: "center" }); b._cur = on }
+    // The bar's own sideways scroll brings the month to its middle. (scrollIntoView moved the *page*
+    // to the bar at the foot of the history, at every change of month: the page jumped down, and
+    // back on the way up.)
+    const scrub = document.getElementById("scrub")
+    for (const b of scrub.querySelectorAll("button")) {
+      const on = b.dataset.m === cur; b.setAttribute("aria-current", String(on))
+      if (on && b._cur !== true) scrub.scrollTo({ left: b.offsetLeft - scrub.clientWidth / 2 + b.offsetWidth / 2, behavior: "smooth" })
+      b._cur = on
+    }
   }, { passive: true })
   document.querySelector(".wall").addEventListener("click", (e) => { const a = e.target.closest("[data-k]"); if (!a) return; e.preventDefault(); open1(H.find((t) => `${t.type}:${t.id}` === a.dataset.k)) })
 
