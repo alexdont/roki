@@ -443,18 +443,31 @@
 </style>
 </head>
 <body>
-<div class="top"><div class="wrap">
-  <a class="logo" href="/">r<i>●●</i>ki</a><span class="sp"></span>
-  <button class="iconbtn" id="theme" type="button" aria-label="Light or dark">◐</button>
-</div></div>
+<!-- The site's header, copied from the live profile page (/lab/site-header.html): how the page sits under it. -->
+<div id="siteheader"></div>
+<button class="iconbtn" id="theme" type="button" aria-label="Light or dark" style="position:fixed;right:16px;bottom:16px;z-index:95">◐</button>
 
-<main class="wrap" id="page"></main>
+<!-- The header floats over the page (as on the profile): room for it at the top. -->
+<main class="wrap" id="page" style="padding-top:56px"></main>
 <div id="veil" hidden></div>
 <button class="pill dark opts-btn" id="optsBtn" type="button" aria-expanded="false">✦ Options</button>
 <div class="opts" id="opts" hidden></div>
 
 <script type="module">
   import { mountNameFx, NAME_FX } from "/lab/name-fx.js?v=7"
+  // The header: its markup from the live page; it floats over the top like on the profile, crossing to
+  // the frosted bar once the page scrolls (what polish.js does on the site).
+  // In a shadow root with the site's stylesheet: the site's classes (.hero, .card…) and the lab's own
+  // must not meet — loaded on the page, daisyUI's .hero and .card took the lab's layout apart.
+  fetch("/lab/site-header.html").then((r) => r.text()).then((html) => {
+    const host = document.getElementById("siteheader"), root = host.attachShadow({ mode: "open" })
+    root.innerHTML = `<link rel="stylesheet" href="/assets/css/app.css"><div id="themed">${html}</div>`
+    const themed = root.getElementById("themed")
+    const theme = () => { const t = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); themed.setAttribute("data-theme", t) }
+    theme(); new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
+    const h = root.querySelector("header"), setHdr = () => { const v = Math.min(1, scrollY / 120); h.style.setProperty("--hdr", v.toFixed(3)); h.toggleAttribute("data-scrolled", scrollY > 60) }
+    addEventListener("scroll", setHdr, { passive: true }); setHdr()
+  })
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
   const thou = (n) => Number(n).toLocaleString("en-US")
   const [D, LOGO] = await Promise.all([fetch("/lab/profile3d-data.json").then((r) => r.json()), fetch("/lab/profile-logos.json").then((r) => r.json()).catch(() => ({}))])
