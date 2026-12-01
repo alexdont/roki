@@ -657,7 +657,10 @@
     ["wall", "Watched wall", [["masonry", "Masonry"], ["film", "Filmstrips"], ["contact", "Contact sheet"]]],
     ["motion", "Motion", [["calm", "Calm"], ["alive", "Alive"], ["wild", "Wild"]]],
   ]
+  // alex's pick (2026-12-01): the default, and the first preset.
+  const YOURS = { table: "mesh", cards: "glass", name: "serif", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive" }
   const PRESETS = {
+    "Yours": YOURS,
     "Light table": { table: "light", cards: "clean", name: "bold", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive" },
     "Corkboard": { table: "cork", cards: "polaroid", name: "serif", hero: "scatter", fav: "pin", wall: "masonry", motion: "alive" },
     "Night studio": { table: "night", cards: "glass", name: "outline", hero: "centred", fav: "flow", wall: "film", motion: "alive" },
@@ -673,7 +676,7 @@
   const panel = document.getElementById("opts"), btn = document.getElementById("optsBtn")
   function apply(save = true) {
     const root = document.documentElement
-    for (const [key, , choices] of OPTS) root.dataset[key] = picked[key] || choices[0][0]
+    for (const [key] of OPTS) root.dataset[key] = picked[key] || YOURS[key]
     // The tables carry their own colours; the light/dark switch is for the light table.
     if (picked.table && picked.table !== "light") delete root.dataset.theme
     for (const b of panel.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", String(root.dataset[b.dataset.key] === b.dataset.val))
@@ -696,7 +699,7 @@
     if (b.dataset.key) picked[b.dataset.key] = b.dataset.val
     else if (b.dataset.preset) picked = { ...PRESETS[b.dataset.preset] }
     else if (b.id === "shuffle") picked = Object.fromEntries(OPTS.map(([key, , ch]) => [key, ch[Math.floor(Math.random() * ch.length)][0]]))
-    else if (b.id === "reset") picked = {}
+    else if (b.id === "reset") picked = { ...YOURS }
     else if (b.id === "copylook") { navigator.clipboard?.writeText(location.href).then(() => { b.textContent = "✓ Copied — paste it to me" }, () => { b.textContent = location.href }); return }
     apply()
   })
