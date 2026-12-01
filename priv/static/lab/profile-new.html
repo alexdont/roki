@@ -127,7 +127,10 @@
   @media (max-width: 520px) { .rate-top .seg { margin-left: 0; width: 100%; justify-content: space-between; } }
   .rate-top .avg-s { width: 76px; height: 76px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; flex: none; }
   .rate-top .avg-s b { font: italic 400 34px "Instrument Serif", serif; }
-  .bars { display: flex; align-items: flex-end; gap: 4px; height: 150px; margin-top: 22px; }
+  /* The ratings card is as tall as the map beside it: the chart fills it (a fixed 150px left an
+     empty band under the bars), the scores staying at its foot. */
+  .duo .card:has(#bars) { display: flex; flex-direction: column; }
+  .bars { display: flex; align-items: flex-end; gap: 4px; flex: 1; min-height: 150px; margin-top: 22px; }
   .bars a { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-decoration: none; }
   .bars a i { display: block; border-radius: 6px 6px 3px 3px; min-height: 4px; transition: filter .2s; }
   .bars a:hover i { filter: brightness(1.15); }
