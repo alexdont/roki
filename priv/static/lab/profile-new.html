@@ -199,13 +199,6 @@
   @keyframes dot { 50% { translate: 0 -6px; opacity: .4; } }
   .scrub button[aria-current="true"] { background: var(--ink); color: var(--table); }
 
-  /* ── 5. comments ── */
-  .comments { padding: 18px 20px; display: grid; gap: 14px; }
-  .comments .say { display: flex; gap: 10px; }
-  .comments input { flex: 1; border: 1px solid var(--line); background: var(--table); color: var(--ink); border-radius: 999px; padding: 10px 16px; font: 14px Outfit; }
-  .c { display: flex; gap: 10px; } .c img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
-  .c p { margin: 2px 0 0; } .c b { font-weight: 600; } .c small { color: var(--dim); }
-
   /* The opened view: a title brought forward over a soft veil. */
   #veil { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgb(0 0 0 / .3); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 16px; }
   #veil[hidden] { display: none; }
@@ -221,13 +214,12 @@
   [data-z] { will-change: transform; }
   .tilt { rotate: var(--tilt, 0deg); }
   .duo .card:nth-child(1) { --tilt: -1.2deg; } .duo .card:nth-child(2) { --tilt: 1.4deg; }
-  .comments { --tilt: -.6deg; }
   .wall .grid > a { rotate: var(--tilt); box-shadow: var(--shadow); }
   /* Loose things lie on the table *under* the content: they peek out from behind cards and
      posters and never cover them; one picked up comes to the top while it is held. */
   .loose { position: relative; height: 0; pointer-events: none; z-index: 0; }
   .loose:has(.held) { z-index: 75; }
-  .hero, .head, .hand, .duo, .wall, .comments, .empty { position: relative; z-index: 1; }
+  .hero, .head, .hand, .duo, .wall, .empty { position: relative; z-index: 1; }
   .loose > * { position: absolute; pointer-events: auto; }
   .loose .shot { width: 220px; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
   .loose .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -402,19 +394,6 @@
   .fr { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 14px; text-decoration: none; }
   .fr:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
   .fr img { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; } .fr b { display: block; } .fr small { color: var(--dim); font-size: 12px; }
-  /* Comments: a composer with your face, threads with a line, likes. */
-  .comments .say img, .c > img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; }
-  .comments .say { align-items: center; }
-  .comments .say input { background: color-mix(in oklab, var(--table) 55%, transparent); }
-  .c { display: flex; gap: 10px; margin-top: 14px; } .cb { flex: 1; min-width: 0; }
-  .cact { display: flex; gap: 12px; margin-top: 4px; }
-  .cact button { border: 0; background: none; color: var(--dim); font: 600 12px Outfit; cursor: pointer; padding: 2px 0; }
-  .cact .like.on { color: #e11d48; }
-  .cact .like.pop2 { animation: hop .45s cubic-bezier(.3,1.6,.5,1); }
-  .replies { margin-top: 2px; padding-left: 14px; border-left: 2px solid var(--line); }
-  .replies .c > img { width: 28px; height: 28px; }
-  .replybox { display: flex; gap: 8px; margin-top: 8px; } .replybox input { flex: 1; border: 1px solid var(--line); background: color-mix(in oklab, var(--table) 55%, transparent); color: inherit; border-radius: 999px; padding: 8px 14px; font: 13.5px Outfit; }
-  .c.new { animation: deal .45s cubic-bezier(.2,.8,.2,1) both; }
   .labnote { margin: 60px auto 30px; text-align: center; color: var(--dim); font-size: 12.5px; }
 </style>
 </head>
@@ -666,22 +645,8 @@
   }, { passive: true })
   document.querySelector(".wall").addEventListener("click", (e) => { const a = e.target.closest("[data-k]"); if (!a) return; e.preventDefault(); open1(H.find((t) => `${t.type}:${t.id}` === a.dataset.k)) })
 
-  // ── 5. comments ──
+  // (Comments were here: taken out 2026-12-01.)
   loose(sceneAt(3, "left:4%;top:-40px;rotate:4deg", 0.3, "hide-s") + logoAt("right:3%;top:-20px;rotate:-10deg", 1.1))
-  page.insertAdjacentHTML("beforeend", `
-  <div class="head"><h2>Comments<small id="ccount">3</small></h2></div>
-  <div class="card comments tilt" data-z="0.6">
-    <form class="say" id="say"><img src="${esc(P.avatar)}" alt=""><input name="t" placeholder="Say something to ${esc(P.name)}…" autocomplete="off"><button class="pill dark" type="submit">Post</button></form>
-    <div id="thread">
-      <div class="c"><img src="${esc(P.avatar)}" alt=""><div class="cb"><div><b>test</b> <small>2 days ago</small></div><p>That Alice in Borderland 10 is right.</p>
-        <div class="cact"><button type="button" class="like" data-n="4">♥ 4</button><button type="button" class="reply">Reply</button></div>
-        <div class="replies"><div class="c"><img src="${esc(P.avatar)}" alt=""><div class="cb"><div><b>${esc(P.name)}</b> <small>yesterday</small></div><p>Season 3 when 😭</p>
-          <div class="cact"><button type="button" class="like" data-n="1">♥ 1</button></div></div></div></div></div></div>
-      <div class="c"><img src="${esc(P.avatar)}" alt=""><div class="cb"><div><b>brother</b> <small>5 hours ago</small></div><p>we need to finish Overgeared tonight</p>
-        <div class="cact"><button type="button" class="like" data-n="0">♥</button><button type="button" class="reply">Reply</button></div><div class="replies"></div></div></div>
-    </div>
-  </div>
-  `)
   page.append(document.getElementById("wall"), document.querySelector(".wall"))
 
   // ── the scatter: everything with a depth drifts with the scroll ──
@@ -712,7 +677,7 @@
   // width where none is free it is left out. Fixed spots lay under headings at one width and
   // over cards at another.
   function placeLoose() {
-    const content = [...document.querySelectorAll("#cluster > *, .me, .head h2, .head .seg, .head .pill, .hand .p, .duo .card, .wall .month, .wall .grid > a, .comments, .empty")]
+    const content = [...document.querySelectorAll("#cluster > *, .me, .head h2, .head .seg, .head .pill, .hand .p, .duo .card, .wall .month, .wall .grid > a, .empty")]
       .map((e) => e.getBoundingClientRect())
     const taken = []
     // Room for the scroll's drift (at most 18px either way, see `drift`) on top of a little air.
@@ -734,7 +699,7 @@
 
   // ════ alive ═════════════════════════════════════════════════════════════════════════════
   const fine = matchMedia("(pointer: fine)").matches, calm = matchMedia("(prefers-reduced-motion: reduce)").matches
-  const pieces = [...document.querySelectorAll("#namefx, #cluster > *, .loose > *, .duo .card, .comments, .wall .grid > a, .hand .p")]
+  const pieces = [...document.querySelectorAll("#namefx, #cluster > *, .loose > *, .duo .card, .wall .grid > a, .hand .p")]
   for (const el of pieces) el.classList.add("live")
   for (const el of document.querySelectorAll(".card, .note, .poster, .shot, .banner, .avg")) el.classList.add("glare")
 
@@ -846,7 +811,7 @@
     }
   }
   // 5 · things arrive: dealt in, a few at a time, as they come into view.
-  const dealt = [...document.querySelectorAll(".wall .grid > a, .hand .p, .duo .card, .loose > *, .comments")]
+  const dealt = [...document.querySelectorAll(".wall .grid > a, .hand .p, .duo .card, .loose > *")]
   dealt.forEach((el) => el.classList.add("deal"))
   const io = new IntersectionObserver((es) => {
     let n = 0
@@ -1035,28 +1000,6 @@
   const fBtn = document.getElementById("friendsBtn"), fPop = document.getElementById("friendsPop")
   fBtn.addEventListener("click", (e) => { e.stopPropagation(); fPop.hidden = !fPop.hidden; fBtn.setAttribute("aria-expanded", String(!fPop.hidden)) })
   document.addEventListener("click", (e) => { if (!e.target.closest(".friends-wrap")) { fPop.hidden = true; fBtn.setAttribute("aria-expanded", "false") } })
-
-  // Comments: post, reply in place, like (a heart that hops).
-  const thread = document.getElementById("thread"), ccount = document.getElementById("ccount")
-  const bump = () => { ccount.textContent = String(thread.querySelectorAll(".c").length) }
-  const comment = (text) => `<div class="c new"><img src="${esc(P.avatar)}" alt=""><div class="cb"><div><b>${esc(P.name)}</b> <small>just now</small></div><p>${esc(text)}</p>
-    <div class="cact"><button type="button" class="like" data-n="0">♥</button><button type="button" class="reply">Reply</button></div><div class="replies"></div></div></div>`
-  document.getElementById("say").addEventListener("submit", (e) => {
-    e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return
-    thread.insertAdjacentHTML("afterbegin", comment(t)); e.target.reset(); bump()
-  })
-  thread.addEventListener("click", (e) => {
-    const like = e.target.closest(".like")
-    if (like) { const on = like.classList.toggle("on"), n = +like.dataset.n + (on ? 1 : 0); like.textContent = n ? `♥ ${n}` : "♥"; like.classList.remove("pop2"); void like.offsetWidth; like.classList.add("pop2"); return }
-    const r = e.target.closest(".reply")
-    if (r) {
-      const cb = r.closest(".cb"), box = cb.querySelector(":scope > .replybox")
-      if (box) return box.querySelector("input").focus()
-      r.closest(".cact").insertAdjacentHTML("afterend", `<form class="replybox"><input name="t" placeholder="Reply…" autocomplete="off"><button class="pill dark" type="submit">Reply</button></form>`)
-      const f = cb.querySelector(":scope > .replybox"); f.querySelector("input").focus()
-      f.addEventListener("submit", (ev) => { ev.preventDefault(); const t = f.t.value.trim(); if (!t) return; cb.querySelector(":scope > .replies").insertAdjacentHTML("beforeend", comment(t).replace('<button type="button" class="reply">Reply</button>', "")); f.remove(); bump() })
-    }
-  })
 
   // ── the opened view ──
   const veil = document.getElementById("veil")
