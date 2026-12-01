@@ -115,10 +115,18 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
     from = { P: C.map((p) => p.clone()), N: Nn.map((v) => v.clone()) }; to = t; fromW = W; toW = t.w; morphT = 0
   }
   const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(), upv = new THREE.Vector3()
+  // Every poster turned to the viewer (alex: flat on the surface, the ones at the edge went edge-on
+  // and vanished): its face points at the camera, worked out in the turning group's own space each
+  // frame, with a little of the surface's lean kept so the shape still reads; upright by the camera's up.
+  const camL = new THREE.Vector3(), upL = new THREE.Vector3(), face = new THREE.Vector3(), inv = new THREE.Matrix4()
   function write() {
+    group.updateMatrixWorld(); inv.copy(group.matrixWorld).invert()
+    camL.copy(camera.position).applyMatrix4(inv)
+    upL.copy(camera.up).transformDirection(inv)
     for (let i = 0; i < n; i++) {
       const c = C[i], nn = Nn[i], k = 1 - gone[i]
-      right.crossVectors(up, nn); if (right.lengthSq() < 1e-6) right.set(1, 0, 0); right.normalize(); upv.crossVectors(nn, right)
+      face.subVectors(camL, c).normalize().multiplyScalar(0.88).addScaledVector(nn, 0.12).normalize()
+      right.crossVectors(upL, face); if (right.lengthSq() < 1e-6) right.set(1, 0, 0); right.normalize(); upv.crossVectors(face, right)
       const w = W * 0.5 * k, h = W * 0.75 * k, o = i * 12
       for (const [j, sx, sy] of [[0, -1, -1], [1, 1, -1], [2, 1, 1], [3, -1, 1]]) {
         pos[o + j * 3] = c.x + right.x * w * sx + upv.x * h * sy
@@ -161,13 +169,14 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
       W = fromW + (toW - fromW) * ease(morphT); changed = true
     }
     for (let i = 0; i < n; i++) if (!alive[i] && gone[i] < 1) { gone[i] = Math.min(1, gone[i] + dt * 7); changed = true }
-    if (changed) write()
+    void changed
     // Turning; the middle easing to where the page wants it; the size to the screen.
     group.rotation.y += dt * 0.22; group.rotation.x = Math.sin(now / 5200) * 0.18
     center += (centerT - center) * Math.min(1, dt * 4)
     const s = Math.min(visH * 0.3, visW * 0.38); group.scale.setScalar(s)
     group.position.set(0, (0.5 - center) * visH, 0)
     mat.uniforms.uOpacity.value += (opacityT - mat.uniforms.uOpacity.value) * Math.min(1, dt * 3)
+    write()
     renderer.render(scene, camera)
   }
   raf = requestAnimationFrame(frame)
