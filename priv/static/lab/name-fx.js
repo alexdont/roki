@@ -59,22 +59,27 @@ export function mountNameFx(cv, init = {}) {
 
   const FX = {
     dither: {
-      prep: (w, h) => ({ c: cell(mask(w, h, 6), 6), sharp: cell(mask(w, h), 6) }),
-      draw(w, h, t, { c, sharp }) {
+      prep: (w, h) => { const c = cell(mask(w, h, 6), 6); return { c, sharp: cell(mask(w, h), 6), heat: new Float32Array(c.cw * c.ch) } },
+      draw(w, h, t, { c, sharp, heat }) {
         ground("#1d6b3f")
         if (own()) { g.fillStyle = "rgb(255 255 255 / .22)"; for (let x = 3; x < w; x += 7) for (let y = (x * 13) % 9; y < h; y += 9) g.fillRect(x, y, 1, 4) }
         const s = c.s
         for (let y = 0; y < c.ch; y++) for (let x = 0; x < c.cw; x++) {
           const i = y * c.cw + x, v = c.a[i]; if (v < 0.15) continue
-          const px = x * s, py = y * s, p = pull(px, py, 120)
+          const px = x * s, py = y * s, p = pull(px, py, 150)
           const on = v + p * 0.6 > BAYER[(y % 4) * 4 + (x % 4)] * 0.9 + 0.08 * Math.sin(t * 3 + x * 0.6 + y * 0.4)
           const inside = sharp.a[i] > 0.5
           // Without its own ground, the soft look alex chose (2026-12-01): the halo of faint pixels round
           // the letters kept, big pixels, the whole thing boiling gently.
-          // …and the pixels the pointer stirs flick to Roki orange.
-          g.fillStyle = own() ? (on ? (inside ? "#fff" : "#d9d9d9") : inside ? "#111" : "#2a2a2a")
-            : p > 0.2 && on ? `rgb(255 106 19 / ${(inside ? 0.6 : 0.35) + p * 0.4})` : rgba(ink, on ? (inside ? 1 : 0.55) : inside ? 0.18 : 0.06)
-          g.fillRect(px, py, s, s)
+          if (own()) { g.fillStyle = on ? (inside ? "#fff" : "#d9d9d9") : inside ? "#111" : "#2a2a2a"; g.fillRect(px, py, s, s); continue }
+          g.fillStyle = rgba(ink, on ? (inside ? 1 : 0.55) : inside ? 0.18 : 0.06); g.fillRect(px, py, s, s)
+          // Orange where the pointer stirs them, fading out with no edge: the warmth (`heat`, eased
+          // in and lingering a moment after the pointer moves on) falls off smoothly, and towards its
+          // edge fewer pixels take it — each by its own dither threshold — so it thins, not stops.
+          const hcell = heat[i] = Math.max(p * p * (3 - 2 * p), (heat[i] || 0) * 0.93)
+          if (hcell > 0.02 && hcell > BAYER[((y + 1) % 4) * 4 + ((x + 2) % 4)] * 0.55) {
+            g.fillStyle = `rgb(255 106 19 / ${(Math.min(1, hcell * 1.3) * (inside ? 0.95 : 0.55) * (on ? 1 : 0.7)).toFixed(3)})`; g.fillRect(px, py, s, s)
+          }
         }
       } },
     smear: {
