@@ -82,13 +82,9 @@
   .namefx { display: block; width: min(100%, 560px); height: clamp(104px, 13vw, 160px); margin: -6px 0 4px; }
   html[data-nameground="own"] .namefx { border-radius: 18px; box-shadow: var(--shadow); rotate: -1.5deg; }
   /* Glass: the frosted card the page's other cards are, the effect drawn on it in the page's ink. */
-  /* The big blocks' glass is lighter than a small card's: a large pale slab with a deep shadow read as
-     a heavy outline. More see-through, a hairline highlight for an edge, a shadow that only lifts it. */
-  html[data-nameground="glass"] .namefx, .favpanel { box-shadow: inset 0 1px 0 rgb(255 255 255 / .55), inset 0 0 0 1px rgb(255 255 255 / .22), 0 1px 2px rgb(0 0 0 / .05), 0 14px 34px -18px rgb(0 0 0 / .22); }
-  html[data-nameground="glass"] .namefx { border-radius: 18px; rotate: -1.5deg;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / .6), inset 0 0 0 1px rgb(255 255 255 / .28), 0 10px 26px -20px rgb(0 0 0 / .25);
-    background: linear-gradient(160deg, color-mix(in oklab, var(--card) 26%, transparent), color-mix(in oklab, var(--card) 8%, transparent)); backdrop-filter: blur(16px) saturate(1.5); -webkit-backdrop-filter: blur(16px) saturate(1.5); }
-  html[data-theme="dark"]:is([data-nameground="glass"]) .namefx, html[data-theme="dark"] .favpanel { box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), inset 0 0 0 1px rgb(255 255 255 / .06), 0 14px 34px -18px rgb(0 0 0 / .6); }
+  /* The name's glass ground and the favourites panel are cards like the others (the map, the ratings):
+     the same `.card` look, whatever the Cards option makes of it. */
+  html[data-nameground="glass"] .namefx { rotate: -1.5deg; }
   /* In the hand the glass stops blurring what is behind it (a blur redone every frame of the drag)
      and turns a little more solid instead. */
   html[data-nameground="glass"] .namefx.held, html[data-cards="glass"] .card.held { backdrop-filter: none; -webkit-backdrop-filter: none; background: color-mix(in oklab, var(--card) 88%, var(--table)); }
@@ -333,8 +329,7 @@
   .fp .ktag { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; font: 700 10.5px Outfit; color: #fff; background: var(--k); box-shadow: 0 2px 6px rgb(0 0 0 / .25); }
   .fp .fname { display: block; margin-top: 8px; font: 500 12.5px Outfit; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Mix: one glass panel — the drifting row, the stacks as its tabs along the foot. */
-  .favpanel { position: relative; border-radius: 28px; padding: 6px 0 12px; background: color-mix(in oklab, var(--card) 24%, transparent);
-    backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); overflow: hidden; }
+  .favpanel { position: relative; padding: 6px 0 12px; overflow: hidden; }
   .favpanel .strip { margin: 0; padding: 22px 22px 18px; }
   .favpanel .track.in { animation: slidein .55s cubic-bezier(.2,.8,.2,1); }
   .stacks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 14px; padding-top: 12px; border-top: 1px solid color-mix(in oklab, var(--ink) 7%, transparent); }
@@ -589,7 +584,7 @@
       const sets = { mix, ...Object.fromEntries(KINDS.filter(([k]) => (F[k] || []).length).map(([k]) => [k, F[k].map((t, i) => [t, k, i])])) }
       const deck = (items) => `<span class="deck">${items.slice(0, 3).map(([t], i) => `<span class="dp" style="--i:${i}"><img src="${esc(t.poster)}" alt="" loading="lazy" onerror="this.style.opacity=0"></span>`).join("")}</span>`
       const tabs = KINDS.filter(([k]) => sets[k]).map(([k, l, c]) => [k, l, c, `${F[k].length} favorites`])
-      favnew.innerHTML = `<div class="favpanel">
+      favnew.innerHTML = `<div class="favpanel card">
         <div class="strip" id="mixstrip"><div class="track"></div></div>
         <div class="stacks" role="tablist">${tabs.map(([k, l, c, n]) => `<button type="button" class="stack" role="tab" data-kind="${k}" style="--k:${c}">${deck(sets[k])}<span class="sl"><b>${l}</b><small>${n}</small></span></button>`).join("")}</div></div>`
       const strip = document.getElementById("mixstrip"), track = strip.firstElementChild
@@ -1030,6 +1025,8 @@
     const r = document.documentElement, fx = r.dataset.namefx
     if (!fx || fx === "none") { fxCanvas.hidden = true; h1el.classList.remove("sr"); nameFx?.set({ fx: null }); return }
     fxCanvas.hidden = false; h1el.classList.add("sr")
+    // On glass it is a card like the others.
+    fxCanvas.classList.toggle("card", r.dataset.nameground === "glass")
     const opts = { name: P.name, fx, ground: r.dataset.nameground || "own", serif: r.dataset.name !== "bold" && r.dataset.name !== "mono",
       ink: getComputedStyle(r).getPropertyValue("--ink").trim(), align: r.dataset.hero === "centred" ? "center" : "left" }
     // As wide as the name at this height (the effect fits the name to 90% of the width, at most 82% of
