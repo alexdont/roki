@@ -424,7 +424,7 @@
 <div class="opts" id="opts" hidden></div>
 
 <script type="module">
-  import { mountNameFx, NAME_FX } from "/lab/name-fx.js"
+  import { mountNameFx, NAME_FX } from "/lab/name-fx.js?v=4"
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
   const thou = (n) => Number(n).toLocaleString("en-US")
   const [D, LOGO] = await Promise.all([fetch("/lab/profile3d-data.json").then((r) => r.json()), fetch("/lab/profile-logos.json").then((r) => r.json()).catch(() => ({}))])
@@ -897,8 +897,8 @@
     ["wall", "Watched wall", [["masonry", "Masonry"], ["film", "Filmstrips"], ["contact", "Contact sheet"]]],
     ["motion", "Motion", [["calm", "Calm"], ["alive", "Alive"], ["wild", "Wild"]]],
   ]
-  // alex's pick (2026-12-01): the default, and the first preset.
-  const YOURS = { table: "mesh", cards: "glass", name: "serif", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive", namefx: "none", nameground: "own" }
+  // alex's pick (2026-12-01; the name: dithered pixels on glass, 12-01): the default, and the first preset.
+  const YOURS = { table: "mesh", cards: "glass", name: "serif", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive", namefx: "dither", nameground: "glass" }
   const PRESETS = {
     "Yours": YOURS,
     "Light table": { table: "light", cards: "clean", name: "bold", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive" },

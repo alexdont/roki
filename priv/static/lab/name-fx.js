@@ -59,7 +59,7 @@ export function mountNameFx(cv, init = {}) {
 
   const FX = {
     dither: {
-      prep: (w, h) => ({ c: cell(mask(w, h, 6), 6), sharp: cell(mask(w, h), 6) }),
+      prep: (w, h) => { const px = Math.max(3, Math.round(h / 42)); return { c: cell(mask(w, h, px), px), sharp: cell(mask(w, h), px) } },
       draw(w, h, t, { c, sharp }) {
         ground("#1d6b3f")
         if (own()) { g.fillStyle = "rgb(255 255 255 / .22)"; for (let x = 3; x < w; x += 7) for (let y = (x * 13) % 9; y < h; y += 9) g.fillRect(x, y, 1, 4) }
@@ -69,8 +69,13 @@ export function mountNameFx(cv, init = {}) {
           const px = x * s, py = y * s, p = pull(px, py, 120)
           const on = v + p * 0.6 > BAYER[(y % 4) * 4 + (x % 4)] * 0.9 + 0.08 * Math.sin(t * 3 + x * 0.6 + y * 0.4)
           const inside = sharp.a[i] > 0.5
-          g.fillStyle = own() ? (on ? (inside ? "#fff" : "#d9d9d9") : inside ? "#111" : "#2a2a2a") : rgba(ink, on ? (inside ? 1 : 0.55) : inside ? 0.18 : 0.06)
-          g.fillRect(px, py, s, s)
+          if (own()) { g.fillStyle = on ? (inside ? "#fff" : "#d9d9d9") : inside ? "#111" : "#2a2a2a"; g.fillRect(px, py, s, s); continue }
+          // Without its own ground: the letter's pixels only, solid (the halo of half-tones round the
+          // letters read as a grey blur on glass); the boil flicks a few to a lighter step, and the
+          // pointer lights them in the accent.
+          if (!inside && p < 0.2) continue
+          g.fillStyle = p > 0.2 && on ? `rgb(255 106 19 / ${0.55 + p * 0.45})` : rgba(ink, on ? 0.95 : 0.55)
+          g.fillRect(px + 0.5, py + 0.5, s - 1, s - 1)
         }
       } },
     smear: {
