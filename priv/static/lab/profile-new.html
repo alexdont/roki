@@ -667,6 +667,9 @@
   const KEY = "roki:lab:profile-new"
   let picked = {}
   try { picked = JSON.parse(localStorage.getItem(KEY) || "{}") } catch {}
+  // A look in the address (#look=table:cork,cards:polaroid,…) wins: that is how a look is shared.
+  const fromHash = new URLSearchParams(location.hash.slice(1)).get("look")
+  if (fromHash) picked = Object.fromEntries(fromHash.split(",").map((kv) => kv.split(":")).filter(([k, v]) => k && v))
   const panel = document.getElementById("opts"), btn = document.getElementById("optsBtn")
   function apply(save = true) {
     const root = document.documentElement
@@ -675,11 +678,17 @@
     if (picked.table && picked.table !== "light") delete root.dataset.theme
     for (const b of panel.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", String(root.dataset[b.dataset.key] === b.dataset.val))
     if (save) try { localStorage.setItem(KEY, JSON.stringify(picked)) } catch {}
+    // The look, written into the address: copy the link and the same look opens anywhere.
+    const look = OPTS.map(([key]) => `${key}:${root.dataset[key]}`).join(",")
+    history.replaceState(null, "", `#look=${look}`)
+    const sum = panel.querySelector("#lookline"); if (sum) sum.textContent = OPTS.map(([key, , ch]) => ch.find(([v]) => v === root.dataset[key])?.[1]).join(" · ")
     hand.dispatchEvent(new Event("scroll"))
     requestAnimationFrame(() => requestAnimationFrame(placeAll))
   }
   panel.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><b style="font:800 18px Outfit">Try a look</b><span style="flex:1"></span>
       <button class="pill" type="button" id="shuffle">🎲 Shuffle</button><button class="pill" type="button" id="reset">Reset</button></div>
+    <p id="lookline" style="margin:8px 0 0;font-size:12.5px;opacity:.7"></p>
+    <button class="pill" type="button" id="copylook" style="margin-top:8px">🔗 Copy link to this look</button>
     <h4>Presets</h4><div class="row presets">${Object.keys(PRESETS).map((n) => `<button type="button" data-preset="${esc(n)}">${esc(n)}</button>`).join("")}</div>
     ${OPTS.map(([key, label, choices]) => `<h4>${esc(label)}</h4><div class="row">${choices.map(([v, l]) => `<button type="button" data-key="${key}" data-val="${v}">${esc(l)}</button>`).join("")}</div>`).join("")}`
   panel.addEventListener("click", (e) => {
@@ -688,10 +697,11 @@
     else if (b.dataset.preset) picked = { ...PRESETS[b.dataset.preset] }
     else if (b.id === "shuffle") picked = Object.fromEntries(OPTS.map(([key, , ch]) => [key, ch[Math.floor(Math.random() * ch.length)][0]]))
     else if (b.id === "reset") picked = {}
+    else if (b.id === "copylook") { navigator.clipboard?.writeText(location.href).then(() => { b.textContent = "✓ Copied — paste it to me" }, () => { b.textContent = location.href }); return }
     apply()
   })
   btn.addEventListener("click", () => { panel.hidden = !panel.hidden; btn.setAttribute("aria-expanded", String(!panel.hidden)) })
-  apply(false)
+  apply(!!fromHash)
 
   // ── the opened view ──
   const veil = document.getElementById("veil")
