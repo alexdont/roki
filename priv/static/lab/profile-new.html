@@ -164,6 +164,33 @@
   .loose .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .loose .tag { position: absolute; right: -10px; bottom: 12px; }
   @media (max-width: 899px) { .loose .hide-s { display: none; } .loose .shot { width: 150px; } .loose .logo-cut { width: 110px; } }
+  /* ── alive ──
+     One transform, composed from parts set separately: the pointer lean (--lx/--ly), a grab and
+     throw (--gx/--gy, --lift), the scroll's sway (--sw), the hover's 3D tip (--rx/--ry). */
+  .live { transform: translate(var(--lx, 0px), var(--ly, 0px)) translate(var(--gx, 0px), var(--gy, 0px)) perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) rotate(var(--sw, 0deg)) scale(var(--lift, 1)); transition: box-shadow .3s; }
+  .live.held { z-index: 70 !important; cursor: grabbing; filter: drop-shadow(0 26px 30px rgb(0 0 0 / .28)); }
+  .grab { cursor: grab; touch-action: pan-y; }
+  /* The glare: a soft light that follows the pointer across a card. */
+  .card, .note, .poster, .shot, .banner { position: relative; }
+  .glare::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
+    background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgb(255 255 255 / .55), transparent 55%); mix-blend-mode: soft-light; }
+  .glare:hover::after { opacity: 1; }
+  /* Arriving: dealt in when first seen (scale and opacity only; translate is the scroll's). */
+  .deal { opacity: 0; scale: .9; transition: opacity .6s ease, scale .7s cubic-bezier(.2,.9,.2,1.15); transition-delay: var(--dd, 0ms); }
+  .deal.in { opacity: 1; scale: 1; }
+  /* Stickers: a wiggle on hover, a hop on tap. */
+  .logo-cut:hover img { animation: wiggle .5s ease-in-out; }
+  .logo-cut.hop img { animation: hop .55s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes wiggle { 25% { rotate: -6deg; } 75% { rotate: 5deg; } }
+  @keyframes hop { 40% { translate: 0 -26px; scale: 1.08 .94; } 70% { translate: 0 0; scale: .96 1.05; } }
+  /* The name: each letter its own, bouncing under the pointer. */
+  .me h1 span { display: inline-block; transition: translate .35s cubic-bezier(.3,1.8,.5,1), color .3s; }
+  .me h1 span.up { translate: 0 -12px; color: var(--acc); }
+  /* Flip cards: the 7.3 disc and the hours card turn over to another side. */
+  .flip { animation: flip .5s ease; } @keyframes flip { 50% { transform: perspective(600px) rotateY(90deg); } }
+  .avg, .hours { cursor: pointer; }
+  .facts { font: 600 15px/1.25 Outfit; min-height: 2.5em; }
+  @media (prefers-reduced-motion: reduce) { .deal { opacity: 1; scale: 1; } .live { transform: none; } }
   .labnote { margin: 60px auto 30px; text-align: center; color: var(--dim); font-size: 12.5px; }
 </style>
 </head>
@@ -212,7 +239,7 @@
   addEventListener("pointermove", (e) => {
     if (e.pointerType !== "mouse") return
     const r = cluster.getBoundingClientRect(), x = (e.clientX - (r.left + r.width / 2)) / innerWidth, y = (e.clientY - (r.top + r.height / 2)) / innerHeight
-    for (const el of cluster.children) { const z = +el.dataset.z || 0.5; el.style.transform = `translate(${x * 30 * z}px, ${y * 22 * z}px)` }
+    for (const el of cluster.children) { const z = +el.dataset.z || 0.5; el.style.setProperty("--lx", `${x * 30 * z}px`); el.style.setProperty("--ly", `${y * 22 * z}px`) }
   })
 
   // Loose things between the sections: a title's logo or a scene from it, floating past at their own
@@ -248,7 +275,7 @@
   // As the hand is swiped right, each poster lifts and turns a little by where it is in the strip.
   hand.addEventListener("scroll", () => {
     const w = hand.clientWidth
-    for (const p of hand.querySelectorAll(".p")) { const r = p.getBoundingClientRect(), c = (r.left + r.width / 2) / w - 0.5; p.style.transform = `translateY(${Math.abs(c) * 22}px) rotate(${c * 6}deg)` }
+    for (const p of hand.querySelectorAll(".p")) { const r = p.getBoundingClientRect(), c = (r.left + r.width / 2) / w - 0.5; p.style.setProperty("--ly", `${(Math.abs(c) * 22).toFixed(1)}px`); p.style.setProperty("--ry", `${(c * -18).toFixed(1)}deg`) }
   }, { passive: true })
 
   // ── 3. ratings · around the world ──
@@ -336,6 +363,152 @@
   }
   addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(drift) } }, { passive: true }); drift()
   page.addEventListener("click", (e) => { const a = e.target.closest("[data-open]"); if (!a) return; e.preventDefault(); open1(H.find((t) => `${t.type}:${t.id}` === a.dataset.open)) })
+
+  // ════ alive ═════════════════════════════════════════════════════════════════════════════
+  const fine = matchMedia("(pointer: fine)").matches, calm = matchMedia("(prefers-reduced-motion: reduce)").matches
+  const pieces = [...document.querySelectorAll("#cluster > *, .loose > *, .duo .card, .comments, .wall .grid > a, .hand .p")]
+  for (const el of pieces) el.classList.add("live")
+  for (const el of document.querySelectorAll(".card, .note, .poster, .shot, .banner, .avg")) el.classList.add("glare")
+
+  // 2 · the 3D tip and the glare, towards the pointer (a mouse; a finger has no hover).
+  if (fine) for (const el of pieces) {
+    el.addEventListener("pointermove", (e) => {
+      if (el.classList.contains("held")) return
+      const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height
+      const big = r.width > 300 ? 0.35 : 1   // a wide card tips less
+      el.style.setProperty("--ry", `${(x - 0.5) * 14 * big}deg`); el.style.setProperty("--rx", `${(0.5 - y) * 12 * big}deg`)
+      const g = el.matches(".glare") ? el : el.querySelector(".glare")
+      if (g) { g.style.setProperty("--mx", `${x * 100}%`); g.style.setProperty("--my", `${y * 100}%`) }
+    })
+    el.addEventListener("pointerleave", () => { el.style.setProperty("--rx", "0deg"); el.style.setProperty("--ry", "0deg") })
+  }
+
+  // 1 · pick it up, throw it: it springs home. Mouse anywhere on a piece; a finger on the small
+  // ones (stickers, notes, the disc), which do not take the page's scroll.
+  const springs = new Set()
+  const grabbable = [...document.querySelectorAll("#cluster > *, .loose > *")]
+  for (const el of grabbable) {
+    el.classList.add("grab")
+    const small = el.matches(".logo-cut, .note, .avg")
+    if (small) el.style.touchAction = "none"
+    const st = { x: 0, y: 0, vx: 0, vy: 0, el }
+    el._spring = st
+    el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" && !small) return
+      if (e.button) return
+      e.preventDefault(); el.setPointerCapture(e.pointerId)
+      const start = { x: e.clientX - st.x, y: e.clientY - st.y }, last = { x: e.clientX, y: e.clientY, t: performance.now() }
+      let dist = 0
+      el.classList.add("held"); el.style.setProperty("--lift", "1.06"); springs.delete(st)
+      const move = (ev) => {
+        st.x = ev.clientX - start.x; st.y = ev.clientY - start.y; dist = Math.max(dist, Math.hypot(st.x, st.y))
+        const now = performance.now(), dt = Math.max(16, now - last.t)
+        st.vx = (ev.clientX - last.x) / dt * 16; st.vy = (ev.clientY - last.y) / dt * 16; last.x = ev.clientX; last.y = ev.clientY; last.t = now
+        el.style.setProperty("--gx", `${st.x}px`); el.style.setProperty("--gy", `${st.y}px`)
+        el.style.setProperty("--sw", `${Math.max(-14, Math.min(14, st.vx * 0.9))}deg`)
+      }
+      const up = () => {
+        el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up)
+        el.classList.remove("held"); el.style.setProperty("--lift", "1")
+        el._dragged = dist > 6; springs.add(st); kick()
+      }
+      el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up)
+    })
+    // A real drag is not a click (the scene would open).
+    el.addEventListener("click", (e) => { if (el._dragged) { e.stopPropagation(); e.preventDefault(); el._dragged = false } }, true)
+  }
+
+  // 3 · inertia: a fast scroll sways the loose pieces, which lag and settle.
+  let lastY = scrollY, vel = 0, sway = new Map()
+  addEventListener("scroll", () => { vel = scrollY - lastY; lastY = scrollY; kick() }, { passive: true })
+
+  // One loop for the throws' springs and the sway; it sleeps when everything has settled.
+  let running = false
+  function kick() { if (!running && !calm) { running = true; requestAnimationFrame(tick) } }
+  function tick() {
+    let busy = false
+    for (const st of springs) {
+      st.vx += -st.x * 0.12; st.vy += -st.y * 0.12; st.vx *= 0.78; st.vy *= 0.78; st.x += st.vx; st.y += st.vy
+      st.el.style.setProperty("--gx", `${st.x.toFixed(1)}px`); st.el.style.setProperty("--gy", `${st.y.toFixed(1)}px`)
+      st.el.style.setProperty("--sw", `${(st.vx * 0.6).toFixed(2)}deg`)
+      if (Math.abs(st.x) + Math.abs(st.y) + Math.abs(st.vx) + Math.abs(st.vy) < 0.3) { springs.delete(st); st.x = st.y = 0; for (const v of ["--gx", "--gy"]) st.el.style.setProperty(v, "0px"); st.el.style.setProperty("--sw", "0deg") } else busy = true
+    }
+    vel *= 0.86
+    for (const el of pieces) {
+      if (el.classList.contains("held") || springs.has(el._spring)) continue
+      const z = +el.dataset.z || 0.5, target = Math.max(-5, Math.min(5, vel * 0.09 * (z + 0.2) * (el.matches(".logo-cut, .shot-wrap, .note, .avg") ? 1.6 : 0.6)))
+      const cur = sway.get(el) || 0, next = cur + (target - cur) * 0.18
+      if (Math.abs(next) > 0.02 || cur) { sway.set(el, Math.abs(next) < 0.02 ? 0 : next); el.style.setProperty("--sw", `${next.toFixed(2)}deg`) }
+      if (Math.abs(next) > 0.02) busy = true
+    }
+    if (busy || Math.abs(vel) > 0.1) requestAnimationFrame(tick); else running = false
+  }
+
+  // 4 · numbers count up the first time they are seen.
+  const counters = []
+  for (const el of document.querySelectorAll(".hours b, .titles b, .eps b, #rtot, .map > div:nth-child(2)")) {
+    const m = el.textContent.match(/[\d,]+/); if (!m) continue
+    counters.push({ el, to: +m[0].replace(/,/g, ""), pre: el.textContent.slice(0, m.index), post: el.textContent.slice(m.index + m[0].length) })
+  }
+  const countUp = (c) => {
+    if (calm) return
+    const t0 = performance.now(), dur = 1100 + Math.min(900, c.to / 8)
+    const step = (now) => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 4)
+      c.el.textContent = c.pre + thou(Math.round(c.to * e)) + c.post; if (p < 1) requestAnimationFrame(step) }
+    requestAnimationFrame(step)
+  }
+
+  // 5 · things arrive: dealt in, a few at a time, as they come into view.
+  const dealt = [...document.querySelectorAll(".wall .grid > a, .hand .p, .duo .card, .loose > *, .comments")]
+  dealt.forEach((el) => el.classList.add("deal"))
+  const io = new IntersectionObserver((es) => {
+    let n = 0
+    for (const e of es) if (e.isIntersecting) {
+      e.target.style.setProperty("--dd", `${Math.min(n++, 8) * 55}ms`); e.target.classList.add("in"); io.unobserve(e.target)
+      const c = counters.find((c) => e.target.contains(c.el)); if (c) countUp(c)
+    }
+  }, { rootMargin: "0px 0px -8% 0px" })
+  dealt.forEach((el) => io.observe(el))
+  for (const c of counters) if (c.el.closest("#cluster")) { const o = new IntersectionObserver(([e]) => { if (e.isIntersecting) { countUp(c); o.disconnect() } }); o.observe(c.el) }
+  // The hand's posters arrive when the shelf is switched too.
+  new MutationObserver(() => { for (const el of hand.querySelectorAll(".p")) { el.classList.add("live", "deal"); requestAnimationFrame(() => el.classList.add("in")) } }).observe(hand, { childList: true })
+
+  // 6 · stickers hop when tapped; the name's letters bounce under the pointer.
+  for (const el of document.querySelectorAll(".logo-cut")) el.addEventListener("click", () => {
+    if (el._dragged) return
+    el.classList.remove("hop"); void el.offsetWidth; el.classList.add("hop")
+  })
+  const h1 = document.querySelector(".me h1")
+  h1.innerHTML = [...h1.textContent].map((ch) => `<span>${esc(ch)}</span>`).join("")
+  for (const sp of h1.children) {
+    sp.addEventListener("pointerenter", () => { sp.classList.add("up"); setTimeout(() => sp.classList.remove("up"), 380) })
+  }
+
+  // 7 · cards with another side: the disc shows each kind's average; the hours, other ways to say it.
+  const avg = document.querySelector("#cluster .avg"), kindsAvg = [["all", "avg"], ["movie", "films"], ["tv", "shows"], ["mal", "anime"]].filter(([k]) => D.ratings[k])
+  let ai = 0
+  avg.addEventListener("click", () => {
+    if (avg._dragged) return
+    ai = (ai + 1) % kindsAvg.length; const [kk, label] = kindsAvg[ai]
+    avg.classList.remove("flip"); void avg.offsetWidth; avg.classList.add("flip")
+    setTimeout(() => { avg.querySelector("b").textContent = D.ratings[kk].avg_text; avg.querySelector(".mono").textContent = label }, 250)
+  })
+  const hours = document.querySelector("#cluster .hours"), H0 = P.hours
+  const facts = [
+    null,
+    `${thou(Math.round(H0 / 24))} whole days — ${(H0 / 24 / 365).toFixed(2)} years of watching`,
+    `≈ ${thou(Math.round(H0 / 2))} films of two hours`,
+    `${thou(P.episodes)} episodes, ${thou(k.films)} films`,
+    `${(H0 / (365 * 24) * 100 / Math.max(1, (Date.now() / 1000 - 1759276800) / (365 * 86400))).toFixed(1)}% of every hour since you joined… roughly`,
+  ]
+  const hoursHTML = hours.innerHTML
+  let hi = 0
+  hours.addEventListener("click", () => {
+    if (hours._dragged) return
+    hi = (hi + 1) % facts.length
+    hours.classList.remove("flip"); void hours.offsetWidth; hours.classList.add("flip")
+    setTimeout(() => { hours.innerHTML = facts[hi] ? `<div class="mono">hours watched · ${thou(H0)}</div><div class="facts">${esc(facts[hi])}</div><span>tap for more</span>` : hoursHTML }, 250)
+  })
 
   // ── the opened view ──
   const veil = document.getElementById("veil")
