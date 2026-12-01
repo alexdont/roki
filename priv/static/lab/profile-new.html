@@ -86,9 +86,17 @@
     background: color-mix(in oklab, var(--card) 50%, transparent); backdrop-filter: blur(16px) saturate(1.5); -webkit-backdrop-filter: blur(16px) saturate(1.5);
     border: 1px solid rgb(255 255 255 / .5); }
   html[data-nameground="glass"][data-theme="dark"] .namefx { border-color: rgb(255 255 255 / .12); }
+  /* In the hand the glass stops blurring what is behind it (a blur redone every frame of the drag)
+     and turns a little more solid instead. */
+  html[data-nameground="glass"] .namefx.held, html[data-cards="glass"] .card.held { backdrop-filter: none; -webkit-backdrop-filter: none; background: color-mix(in oklab, var(--card) 88%, var(--table)); }
   html[data-hero="centred"] .namefx { margin-inline: auto; }
   .me h1.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .me .face + h1.sr + .namefx { margin-top: -14px; position: relative; z-index: 2; }
+  .me:has(.held), .hero:has(#namefx.held) { z-index: 30; }
+  /* The cluster flattened to one layer under the name while the name is held (its cards kept their
+     own z-indexes in the hero and stayed over it). */
+  .hero:has(#namefx.held) #cluster { z-index: 0; }
+  #namefx.grab { cursor: grab; } #namefx.held { cursor: grabbing; }
   .me h1 { margin: 18px 0 0; font: 900 clamp(64px, 14vw, 128px)/.86 Outfit; letter-spacing: -.055em; }
   .me .since { margin-top: 10px; color: var(--dim); }
   .me .bio { display: inline-block; margin-top: 18px; padding: 12px 16px; max-width: 340px; rotate: -1.5deg; font-size: 15px; }
@@ -230,7 +238,10 @@
      One transform, composed from parts set separately: the pointer lean (--lx/--ly), a grab and
      throw (--gx/--gy, --lift), the scroll's sway (--sw), the hover's 3D tip (--rx/--ry). */
   .live { transform: translate(var(--lx, 0px), var(--ly, 0px)) translate(var(--gx, 0px), var(--gy, 0px)) perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) rotate(var(--sw, 0deg)) scale(var(--lift, 1)); transition: box-shadow .3s; }
-  .live.held { z-index: 70 !important; cursor: grabbing; filter: drop-shadow(0 26px 30px rgb(0 0 0 / .28)); }
+  /* Held: a flat 2D move (no perspective tip, no filter — a drop-shadow filter and a 3D plane redrawn
+     under the finger every frame made the drag lag), a deeper shadow of its own. */
+  .live.held { z-index: 70 !important; cursor: grabbing; transform: translate3d(calc(var(--lx, 0px) + var(--gx, 0px)), calc(var(--ly, 0px) + var(--gy, 0px)), 0) rotate(var(--sw, 0deg)) scale(var(--lift, 1)); }
+  .live.held:is(.card, .note, .namefx, .shot-wrap, .banner) { box-shadow: 0 30px 50px -14px rgb(0 0 0 / .35), 0 0 0 1px rgb(255 255 255 / .2); }
   .grab { cursor: grab; touch-action: pan-y; }
   /* The glare: a soft light that follows the pointer across a card. */
   .card, .note, .poster, .shot, .banner { position: relative; }
@@ -723,7 +734,7 @@
 
   // ════ alive ═════════════════════════════════════════════════════════════════════════════
   const fine = matchMedia("(pointer: fine)").matches, calm = matchMedia("(prefers-reduced-motion: reduce)").matches
-  const pieces = [...document.querySelectorAll("#cluster > *, .loose > *, .duo .card, .comments, .wall .grid > a, .hand .p")]
+  const pieces = [...document.querySelectorAll("#namefx, #cluster > *, .loose > *, .duo .card, .comments, .wall .grid > a, .hand .p")]
   for (const el of pieces) el.classList.add("live")
   for (const el of document.querySelectorAll(".card, .note, .poster, .shot, .banner, .avg")) el.classList.add("glare")
 
@@ -743,10 +754,10 @@
   // 1 · pick it up, throw it: it springs home. Mouse anywhere on a piece; a finger on the small
   // ones (stickers, notes, the disc), which do not take the page's scroll.
   const springs = new Set()
-  const grabbable = [...document.querySelectorAll("#cluster > *, .loose > *")]
+  const grabbable = [...document.querySelectorAll("#namefx, #cluster > *, .loose > *")]
   for (const el of grabbable) {
     el.classList.add("grab")
-    const small = el.matches(".logo-cut, .note, .avg")
+    const small = el.matches(".logo-cut, .note, .avg, #namefx")
     if (small) el.style.touchAction = "none"
     const st = { x: 0, y: 0, vx: 0, vy: 0, el }
     el._spring = st
@@ -757,12 +768,19 @@
       const start = { x: e.clientX - st.x, y: e.clientY - st.y }, last = { x: e.clientX, y: e.clientY, t: performance.now() }
       let dist = 0
       el.classList.add("held"); el.style.setProperty("--lift", "1.06"); springs.delete(st)
+      // Pointer moves come faster than frames: they are gathered, and the piece is written once a
+      // frame, its tilt eased towards the hand's speed rather than jumping with every event.
+      let queued = false, sw = 0
+      const write = () => {
+        queued = false
+        sw += (Math.max(-12, Math.min(12, st.vx * 0.8)) - sw) * 0.35
+        el.style.setProperty("--gx", `${st.x.toFixed(1)}px`); el.style.setProperty("--gy", `${st.y.toFixed(1)}px`); el.style.setProperty("--sw", `${sw.toFixed(2)}deg`)
+      }
       const move = (ev) => {
         st.x = ev.clientX - start.x; st.y = ev.clientY - start.y; dist = Math.max(dist, Math.hypot(st.x, st.y))
-        const now = performance.now(), dt = Math.max(16, now - last.t)
-        st.vx = (ev.clientX - last.x) / dt * 16; st.vy = (ev.clientY - last.y) / dt * 16; last.x = ev.clientX; last.y = ev.clientY; last.t = now
-        el.style.setProperty("--gx", `${st.x}px`); el.style.setProperty("--gy", `${st.y}px`)
-        el.style.setProperty("--sw", `${Math.max(-14, Math.min(14, st.vx * 0.9))}deg`)
+        const now = performance.now(), dt = Math.max(8, now - last.t)
+        st.vx = st.vx * 0.5 + ((ev.clientX - last.x) / dt * 16) * 0.5; st.vy = st.vy * 0.5 + ((ev.clientY - last.y) / dt * 16) * 0.5; last.x = ev.clientX; last.y = ev.clientY; last.t = now
+        if (!queued) { queued = true; requestAnimationFrame(write) }
       }
       const up = () => {
         el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up)
