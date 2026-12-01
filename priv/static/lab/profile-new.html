@@ -69,22 +69,24 @@
   .me .bio { display: inline-block; margin-top: 18px; padding: 12px 16px; max-width: 340px; rotate: -1.5deg; font-size: 15px; }
   .me .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
   /* The cluster: a fixed stage the cards float on, leaning a little towards the pointer. */
-  .cluster { position: relative; height: 470px; }
-  @media (max-width: 899px) { .cluster { height: 430px; margin: 0 -8px; } }
-  .cluster > * { position: absolute; transition: transform .25s ease-out; }
-  .banner { width: 62%; aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); left: 20%; top: 2%; rotate: 3deg; }
+  /* A grid, scattered by tilts, offsets and overlaps between its own pieces — a grid's height is
+     what it holds, so nothing can hang out of it into Favorites (absolute pieces placed by
+     percentages did, at every width). The stats sit above the banner. */
+  .cluster { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; padding: 10px 0 34px; }
+  .cluster > * { position: relative; transition: transform .25s ease-out; }
+  .banner { grid-column: 1 / -1; grid-row: 1; justify-self: center; width: 78%; aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); rotate: 3deg; z-index: 1; }
   .banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .hours { left: 0; top: 40%; width: 200px; padding: 16px 18px; rotate: -5deg; }
+  .hours { grid-column: 1; grid-row: 2; justify-self: start; margin-top: -70px; width: 200px; padding: 16px 18px; rotate: -5deg; z-index: 3; }
   .hours b { display: block; font: 900 64px/.9 Outfit; letter-spacing: -.05em; }
   .hours span { color: var(--dim); font-size: 13px; }
-  .titles { right: 0; top: 50%; width: 230px; padding: 16px 18px; rotate: 4deg; }
+  .titles { grid-column: 2; grid-row: 2; justify-self: end; margin-top: -40px; width: min(230px, 100%); padding: 16px 18px; rotate: 4deg; z-index: 3; }
   .titles b { font: 800 34px/1 Outfit; letter-spacing: -.03em; }
   .mix { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; margin: 10px 0 8px; }
   .titles p { margin: 0; font-size: 12.5px; color: var(--dim); }
   .titles p i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 4px 1px 0; }
-  .eps { left: 24%; bottom: 0; width: 160px; padding: 12px 14px; rotate: 6deg; }
+  .eps { grid-column: 1; grid-row: 3; justify-self: end; margin: 8px 6% 0 0; width: 160px; padding: 12px 14px; rotate: 6deg; z-index: 4; }
   .eps b { display: block; font: 800 30px/1 Outfit; }
-  .avg { right: 12%; top: -2%; width: 108px; height: 108px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; text-align: center; box-shadow: var(--shadow); }
+  .avg { position: absolute !important; right: 6%; top: -6px; z-index: 5; width: 108px; height: 108px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; text-align: center; box-shadow: var(--shadow); }
   .avg b { display: block; font: italic 400 44px/.85 "Instrument Serif", serif; }
   .logo-cut { width: 150px; }
   .logo-cut img { width: 100%; display: block; filter: drop-shadow(0 0 1px rgb(0 0 0 / .55)) drop-shadow(0 12px 14px rgb(0 0 0 / .3)); }
@@ -124,7 +126,8 @@
   .countries .pill { padding: 5px 11px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
 
   /* ── 4. the wall ── */
-  .wall .month { font: 800 22px Outfit; letter-spacing: -.02em; margin: 26px 4px 10px; scroll-margin-top: 80px; }
+  /* Above the tiles: a tile drifting with the scroll must never cover its month. */
+  .wall .month { position: relative; z-index: 3; font: 800 22px Outfit; letter-spacing: -.02em; margin: 30px 4px 16px; scroll-margin-top: 80px; }
   .wall .grid { columns: 2 140px; column-gap: 8px; }
   @media (min-width: 700px) { .wall .grid { columns: 5 150px; } }
   .wall .grid > a { display: block; break-inside: avoid; margin-bottom: 8px; border-radius: 10px; overflow: hidden; background: #c9c9cc; position: relative; }
@@ -158,11 +161,16 @@
   .duo .card:nth-child(1) { --tilt: -1.2deg; } .duo .card:nth-child(2) { --tilt: 1.4deg; }
   .comments { --tilt: -.6deg; }
   .wall .grid > a { rotate: var(--tilt); box-shadow: var(--shadow); }
-  .loose { position: relative; height: 0; pointer-events: none; z-index: 1; }
+  /* Loose things lie on the table *under* the content: they peek out from behind cards and
+     posters and never cover them; one picked up comes to the top while it is held. */
+  .loose { position: relative; height: 0; pointer-events: none; z-index: 0; }
+  .loose:has(.held) { z-index: 75; }
+  .hero, .head, .hand, .duo, .wall, .comments, .empty { position: relative; z-index: 1; }
   .loose > * { position: absolute; pointer-events: auto; }
   .loose .shot { width: 220px; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
   .loose .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .loose .tag { position: absolute; right: -10px; bottom: 12px; }
+  @media (max-width: 520px) { .hours { width: 170px; } .hours b { font-size: 52px; } .titles { width: 100%; max-width: 200px; } .avg { width: 88px; height: 88px; } .avg b { font-size: 36px; } }
   @media (max-width: 899px) { .loose .hide-s { display: none; } .loose .shot { width: 150px; } .loose .logo-cut { width: 110px; } }
   /* ── alive ──
      One transform, composed from parts set separately: the pointer lean (--lx/--ly), a grab and
@@ -230,7 +238,7 @@
         <div class="mix"><i style="flex:${k.films};background:var(--films)"></i><i style="flex:${k.shows};background:var(--shows)"></i><i style="flex:${k.anime};background:var(--anime)"></i></div>
         <p><i style="background:var(--films)"></i>${thou(k.films)} films &nbsp;<i style="background:var(--shows)"></i>${thou(k.shows)} shows &nbsp;<i style="background:var(--anime)"></i>${thou(k.anime)} anime</p></div>
       <div class="note eps drift" style="--t:7.5s;--d:-3s" data-z="0.8"><div class="mono" style="color:#1a1a1099">episodes</div><b>${thou(P.episodes)}</b></div>
-      ${logos[0] ? `<div class="logo-cut drift" style="left:56%;bottom:6%;rotate:-8deg;--t:9.5s" data-z="1"><img src="${esc(logos[0].logo)}" alt="${esc(logos[0].title)}"></div>` : ""}
+      ${logos[0] ? `<div class="logo-cut drift" style="grid-column:2;grid-row:3;justify-self:start;margin:20px 0 0 4%;rotate:-8deg;--t:9.5s;z-index:4" data-z="1"><img src="${esc(logos[0].logo)}" alt="${esc(logos[0].title)}"></div>` : ""}
     </div>
   </section>`)
 
@@ -355,7 +363,9 @@
     const mid = innerHeight / 2
     for (const el of deep) {
       const r = el.getBoundingClientRect(); if (r.bottom < -200 || r.top > innerHeight + 200) continue
-      const z = +el.dataset.z, off = (r.top + r.height / 2 - mid) * (z - 0.5) * -0.16
+      const z = +el.dataset.z
+      let off = (r.top + r.height / 2 - mid) * (z - 0.5) * -0.16
+      if (el.parentNode.classList.contains("loose")) off = Math.max(-18, Math.min(18, off))
       el.style.translate = `0 ${off.toFixed(1)}px`
     }
     const hero = document.getElementById("cluster").getBoundingClientRect()
@@ -363,6 +373,32 @@
   }
   addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(drift) } }, { passive: true }); drift()
   page.addEventListener("click", (e) => { const a = e.target.closest("[data-open]"); if (!a) return; e.preventDefault(); open1(H.find((t) => `${t.type}:${t.id}` === a.dataset.open)) })
+
+  // ── loose things find their own spot ──
+  // Each tries spots round its place between two sections (sides first, then nearer the middle,
+  // higher and lower) and keeps the first that touches no content and no other loose thing; at a
+  // width where none is free it is left out. Fixed spots lay under headings at one width and
+  // over cards at another.
+  function placeLoose() {
+    const content = [...document.querySelectorAll("#cluster > *, .me, .head h2, .head .seg, .head .pill, .hand .p, .duo .card, .wall .month, .wall .grid > a, .comments, .empty")]
+      .map((e) => e.getBoundingClientRect())
+    const taken = []
+    // Room for the scroll's drift (at most 18px either way, see `drift`) on top of a little air.
+    const clear = (r) => [...content, ...taken].every((c) => r.right + 14 < c.left || r.left - 14 > c.right || r.bottom + 30 < c.top || r.top - 30 > c.bottom)
+    for (const el of document.querySelectorAll(".loose > *")) {
+      el.style.display = ""; el.style.right = "auto"
+      const box = el.parentNode.getBoundingClientRect(), w = el.offsetWidth
+      const xs = [0.01, 0.99, 0.2, 0.8, 0.4, 0.6].map((f) => f * Math.max(0, box.width - w))
+      const ys = [-30, -90, -150, 20, -210, 70]
+      let ok = false
+      for (const y of ys) { for (const x of xs) {
+        el.style.left = `${x}px`; el.style.top = `${y}px`
+        const r = el.getBoundingClientRect()
+        if (r.right <= innerWidth + 2 && r.left >= -2 && clear(r)) { ok = true; break }
+      } if (ok) break }
+      if (ok) taken.push(el.getBoundingClientRect()); else el.style.display = "none"
+    }
+  }
 
   // ════ alive ═════════════════════════════════════════════════════════════════════════════
   const fine = matchMedia("(pointer: fine)").matches, calm = matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -457,6 +493,12 @@
       c.el.textContent = c.pre + thou(Math.round(c.to * e)) + c.post; if (p < 1) requestAnimationFrame(step) }
     requestAnimationFrame(step)
   }
+
+  // Placed once laid out (before anything is dealt in, which would shrink them), again when the
+  // pictures and the fonts have settled and when the width changes.
+  const placeAll = () => { const st = [...document.querySelectorAll(".loose > *")].map((e) => [e, e.style.translate]); st.forEach(([e]) => (e.style.translate = "0 0")); placeLoose(); st.forEach(([e, t]) => (e.style.translate = t)) }
+  placeAll(); document.fonts?.ready.then(placeAll); addEventListener("load", placeAll)
+  let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(placeAll, 150) })
 
   // 5 · things arrive: dealt in, a few at a time, as they come into view.
   const dealt = [...document.querySelectorAll(".wall .grid > a, .hand .p, .duo .card, .loose > *, .comments")]
