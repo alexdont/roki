@@ -392,7 +392,7 @@
   page.insertAdjacentHTML("beforeend", `
   <section class="hero">
     <div class="me">
-      <div class="face drift" style="--t:9s"><span class="ring"></span><img class="avatar" src="${esc(P.avatar)}" alt="${esc(P.name)}"></div>
+      <div class="face drift" style="--t:9s"><span class="ring"></span><img class="avatar" src="${esc(P.avatar_medium || P.avatar)}" srcset="${P.avatar_small ? `${esc(P.avatar_small)} 300w, ${esc(P.avatar_medium)} 800w` : ""}" sizes="(max-width: 600px) 140px, 210px" alt="${esc(P.name)}" decoding="async"></div>
       <h1>${esc(P.name)}</h1>
       <div class="since">On roki since October 2026</div>
       <div class="note bio" id="bio" spellcheck="false">Миллиардер филантроп</div>
