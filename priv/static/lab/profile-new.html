@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Profile Redesign Lab · Roki</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+  /* The profile as things laid on a light table (the Pixlpin "floating moodboard"): white cards
+     with deep soft shadows, yellow notes, pills, cut-outs, fanned hands; one dark twin. */
+  :root {
+    --table: #e9eaec; --dot: rgb(0 0 0 / .07); --ink: #111214; --dim: rgb(17 18 20 / .55); --line: rgb(0 0 0 / .08);
+    --card: #fbfbfa; --note: #f2e25a; --note-ink: #1a1a10; --pill: #ffffffee; --chrome: rgb(255 255 255 / .8);
+    --shadow: 0 1px 2px rgb(0 0 0 / .07), 0 10px 24px -8px rgb(0 0 0 / .2), 0 30px 54px -26px rgb(0 0 0 / .28);
+    --acc: #ff6a13; --films: #ff6a13; --shows: #3b82f6; --anime: #d946ef; --gold: #f4c430;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --table: #161619; --dot: rgb(255 255 255 / .06); --ink: #f1f0f4; --dim: rgb(241 240 244 / .55); --line: rgb(255 255 255 / .08);
+    --card: #242429; --note: #e6d348; --pill: #2c2c33ee; --chrome: rgb(32 32 38 / .8);
+    --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 12px 26px -8px rgb(0 0 0 / .6), 0 30px 54px -26px rgb(0 0 0 / .7);
+  } }
+  :root[data-theme="dark"] {
+    --table: #161619; --dot: rgb(255 255 255 / .06); --ink: #f1f0f4; --dim: rgb(241 240 244 / .55); --line: rgb(255 255 255 / .08);
+    --card: #242429; --note: #e6d348; --pill: #2c2c33ee; --chrome: rgb(32 32 38 / .8);
+    --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 12px 26px -8px rgb(0 0 0 / .6), 0 30px 54px -26px rgb(0 0 0 / .7);
+  }
+  * { box-sizing: border-box; }
+  /* clip, not hidden: the hand of posters scrolls inside itself and must not widen the page. */
+  html { background: var(--table); overflow-x: clip; }
+  body { overflow-x: clip; margin: 0; background: var(--table) radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px; color: var(--ink); font: 15px/1.45 Outfit, system-ui, sans-serif; overflow-x: hidden; }
+  a { color: inherit; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+  @media (min-width: 1024px) { .wrap { padding: 0 32px; } }
+
+  /* The site's header, as a frosted bar (the real one is the site's). */
+  .top { position: sticky; top: 0; z-index: 60; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); background: color-mix(in oklab, var(--table) 72%, transparent); border-bottom: 1px solid var(--line); }
+  .top .wrap { display: flex; align-items: center; gap: 12px; height: 56px; }
+  .top .logo { font: 900 22px Outfit; letter-spacing: -.03em; text-decoration: none; } .top .logo i { color: var(--acc); font-style: normal; }
+  .top .sp { flex: 1; }
+  .iconbtn { border: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--chrome); color: var(--ink); cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / .08); font-size: 15px; }
+
+  .mono { font: 500 10.5px "JetBrains Mono", monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  .card { background: var(--card); border-radius: 24px; box-shadow: var(--shadow); }
+  .note { background: var(--note); color: var(--note-ink); border-radius: 16px; box-shadow: var(--shadow); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; background: var(--pill); color: var(--ink); border-radius: 999px; padding: 7px 14px; font: 500 13px Outfit; box-shadow: 0 4px 14px rgb(0 0 0 / .12); text-decoration: none; white-space: nowrap; border: 0; cursor: pointer; }
+  .pill.dark { background: var(--ink); color: var(--table); }
+  .drift { animation: drift var(--t, 8s) ease-in-out infinite alternate; animation-delay: var(--d, 0s); }
+  @keyframes drift { from { translate: 0 -4px; } to { translate: 0 5px; } }
+  @media (prefers-reduced-motion: reduce) { .drift { animation: none; } }
+
+  /* Section heads: the video's big bold "Favorites ⌄". */
+  .head { display: flex; align-items: end; gap: 12px; margin: 64px 0 18px; flex-wrap: wrap; }
+  .head h2 { margin: 0; font: 800 clamp(30px, 6vw, 44px)/1 Outfit; letter-spacing: -.03em; }
+  .head h2 small { font-size: .5em; color: var(--dim); font-weight: 600; margin-left: 6px; }
+  .head .sp { flex: 1; }
+  .seg { display: inline-flex; background: var(--chrome); border-radius: 999px; padding: 4px; box-shadow: 0 2px 10px rgb(0 0 0 / .07); overflow-x: auto; max-width: 100%; }
+  .seg button { border: 0; background: none; color: var(--ink); font: 600 13px Outfit; padding: 7px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--table); }
+
+  /* ── 1. the hero: the name huge, the person as things on the table ── */
+  .hero { position: relative; display: grid; gap: 24px; padding: 34px 0 10px; }
+  @media (min-width: 900px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; min-height: 560px; } }
+  .me { position: relative; z-index: 2; }
+  .me .avatar { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 5px var(--card), var(--shadow); rotate: -4deg; }
+  .me h1 { margin: 18px 0 0; font: 900 clamp(64px, 14vw, 128px)/.86 Outfit; letter-spacing: -.055em; }
+  .me .since { margin-top: 10px; color: var(--dim); }
+  .me .bio { display: inline-block; margin-top: 18px; padding: 12px 16px; max-width: 340px; rotate: -1.5deg; font-size: 15px; }
+  .me .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  /* The cluster: a fixed stage the cards float on, leaning a little towards the pointer. */
+  .cluster { position: relative; height: 470px; }
+  @media (max-width: 899px) { .cluster { height: 430px; margin: 0 -8px; } }
+  .cluster > * { position: absolute; transition: transform .25s ease-out; }
+  .banner { width: 62%; aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); left: 20%; top: 2%; rotate: 3deg; }
+  .banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hours { left: 0; top: 40%; width: 200px; padding: 16px 18px; rotate: -5deg; }
+  .hours b { display: block; font: 900 64px/.9 Outfit; letter-spacing: -.05em; }
+  .hours span { color: var(--dim); font-size: 13px; }
+  .titles { right: 0; top: 50%; width: 230px; padding: 16px 18px; rotate: 4deg; }
+  .titles b { font: 800 34px/1 Outfit; letter-spacing: -.03em; }
+  .mix { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; margin: 10px 0 8px; }
+  .titles p { margin: 0; font-size: 12.5px; color: var(--dim); }
+  .titles p i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 4px 1px 0; }
+  .eps { left: 24%; bottom: 0; width: 160px; padding: 12px 14px; rotate: 6deg; }
+  .eps b { display: block; font: 800 30px/1 Outfit; }
+  .avg { right: 12%; top: -2%; width: 108px; height: 108px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; text-align: center; box-shadow: var(--shadow); }
+  .avg b { display: block; font: italic 400 44px/.85 "Instrument Serif", serif; }
+  .logo-cut { width: 150px; }
+  .logo-cut img { width: 100%; display: block; filter: drop-shadow(0 0 1px rgb(0 0 0 / .55)) drop-shadow(0 12px 14px rgb(0 0 0 / .3)); }
+  .hero .see { margin-top: 22px; display: inline-flex; gap: 10px; flex-wrap: wrap; }
+
+  /* ── 2. favourites: a hand of posters that opens out ── */
+  .hand { position: relative; display: flex; gap: 0; overflow-x: auto; scroll-snap-type: x mandatory; padding: 26px 8px 40px; margin: 0 -16px; padding-inline: 24px; scrollbar-width: none; }
+  .hand::-webkit-scrollbar { display: none; }
+  .hand .p { flex: none; width: clamp(130px, 30vw, 190px); margin-right: -34px; scroll-snap-align: center; rotate: var(--r); translate: 0 var(--y); transition: margin .45s cubic-bezier(.2,.8,.2,1), rotate .45s, translate .45s, scale .25s; cursor: pointer; position: relative; }
+  .hand.open .p { margin-right: 14px; rotate: 0deg; translate: 0 0; }
+  .hand .p:hover { scale: 1.04; z-index: 5; }
+  .poster { border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); aspect-ratio: 2 / 3; background: #c9c9cc; }
+  .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hand .p .rank { position: absolute; left: 8px; top: 8px; background: var(--note); color: var(--note-ink); font: 800 12px Outfit; border-radius: 8px; padding: 2px 7px; box-shadow: 0 2px 6px rgb(0 0 0 / .2); }
+  .hand .p .name { position: absolute; left: 0; right: 0; bottom: -26px; text-align: center; font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .3s; }
+  .hand.open .p .name { opacity: 1; }
+  .empty { display: grid; place-items: center; gap: 10px; padding: 50px 0; color: var(--dim); }
+
+  /* ── 3. ratings · around the world ── */
+  .duo { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 900px) { .duo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  .duo .card { padding: 20px 22px 22px; }
+  .rate-top { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
+  .rate-top .seg { margin-left: auto; }
+  @media (max-width: 520px) { .rate-top .seg { margin-left: 0; width: 100%; justify-content: space-between; } }
+  .rate-top .avg-s { width: 76px; height: 76px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; flex: none; }
+  .rate-top .avg-s b { font: italic 400 34px "Instrument Serif", serif; }
+  .bars { display: flex; align-items: flex-end; gap: 4px; height: 150px; margin-top: 22px; }
+  .bars a { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-decoration: none; }
+  .bars a i { display: block; border-radius: 6px 6px 3px 3px; min-height: 4px; transition: filter .2s; }
+  .bars a:hover i { filter: brightness(1.15); }
+  .bars a span { font: 500 10px "JetBrains Mono"; color: var(--dim); text-align: center; margin-bottom: 4px; }
+  .bars-x { display: flex; gap: 4px; margin-top: 6px; } .bars-x span { flex: 1; text-align: center; font: 500 10px "JetBrains Mono"; color: var(--dim); }
+  .map svg { width: 100%; height: auto; display: block; margin-top: 12px; }
+  .map path { fill: color-mix(in oklab, var(--ink) 10%, transparent); stroke: var(--card); stroke-width: .4; transition: fill .2s; }
+  .countries { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .countries .pill { padding: 5px 11px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .08); }
+
+  /* ── 4. the wall ── */
+  .wall .month { font: 800 22px Outfit; letter-spacing: -.02em; margin: 26px 4px 10px; scroll-margin-top: 80px; }
+  .wall .grid { columns: 2 140px; column-gap: 8px; }
+  @media (min-width: 700px) { .wall .grid { columns: 5 150px; } }
+  .wall .grid > a { display: block; break-inside: avoid; margin-bottom: 8px; border-radius: 10px; overflow: hidden; background: #c9c9cc; position: relative; }
+  .wall .grid img { display: block; width: 100%; }
+  .wall .grid .sc { position: absolute; right: 6px; top: 6px; background: var(--note); color: var(--note-ink); font: 800 11px Outfit; border-radius: 6px; padding: 1px 6px; }
+  .scrub { position: sticky; bottom: 16px; z-index: 30; display: flex; width: max-content; max-width: 100%; margin: 20px auto 0; gap: 2px; background: var(--chrome); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 999px; padding: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / .14); overflow-x: auto; }
+  .scrub button { border: 0; background: none; color: var(--dim); font: 500 12.5px Outfit; padding: 7px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .scrub button[aria-current="true"] { background: var(--ink); color: var(--table); }
+
+  /* ── 5. comments ── */
+  .comments { padding: 18px 20px; display: grid; gap: 14px; }
+  .comments .say { display: flex; gap: 10px; }
+  .comments input { flex: 1; border: 1px solid var(--line); background: var(--table); color: var(--ink); border-radius: 999px; padding: 10px 16px; font: 14px Outfit; }
+  .c { display: flex; gap: 10px; } .c img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+  .c p { margin: 2px 0 0; } .c b { font-weight: 600; } .c small { color: var(--dim); }
+
+  /* The opened view: a title brought forward over a soft veil. */
+  #veil { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgb(0 0 0 / .3); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 16px; }
+  #veil[hidden] { display: none; }
+  #veil .one { width: min(92vw, 460px); animation: deal .45s cubic-bezier(.2,.8,.2,1) both; }
+  #veil .shot { aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); rotate: -1.5deg; }
+  #veil .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #veil .info { margin-top: 14px; padding: 16px 18px; }
+  #veil h3 { margin: 0; font: 800 24px/1.1 Outfit; letter-spacing: -.02em; }
+  #veil .meta { color: var(--dim); font-size: 13px; margin-top: 4px; }
+  #veil .info p { margin: 10px 0 0; font-size: 14px; }
+  @keyframes deal { from { opacity: 0; transform: translateY(26px) scale(.94) rotate(-2deg); } }
+  /* Scattered: each piece at its own depth (data-z), shifted by the scroll in JS, tilted by --tilt. */
+  [data-z] { will-change: transform; }
+  .tilt { rotate: var(--tilt, 0deg); }
+  .duo .card:nth-child(1) { --tilt: -1.2deg; } .duo .card:nth-child(2) { --tilt: 1.4deg; }
+  .comments { --tilt: -.6deg; }
+  .wall .grid > a { rotate: var(--tilt); box-shadow: var(--shadow); }
+  .loose { position: relative; height: 0; pointer-events: none; z-index: 1; }
+  .loose > * { position: absolute; pointer-events: auto; }
+  .loose .shot { width: 220px; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
+  .loose .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .loose .tag { position: absolute; right: -10px; bottom: 12px; }
+  @media (max-width: 899px) { .loose .hide-s { display: none; } .loose .shot { width: 150px; } .loose .logo-cut { width: 110px; } }
+  .labnote { margin: 60px auto 30px; text-align: center; color: var(--dim); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap">
+  <a class="logo" href="/">r<i>●●</i>ki</a><span class="sp"></span>
+  <button class="iconbtn" id="theme" type="button" aria-label="Light or dark">◐</button>
+</div></div>
+
+<main class="wrap" id="page"></main>
+<div id="veil" hidden></div>
+
+<script type="module">
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
+  const thou = (n) => Number(n).toLocaleString("en-US")
+  const [D, discs] = await Promise.all([fetch("/lab/profile3d-data.json").then((r) => r.json()), fetch("/lab/discs-data.json").then((r) => r.json()).catch(() => [])])
+  const P = D.profile, F = D.favorites, H = D.history, det = (t) => D.details[`${t.type}:${t.id}`] || {}
+  const big = (u) => (u || "").replace("/w342/", "/w500/")
+  const k = P.kinds, page = document.getElementById("page")
+  const logos = discs.filter((d) => d.logo)
+
+  // ── 1. hero ──
+  page.insertAdjacentHTML("beforeend", `
+  <section class="hero">
+    <div class="me">
+      <img class="avatar" src="${esc(P.avatar)}" alt="">
+      <h1>${esc(P.name)}</h1>
+      <div class="since">On roki since October 2026 · 2 friends</div>
+      <div class="note bio">Миллиардер филантроп</div>
+      <div class="acts"><button class="pill dark" type="button">＋ Add friend</button><a class="pill" href="#wall">See everything watched →</a><a class="pill" href="#">Stats →</a></div>
+    </div>
+    <div class="cluster" id="cluster">
+      <div class="banner drift" style="--t:9s" data-z="0.3"><img src="${esc(P.banner)}" alt=""></div>
+      <div class="avg drift" style="--t:7s;--d:-2s" data-z="0.9"><div><b>${esc(D.ratings.all.avg_text)}</b><span class="mono" style="color:#fff9">avg</span></div></div>
+      <div class="card hours drift" style="--t:8s;--d:-4s" data-z="0.7"><div class="mono">hours watched</div><b>${thou(P.hours)}</b><span>${thou(Math.round(P.hours / 24))} days of it</span></div>
+      <div class="card titles drift" style="--t:10s;--d:-1s" data-z="0.6"><div class="mono">titles</div><b>${thou(P.watched)}</b>
+        <div class="mix"><i style="flex:${k.films};background:var(--films)"></i><i style="flex:${k.shows};background:var(--shows)"></i><i style="flex:${k.anime};background:var(--anime)"></i></div>
+        <p><i style="background:var(--films)"></i>${thou(k.films)} films &nbsp;<i style="background:var(--shows)"></i>${thou(k.shows)} shows &nbsp;<i style="background:var(--anime)"></i>${thou(k.anime)} anime</p></div>
+      <div class="note eps drift" style="--t:7.5s;--d:-3s" data-z="0.8"><div class="mono" style="color:#1a1a1099">episodes</div><b>${thou(P.episodes)}</b></div>
+      ${logos[0] ? `<div class="logo-cut drift" style="left:56%;bottom:6%;rotate:-8deg;--t:9.5s" data-z="1"><img src="${esc(logos[0].logo)}" alt="${esc(logos[0].title)}"></div>` : ""}
+    </div>
+  </section>`)
+
+  // The cluster leans towards the pointer: nearer things more.
+  const cluster = document.getElementById("cluster")
+  addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return
+    const r = cluster.getBoundingClientRect(), x = (e.clientX - (r.left + r.width / 2)) / innerWidth, y = (e.clientY - (r.top + r.height / 2)) / innerHeight
+    for (const el of cluster.children) { const z = +el.dataset.z || 0.5; el.style.transform = `translate(${x * 30 * z}px, ${y * 22 * z}px)` }
+  })
+
+  // Loose things between the sections: a title's logo or a scene from it, floating past at their own
+  // depth as the page scrolls — the board's scatter, on a page that reads top to bottom.
+  const scenes = H.filter((t) => det(t).backdrop).slice(0, 8)
+  let li = 1
+  const loose = (pieces) => page.insertAdjacentHTML("beforeend", `<div class="loose">${pieces}</div>`)
+  const logoAt = (style, z, cls = "") => { const l = logos[li++ % logos.length]; return l ? `<div class="logo-cut ${cls}" style="${style}" data-z="${z}"><img src="${esc(l.logo)}" alt=""></div>` : "" }
+  const sceneAt = (i, style, z, cls = "") => { const t = scenes[i]; return t ? `<a class="shot-wrap ${cls}" href="#" data-open="${t.type}:${t.id}" style="${style}" data-z="${z}"><div class="shot"><img src="${esc(det(t).backdrop.replace("/w1280/", "/w500/"))}" alt=""></div><span class="pill tag">${esc(t.title)}</span></a>` : "" }
+
+  // ── 2. favourites ──
+  loose(logoAt("right:4%;top:-30px;rotate:9deg", 1.1) + sceneAt(0, "left:-2%;top:10px;rotate:-6deg", 0.25, "hide-s"))
+  const shelves = [["movie", "Movies"], ["tv", "Shows"], ["anime", "Anime"], ["manga", "Manga"]]
+  page.insertAdjacentHTML("beforeend", `
+  <div class="head"><h2>Favorites<small id="favn"></small></h2><span class="sp"></span>
+    <div class="seg" id="seg">${shelves.map(([key, l], i) => `<button type="button" data-k="${key}" aria-pressed="${i === 0}">${l}</button>`).join("")}</div>
+    <button class="pill" id="spread" type="button">Spread out</button></div>
+  <div class="hand" id="hand"></div>`)
+  const hand = document.getElementById("hand")
+  function showShelf(key) {
+    const list = F[key] || []
+    document.getElementById("favn").textContent = list.length ? `${list.length}` : ""
+    hand.innerHTML = list.length ? list.map((t, i) => `<div class="p" data-i="${i}" style="--r:${((i % 2 ? 1 : -1) * (2 + (i * 7) % 5))}deg;--y:${(i % 3) * 6}px;z-index:${list.length - i}">
+        <div class="poster"><img src="${esc(t.poster)}" alt="" loading="lazy" onerror="this.style.opacity=0"></div>
+        ${t.position ? `<span class="rank">#${t.position}</span>` : ""}<div class="name">${esc(t.title)}</div></div>`).join("")
+      : `<div class="empty"><div style="font:italic 400 26px 'Instrument Serif'">Nothing on this shelf yet</div><button class="pill dark" type="button">＋ Add favorites</button></div>`
+    hand.onclick = (e) => { const p = e.target.closest(".p"); if (p) { const t = list[+p.dataset.i]; if (t.type !== "manga") open1(t) } }
+  }
+  document.getElementById("seg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; for (const o of b.parentNode.children) o.setAttribute("aria-pressed", String(o === b)); showShelf(b.dataset.k) }
+  document.getElementById("spread").onclick = (e) => { const on = hand.classList.toggle("open"); e.currentTarget.textContent = on ? "Fan them" : "Spread out" }
+  showShelf("movie")
+
+  // As the hand is swiped right, each poster lifts and turns a little by where it is in the strip.
+  hand.addEventListener("scroll", () => {
+    const w = hand.clientWidth
+    for (const p of hand.querySelectorAll(".p")) { const r = p.getBoundingClientRect(), c = (r.left + r.width / 2) / w - 0.5; p.style.transform = `translateY(${Math.abs(c) * 22}px) rotate(${c * 6}deg)` }
+  }, { passive: true })
+
+  // ── 3. ratings · around the world ──
+  loose(sceneAt(1, "right:-1%;top:20px;rotate:5deg", 0.3) + logoAt("left:30%;top:-40px;rotate:-7deg", 1.05, "hide-s"))
+  const R = D.ratings
+  page.insertAdjacentHTML("beforeend", `
+  <div class="head"><h2>Taste</h2></div>
+  <div class="duo">
+    <div class="card tilt" data-z="0.55"><div class="rate-top"><div class="avg-s"><b id="ravg"></b></div><div><div class="mono">ratings</div><div style="font:800 24px Outfit" id="rtot"></div></div>
+      <div class="seg" id="rseg"><button data-k="all" aria-pressed="true">All</button><button data-k="movie">Films</button><button data-k="tv">Shows</button><button data-k="mal">Anime</button></div></div>
+      <div class="bars" id="bars"></div><div class="bars-x">${[1,2,3,4,5,6,7,8,9,10].map((n) => `<span>${n}</span>`).join("")}</div></div>
+    <div class="card map tilt" data-z="0.7"><div class="mono">around the world</div><div style="font:800 24px Outfit">${Object.keys(D.countries.counts).length} countries</div><div id="map"></div><div class="countries" id="clist"></div></div>
+  </div>`)
+  function showRatings(key) {
+    const b = R[key]; if (!b) return
+    document.getElementById("ravg").textContent = b.avg_text; document.getElementById("rtot").textContent = `${thou(b.total || b.bars.reduce((s, x) => s + x.n, 0))} rated`
+    const by = new Map(); for (const x of b.bars) { const s = Math.max(1, Math.floor(x.score)); by.set(s, (by.get(s) || 0) + x.n) }
+    const mx = Math.max(1, ...by.values())
+    document.getElementById("bars").innerHTML = [1,2,3,4,5,6,7,8,9,10].map((s) => { const n = by.get(s) || 0, c = (b.bars.find((x) => x.score === s) || {}).color || "#999"
+      return `<a href="/u/${esc(P.name)}/watched?rating=${s}" title="Rated ${s}: ${n}"><span>${n || ""}</span><i style="height:${n ? Math.max(4, n / mx * 100) : 2}%;background:${c};opacity:${n ? 1 : .3}"></i></a>` }).join("")
+  }
+  document.getElementById("rseg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; for (const o of b.parentNode.children) o.setAttribute("aria-pressed", String(o === b)); showRatings(b.dataset.k) }
+  showRatings("all")
+  const counts = D.countries.counts, cmax = Math.max(...Object.values(counts))
+  fetch("/data/world-110m.svg").then((r) => r.text()).then((svg) => {
+    const m = document.getElementById("map"); m.innerHTML = svg
+    const names = {}
+    for (const p of m.querySelectorAll("path[data-c]")) {
+      const n = counts[p.dataset.c]; names[p.dataset.c] = p.querySelector("title")?.textContent || p.dataset.c
+      if (n) p.style.fill = `color-mix(in oklab, var(--acc) ${Math.round(28 + 72 * Math.log(1 + n) / Math.log(1 + cmax))}%, transparent)`
+    }
+    document.getElementById("clist").innerHTML = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c, n]) => `<a class="pill" href="/u/${esc(P.name)}/watched?country=${c}">${esc(names[c] || c)} <b>${n}</b></a>`).join("")
+  })
+
+  // ── 4. the wall ──
+  loose(logoAt("left:2%;top:-10px;rotate:6deg", 1.1) + sceneAt(2, "right:6%;top:-60px;rotate:-4deg", 0.35, "hide-s"))
+  const months = new Map()
+  for (const t of H.filter((h) => h.poster && h.at)) {
+    const m = new Date(t.at * 1000).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+    if (!months.has(m)) months.set(m, []); months.get(m).push(t)
+  }
+  const ms = [...months].slice(0, 6)
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  page.insertAdjacentHTML("beforeend", `
+  <div class="head" id="wall"><h2>Recently watched</h2></div>
+  <section class="wall">${ms.map(([m, list], i) => `<div class="month" id="m${i}">${esc(m)} <span class="mono">${list.length}</span></div><div class="grid">${list.map((t) => {
+    const b = det(t).backdrop, wide = b && rnd() < 0.3
+    return `<a href="/title/${t.type === "mal" ? "tv" : t.type}/${t.id}" data-k="${t.type}:${t.id}" data-z="${(0.35 + rnd() * 0.5).toFixed(2)}" style="--tilt:${((rnd() * 2 - 1) * 2.2).toFixed(2)}deg"><img src="${esc(wide ? b.replace("/w1280/", "/w500/") : t.poster)}" alt="${esc(t.title)}" loading="lazy">${t.score ? `<span class="sc">★ ${t.score}</span>` : ""}</a>` }).join("")}</div>`).join("")}
+    <div class="scrub" id="scrub">${ms.map(([m], i) => `<button type="button" data-m="m${i}" aria-current="${i === 0}">${esc(m.split(" ")[0])}</button>`).join("")}</div>
+  </section>`)
+  document.getElementById("scrub").onclick = (e) => { const b = e.target.closest("button"); if (b) document.getElementById(b.dataset.m).scrollIntoView({ behavior: "smooth" }) }
+  addEventListener("scroll", () => {
+    let cur = "m0"; for (const el of document.querySelectorAll(".wall .month")) if (el.getBoundingClientRect().top < innerHeight * 0.5) cur = el.id
+    for (const b of document.querySelectorAll("#scrub button")) b.setAttribute("aria-current", String(b.dataset.m === cur))
+  }, { passive: true })
+  document.querySelector(".wall").addEventListener("click", (e) => { const a = e.target.closest("[data-k]"); if (!a) return; e.preventDefault(); open1(H.find((t) => `${t.type}:${t.id}` === a.dataset.k)) })
+
+  // ── 5. comments ──
+  loose(sceneAt(3, "left:4%;top:-40px;rotate:4deg", 0.3, "hide-s") + logoAt("right:3%;top:-20px;rotate:-10deg", 1.1))
+  page.insertAdjacentHTML("beforeend", `
+  <div class="head"><h2>Comments<small>2</small></h2></div>
+  <div class="card comments tilt" data-z="0.6">
+    <div class="say"><input placeholder="Say something to ${esc(P.name)}…"><button class="pill dark" type="button">Post</button></div>
+    <div class="c"><img src="${esc(P.avatar)}" alt=""><div><b>test</b> <small>2 days ago</small><p>That Alice in Borderland 10 is right.</p></div></div>
+    <div class="c"><img src="${esc(P.avatar)}" alt=""><div><b>${esc(P.name)}</b> <small>yesterday</small><p>Season 3 when</p></div></div>
+  </div>
+  <p class="labnote">Profile lab · after the Pixlpin "floating moodboard" concept · ${esc(P.name)}'s real numbers, made-up comments</p>`)
+
+  // ── the scatter: everything with a depth drifts with the scroll ──
+  // Near things (z > .5) run ahead of the page, far ones lag, by how far they are from the middle
+  // of the screen — a little, so it reads as depth and not as things sliding about. The hero's
+  // pieces keep their pointer lean on top (it is set on them; this moves their wrapper's share).
+  const deep = [...document.querySelectorAll("[data-z]")].filter((el) => !el.closest("#cluster"))
+  let ticking = false
+  const drift = () => {
+    ticking = false
+    const mid = innerHeight / 2
+    for (const el of deep) {
+      const r = el.getBoundingClientRect(); if (r.bottom < -200 || r.top > innerHeight + 200) continue
+      const z = +el.dataset.z, off = (r.top + r.height / 2 - mid) * (z - 0.5) * -0.16
+      el.style.translate = `0 ${off.toFixed(1)}px`
+    }
+    const hero = document.getElementById("cluster").getBoundingClientRect()
+    for (const el of cluster.children) { const z = +el.dataset.z || 0.5; el.style.translate = `0 ${((hero.top) * (z - 0.4) * 0.25).toFixed(1)}px` }
+  }
+  addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(drift) } }, { passive: true }); drift()
+  page.addEventListener("click", (e) => { const a = e.target.closest("[data-open]"); if (!a) return; e.preventDefault(); open1(H.find((t) => `${t.type}:${t.id}` === a.dataset.open)) })
+
+  // ── the opened view ──
+  const veil = document.getElementById("veil")
+  function open1(t) {
+    if (!t) return
+    const d = det(t)
+    veil.innerHTML = `<div class="one"><div class="shot"><img src="${esc((d.backdrop || big(t.poster)).replace("/w1280/", "/w780/"))}" alt=""></div>
+      <div class="card info"><h3>${esc(t.title)}</h3><div class="meta">${[t.year || d.year, (d.genres || []).slice(0, 3).join(", "), t.score && `★ ${t.score} yours`, d.vote && `${Number(d.vote).toFixed(1)} TMDB`].filter(Boolean).map(esc).join(" · ")}</div>
+      ${d.overview ? `<p>${esc(d.overview.slice(0, 260))}${d.overview.length > 260 ? "…" : ""}</p>` : ""}
+      <p><a class="pill dark" href="/title/${t.type === "mal" ? "tv" : t.type}/${t.id}">Open on Roki →</a></p></div></div>`
+    veil.hidden = false
+  }
+  veil.onclick = (e) => { if (!e.target.closest(".one") || e.target === veil) veil.hidden = true }
+  addEventListener("keydown", (e) => { if (e.key === "Escape") veil.hidden = true })
+  document.getElementById("theme").onclick = () => {
+    const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches
+    r.dataset.theme = dark ? "light" : "dark"
+  }
+</script>
+</body>
+</html>
