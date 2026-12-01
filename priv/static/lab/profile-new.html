@@ -63,7 +63,20 @@
   .hero { position: relative; display: grid; gap: 24px; padding: 34px 0 10px; }
   @media (min-width: 900px) { .hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; min-height: 560px; } }
   .me { position: relative; z-index: 2; }
-  .me .avatar { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 5px var(--card), var(--shadow); rotate: -4deg; }
+  /* The face: the hero's centrepiece — big, in a thick glass ring, a little tilted, floating; the
+     name tucked against its lower edge so the two read as one. */
+  .me .face { position: relative; display: inline-block; width: clamp(140px, 17vw, 210px); aspect-ratio: 1; border-radius: 50%; padding: 9px; rotate: -4deg;
+    background: color-mix(in oklab, var(--card) 70%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / .5) inset, var(--shadow); transition: rotate .45s cubic-bezier(.3,1.5,.5,1), scale .45s cubic-bezier(.3,1.5,.5,1); }
+  .me .face:hover { rotate: 0deg; scale: 1.04; }
+  .me .avatar { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+  .me .face .ring { position: absolute; inset: -6px; border-radius: 50%; pointer-events: none;
+    background: conic-gradient(from 0deg, #ff6a13, #d946ef, #3b82f6, #22c55e, #f2e25a, #ff6a13); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+    opacity: .85; animation: spin 14s linear infinite; }
+  @keyframes spin { to { rotate: 1turn; } }
+  @media (prefers-reduced-motion: reduce) { .me .face .ring { animation: none; } }
+  html[data-hero="centred"] .me .face { margin-inline: auto; }
+  .me .face + h1 { margin-top: -18px; position: relative; z-index: 2; }
   .me h1 { margin: 18px 0 0; font: 900 clamp(64px, 14vw, 128px)/.86 Outfit; letter-spacing: -.055em; }
   .me .since { margin-top: 10px; color: var(--dim); }
   .me .bio { display: inline-block; margin-top: 18px; padding: 12px 16px; max-width: 340px; rotate: -1.5deg; font-size: 15px; }
@@ -379,7 +392,7 @@
   page.insertAdjacentHTML("beforeend", `
   <section class="hero">
     <div class="me">
-      <img class="avatar" src="${esc(P.avatar)}" alt="">
+      <div class="face drift" style="--t:9s"><span class="ring"></span><img class="avatar" src="${esc(P.avatar)}" alt="${esc(P.name)}"></div>
       <h1>${esc(P.name)}</h1>
       <div class="since">On roki since October 2026</div>
       <div class="note bio" id="bio" spellcheck="false">Миллиардер филантроп</div>
