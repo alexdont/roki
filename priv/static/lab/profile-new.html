@@ -260,7 +260,6 @@
   html[data-fav="pin"] .hand { flex-wrap: wrap; overflow: visible; justify-content: center; gap: 26px 18px; margin: 0; padding: 20px 0 30px; }
   html[data-fav="pin"] .hand .p { margin-right: 0; width: clamp(110px, 26vw, 160px); }
   html[data-fav="pin"] .hand .p .name { opacity: 1; }
-  html[data-fav="pin"] #spread { display: none; }
 
   /* Wall: filmstrips (a row per month), contact sheet (small even frames on black) */
   html[data-wall="film"] .wall .grid { columns: auto; display: flex; gap: 6px; overflow-x: auto; padding: 18px 10px; border-radius: 6px; scrollbar-width: none;
@@ -429,8 +428,7 @@
   const shelves = [["movie", "Movies"], ["tv", "Shows"], ["anime", "Anime"], ["manga", "Manga"]]
   page.insertAdjacentHTML("beforeend", `
   <div class="head"><h2>Favorites<small id="favn"></small></h2><span class="sp"></span>
-    <div class="seg" id="seg">${shelves.map(([key, l], i) => `<button type="button" data-k="${key}" aria-pressed="${i === 0}">${l}</button>`).join("")}</div>
-    <button class="pill" id="spread" type="button">Spread out</button></div>
+    <div class="seg" id="seg">${shelves.map(([key, l], i) => `<button type="button" data-k="${key}" aria-pressed="${i === 0}">${l}</button>`).join("")}</div></div>
   <div class="hand" id="hand"></div>`)
   const hand = document.getElementById("hand")
   function showShelf(key) {
@@ -443,7 +441,6 @@
     hand.onclick = (e) => { const p = e.target.closest(".p"); if (p) { const t = list[+p.dataset.i]; if (t.type !== "manga") open1(t) } }
   }
   document.getElementById("seg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; for (const o of b.parentNode.children) o.setAttribute("aria-pressed", String(o === b)); showShelf(b.dataset.k) }
-  document.getElementById("spread").onclick = (e) => { const on = hand.classList.toggle("open"); e.currentTarget.textContent = on ? "Fan them" : "Spread out" }
   showShelf("movie")
 
   // As the hand is swiped right, each poster lifts and turns a little by where it is in the strip.
