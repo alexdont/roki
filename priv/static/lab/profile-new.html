@@ -171,6 +171,12 @@
   .wall .grid .sc { position: absolute; right: 6px; top: 6px; background: var(--note); color: var(--note-ink); font: 800 11px Outfit; border-radius: 6px; padding: 1px 6px; }
   .scrub { position: sticky; bottom: 16px; z-index: 30; display: flex; width: max-content; max-width: 100%; margin: 20px auto 0; gap: 2px; background: var(--chrome); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 999px; padding: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / .14); overflow-x: auto; }
   .scrub button { border: 0; background: none; color: var(--dim); font: 500 12.5px Outfit; padding: 7px 12px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  .scrub button small { opacity: .6; font-size: 10px; }
+  .wall-more { display: grid; place-items: center; min-height: 120px; color: var(--dim); }
+  .wall-more p { font: italic 400 22px "Instrument Serif", serif; margin: 0; }
+  .wall-more .dots { display: flex; gap: 6px; } .wall-more.done .dots { display: none; }
+  .wall-more .dots i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: dot 1s ease-in-out infinite; } .wall-more .dots i:nth-child(2) { animation-delay: .15s; } .wall-more .dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes dot { 50% { translate: 0 -6px; opacity: .4; } }
   .scrub button[aria-current="true"] { background: var(--ink); color: var(--table); }
 
   /* ── 5. comments ── */
@@ -314,6 +320,8 @@
 
   /* The panel */
   .opts-btn { position: fixed; left: 16px; bottom: 16px; z-index: 90; }
+  /* On a phone the month bar fills the foot of the screen: the lab's button sits above it. */
+  @media (max-width: 700px) { .opts-btn { bottom: 70px; } .opts { bottom: 118px; } }
   .opts { position: fixed; left: 16px; bottom: 64px; z-index: 90; width: min(400px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow-y: auto; padding: 14px 16px 16px; border-radius: 20px;
     background: color-mix(in oklab, var(--card) 88%, transparent); color: var(--card-ink, var(--ink)); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: 0 20px 60px -10px rgb(0 0 0 / .4), 0 0 0 1px var(--line); }
   .opts[hidden] { display: none; }
@@ -574,19 +582,54 @@
     const m = new Date(t.at * 1000).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
     if (!months.has(m)) months.set(m, []); months.get(m).push(t)
   }
-  const ms = [...months].slice(0, 6)
+  // The whole history, a month at a time: two to start, one more each time the end comes near, until
+  // the first month — nothing drawn (or fetched: the pictures load as they come into view) before
+  // it is needed. On the real page the months will come from the server a page at a time.
+  const ALL = [...months]
   let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   page.insertAdjacentHTML("beforeend", `
-  <div class="head" id="wall"><h2>Recently watched</h2></div>
-  <section class="wall">${ms.map(([m, list], i) => `<div class="month" id="m${i}">${esc(m)} <span class="mono">${list.length}</span></div><div class="grid">${list.map((t) => {
-    const b = det(t).backdrop, wide = b && rnd() < 0.3
-    return `<a href="/title/${t.type === "mal" ? "tv" : t.type}/${t.id}" data-k="${t.type}:${t.id}" data-z="${(0.35 + rnd() * 0.5).toFixed(2)}" style="--tilt:${((rnd() * 2 - 1) * 2.2).toFixed(2)}deg"><img src="${esc(wide ? b.replace("/w1280/", "/w500/") : t.poster)}" alt="${esc(t.title)}" loading="lazy">${t.score ? `<span class="sc">★ ${t.score}</span>` : ""}</a>` }).join("")}</div>`).join("")}
-    <div class="scrub" id="scrub">${ms.map(([m], i) => `<button type="button" data-m="m${i}" aria-current="${i === 0}">${esc(m.split(" ")[0])}</button>`).join("")}</div>
+  <div class="head" id="wall"><h2>Recently watched</h2><span class="sp"></span><span class="mono" id="wallcount"></span></div>
+  <section class="wall"><div id="wallMonths"></div>
+    <div class="wall-more" id="wallMore"><span class="dots"><i></i><i></i><i></i></span></div>
+    <div class="scrub" id="scrub">${ALL.map(([m], i) => `<button type="button" data-m="m${i}" aria-current="${i === 0}" title="${esc(m)}">${esc(m.split(" ")[0].slice(0, 3))}${i && m.split(" ")[1] !== ALL[i - 1][0].split(" ")[1] ? ` <small>${m.split(" ")[1].slice(2)}</small>` : ""}</button>`).join("")}</div>
   </section>`)
-  document.getElementById("scrub").onclick = (e) => { const b = e.target.closest("button"); if (b) document.getElementById(b.dataset.m).scrollIntoView({ behavior: "smooth" }) }
+  const tile = (t) => {
+    const b = det(t).backdrop, wide = b && rnd() < 0.3
+    return `<a href="/title/${t.type === "mal" ? "tv" : t.type}/${t.id}" data-k="${t.type}:${t.id}" data-z="${(0.35 + rnd() * 0.5).toFixed(2)}" style="--tilt:${((rnd() * 2 - 1) * 2.2).toFixed(2)}deg"><img src="${esc(wide ? b.replace("/w1280/", "/w500/") : t.poster)}" alt="${esc(t.title)}" loading="lazy" decoding="async">${t.score ? `<span class="sc">★ ${t.score}</span>` : ""}</a>`
+  }
+  const wallMonths = document.getElementById("wallMonths"), wallMore = document.getElementById("wallMore")
+  let shown = 0
+  // Set once the page is alive: new tiles join the scroll's depth, the sway and the deal-in.
+  let adopt = () => {}
+  function moreMonths(n = 2) {
+    const upto = Math.min(ALL.length, shown + n)
+    for (; shown < upto; shown++) {
+      const [m, list] = ALL[shown]
+      wallMonths.insertAdjacentHTML("beforeend", `<div class="month" id="m${shown}">${esc(m)} <span class="mono">${list.length}</span></div><div class="grid">${list.map(tile).join("")}</div>`)
+      adopt([...wallMonths.lastElementChild.children])
+    }
+    const titles = ALL.slice(0, shown).reduce((n, [, l]) => n + l.length, 0), total = ALL.reduce((n, [, l]) => n + l.length, 0)
+    document.getElementById("wallcount").textContent = `${thou(titles)} of ${thou(total)}`
+    if (shown >= ALL.length) { wallMore.innerHTML = `<p>That's everything — back to ${esc(ALL[ALL.length - 1][0])}</p>`; wallMore.classList.add("done"); moreIO.disconnect() }
+  }
+  // One month each time the end comes near — and again while it still is (a short month leaves the
+  // end in reach, and the observer would not speak twice).
+  const near = () => wallMore.getBoundingClientRect().top < innerHeight + 900
+  const moreIO = new IntersectionObserver((es) => {
+    if (!es.some((e) => e.isIntersecting)) return
+    const step = () => { if (shown < ALL.length && near()) { moreMonths(1); requestAnimationFrame(step) } }
+    step()
+  }, { rootMargin: "0px 0px 900px 0px" })
+  moreMonths(2); moreIO.observe(wallMore)
+  // A month not drawn yet is drawn (with every month before it) and then gone to.
+  document.getElementById("scrub").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return
+    const i = +b.dataset.m.slice(1); if (i >= shown) moreMonths(i - shown + 1)
+    requestAnimationFrame(() => document.getElementById(b.dataset.m).scrollIntoView({ behavior: "smooth" }))
+  }
   addEventListener("scroll", () => {
     let cur = "m0"; for (const el of document.querySelectorAll(".wall .month")) if (el.getBoundingClientRect().top < innerHeight * 0.5) cur = el.id
-    for (const b of document.querySelectorAll("#scrub button")) b.setAttribute("aria-current", String(b.dataset.m === cur))
+    for (const b of document.querySelectorAll("#scrub button")) { const on = b.dataset.m === cur; b.setAttribute("aria-current", String(on)); if (on && b._cur !== true) b.scrollIntoView({ block: "nearest", inline: "center" }); b._cur = on }
   }, { passive: true })
   document.querySelector(".wall").addEventListener("click", (e) => { const a = e.target.closest("[data-k]"); if (!a) return; e.preventDefault(); open1(H.find((t) => `${t.type}:${t.id}` === a.dataset.k)) })
 
@@ -605,7 +648,8 @@
         <div class="cact"><button type="button" class="like" data-n="0">♥</button><button type="button" class="reply">Reply</button></div><div class="replies"></div></div></div>
     </div>
   </div>
-  <p class="labnote">Profile lab · after the Pixlpin "floating moodboard" concept · ${esc(P.name)}'s real numbers, made-up comments</p>`)
+  `)
+  page.append(document.getElementById("wall"), document.querySelector(".wall"))
 
   // ── the scatter: everything with a depth drifts with the scroll ──
   // Near things (z > .5) run ahead of the page, far ones lag, by how far they are from the middle
@@ -756,6 +800,11 @@
   placeAll(); document.fonts?.ready.then(placeAll); addEventListener("load", placeAll)
   let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(placeAll, 150) })
 
+  adopt = (els) => {
+    for (const el of els) {
+      el.classList.add("live", "deal"); deep.push(el); pieces.push(el); io.observe(el)
+    }
+  }
   // 5 · things arrive: dealt in, a few at a time, as they come into view.
   const dealt = [...document.querySelectorAll(".wall .grid > a, .hand .p, .duo .card, .loose > *, .comments")]
   dealt.forEach((el) => el.classList.add("deal"))
