@@ -215,13 +215,14 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   const COLS = Math.ceil(Math.sqrt(n * 1.5)), ROWS = Math.ceil(n / COLS), CW = 60, CH = 90
   const atlas = document.createElement("canvas"); atlas.width = COLS * CW; atlas.height = ROWS * CH
   const ag = atlas.getContext("2d")
-  for (let i = 0; i < n; i++) { ag.fillStyle = `hsl(${(i * 47) % 360} 30% 78%)`; ag.fillRect((i % COLS) * CW, Math.floor(i / COLS) * CH, CW, CH) }
+  // No placeholders: a poster is not drawn until its picture has come (the shape builds itself up).
+  const ready = new Uint8Array(n), appear = new Float32Array(n)
   const tex = new THREE.CanvasTexture(atlas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8
   let dirty = false
   items.forEach((it, i) => {
     if (!it.poster) return
     const img = new Image(); img.decoding = "async"
-    img.onload = () => { ag.drawImage(img, (i % COLS) * CW, Math.floor(i / COLS) * CH, CW, CH); dirty = true }
+    img.onload = () => { ag.drawImage(img, (i % COLS) * CW, Math.floor(i / COLS) * CH, CW, CH); dirty = true; ready[i] = 1 }
     img.src = it.poster
   })
 
@@ -301,8 +302,8 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   function write() {
     pos.set(cur)
     for (let t = 0; t < n; t++) {
-      if (!gone[t]) continue
-      const c = center(t, cur), k = 1 - gone[t], o = t * VP * 3
+      if (!gone[t] && appear[t] >= 1) continue
+      const a = appear[t], c = center(t, cur), k = (1 - gone[t]) * a * a * (3 - 2 * a), o = t * VP * 3
       for (let i = 0; i < VP; i++) for (let d = 0; d < 3; d++) pos[o + i * 3 + d] = c[d] + (cur[o + i * 3 + d] - c[d]) * k
     }
     geo.attributes.position.needsUpdate = true
@@ -320,7 +321,9 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   }
   size(); const ro = new ResizeObserver(size); ro.observe(cv)
 
-  let raf = 0, last = performance.now(), t0 = last, live = true
+  let raf = 0, last = performance.now(), t0 = last, live = true, paused = false, spin = 1, turn = 0
+  // Drawn only when something moves: the turn, a morph, a poster leaving, its place easing, a fade.
+  let lastKey = ""
   const ease = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2
   function frame(now) {
     if (!live) return
@@ -329,7 +332,7 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
     // Thirty frames a second is plenty for a slow turn, and halves what the glass over it redraws.
     if (now - last < 31) return
     const dt = Math.min(0.08, (now - last) / 1000); last = now
-    if (dirty) { tex.needsUpdate = true; dirty = false }
+    if (dirty) { tex.needsUpdate = true; dirty = false; dirtyDrawn = true }
     if (cycling && now - t0 > 10000 + cycleAt) { cycleAt = now - t0; const names = ["sphere", "heart", "ring", "star"]; go(names[(names.indexOf(curName) + 1) % names.length]) }
     let changed = false
     if (facing && morphT < 1) {
@@ -349,8 +352,13 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
       changed = true
     }
     for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 7); changed = true }
-    // Slow: a turn about every 70 seconds.
-    group.rotation.y += dt * 0.09; group.rotation.x = Math.sin(now / 9000) * 0.12
+    // A poster whose picture has come grows into its place (a third of a second).
+    for (let t = 0; t < n; t++) if (ready[t] && appear[t] < 1) { appear[t] = Math.min(1, appear[t] + dt * 3); changed = true }
+    // Slow: a turn about every 70 seconds — held still while the page scrolls (`pause`), picking up
+    // smoothly after (spin eases back in).
+    spin += ((paused ? 0 : 1) - spin) * Math.min(1, dt * (paused ? 12 : 2))
+    turn += dt * spin
+    group.rotation.y = turn * 0.09; group.rotation.x = Math.sin(turn / 9) * 0.12
     centerF += (centerT - centerF) * Math.min(1, dt * 4)
     xF += (xT - xF) * Math.min(1, dt * 4)
     maxPx = maxPxT === Infinity ? Infinity : (maxPx === Infinity ? maxPxT : maxPx + (maxPxT - maxPx) * Math.min(1, dt * 4))
@@ -364,14 +372,21 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
     mat.uniforms.uOpacity.value += (opacityT - mat.uniforms.uOpacity.value) * Math.min(1, dt * 3)
     const see = mat.uniforms.uOpacity.value < 0.995
     if (see !== mat.transparent) { mat.transparent = see; mat.needsUpdate = true }
+    const key = [group.rotation.y.toFixed(4), group.position.x.toFixed(3), group.position.y.toFixed(3), group.scale.x.toFixed(3), mat.uniforms.uOpacity.value.toFixed(3), morphT, changed, dirtyDrawn].join("|")
+    dirtyDrawn = false
+    if (key === lastKey) return
+    lastKey = key
     renderer.render(scene, camera)
   }
+  let dirtyDrawn = false
   raf = requestAnimationFrame(frame)
 
   const V = (arr, i) => new THREE.Vector3(arr[i], arr[i + 1], arr[i + 2]).applyMatrix4(group.matrixWorld)
   return {
     setShape(name) { cycling = name === "cycle"; if (cycling) { cycleAt = performance.now() - t0; name = "sphere" } if (name !== curName) go(name) },
     setCenter(frac) { centerT = frac },
+    // Held still (the page is scrolling) or turning.
+    pause(on) { paused = !!on },
     // Where across, and how wide at most (null: no limit).
     setAcross(frac, widthPx = null) { xT = frac; maxPxT = widthPx == null ? Infinity : widthPx },
     // Takes poster i off; where it was on screen (CSS px) and how big, or null if it was already off.
