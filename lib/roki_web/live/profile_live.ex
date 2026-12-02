@@ -758,14 +758,8 @@ defmodule RokiWeb.ProfileLive do
 
           <%!-- Ratings and the world, as cards. --%>
           <div class="pb-duo">
-            <.ratings_placeholder :if={@rating_counts == nil} />
-            <.rating_breakdown
-              :if={@rating_counts}
-              counts={@rating_counts}
-              kind={@rating_kind}
-              username={@username}
-            />
-            <.world_map :if={@country_counts != %{}} counts={@country_counts} />
+            <.board_ratings counts={@rating_counts} kind={@rating_kind} username={@username} />
+            <.board_world :if={@country_counts != %{}} counts={@country_counts} username={@username} />
           </div>
 
           <%!-- Recently watched: the wall, month by month as the page comes to it (the hook asks for
@@ -889,74 +883,130 @@ defmodule RokiWeb.ProfileLive do
     """
   end
 
-  attr :counts, :any, required: true, doc: "%{code => n}; nil while counting"
+  attr :counts, :any, required: true, doc: "nil while counting"
+  attr :kind, :string, required: true
+  attr :username, :string, required: true
 
-  # Where what they watched was made: the world, each country darker the more of it they watched
-  # (`Profile.country_counts/1`). The outlines are a static file (`/data/world-110m.svg`, Natural
-  # Earth), fetched and coloured in the browser by the `WorldMap` hook, so the page carries only
-  # the numbers. The three biggest are named under it.
-  defp world_map(assigns) do
+  # The ratings card as the lab drew it: the average in a black disc, how many were rated, the kinds as
+  # a switch, ten bars (a half score with the whole one below it) filling the card, each the way to
+  # the watch history at that score.
+  defp board_ratings(assigns) do
     counts = assigns.counts || %{}
-    top = counts |> Enum.sort_by(fn {_c, n} -> -n end) |> Enum.take(3)
+    kinds = if assigns.kind == "all", do: nil, else: [assigns.kind]
+    b = assigns.counts && Profile.rating_breakdown(counts, kinds)
+
+    by =
+      if b,
+        do:
+          Enum.reduce(b.bars, %{}, fn {score, n}, acc ->
+            Map.update(acc, max(1, trunc(score)), n, &(&1 + n))
+          end),
+        else: %{}
+
+    max = by |> Map.values() |> Enum.max(fn -> 1 end) |> max(1)
+
+    tabs =
+      [{"all", "All"}] ++
+        for {k, label} <- [{"movie", "Films"}, {"tv", "Shows"}, {"mal", "Anime"}],
+            Map.has_key?(counts, k),
+            do: {k, label}
 
     assigns =
-      assign(assigns, top: top, total: map_size(counts), loading?: is_nil(assigns.counts))
+      assign(assigns, b: b, by: by, max: max, tabs: tabs, loading?: is_nil(assigns.counts))
 
     ~H"""
-    <section
-      class="order-2 w-full space-y-2 rounded-box border border-white/15 bg-black/35 p-3 backdrop-blur-md sm:p-4 lg:order-none lg:w-[19rem] lg:shrink-0"
-      aria-label="Where it was made"
-    >
-      <h2 class="flex h-6 items-center gap-1 text-sm font-semibold uppercase tracking-wide text-white/70">
-        <span class="min-w-0 flex-1 truncate">
-          Around the world
-          <span :if={!@loading?} class="font-normal normal-case text-white/50">
-            · {@total} countries
+    <section :if={@loading? or @b} class="pb-card pb-rate" aria-label="Ratings">
+      <div class="pb-rate-top">
+        <div class="pb-avg-s"><b>{if @b, do: Profile.score_text(@b.average), else: "…"}</b></div>
+        <div>
+          <div class="pb-mono">ratings</div>
+          <div class="pb-rated">{if @b, do: "#{thousands(@b.total)} rated", else: "…"}</div>
+        </div>
+        <div :if={length(@tabs) > 1} class="pb-seg" role="tablist">
+          <button
+            :for={{k, label} <- @tabs}
+            type="button"
+            role="tab"
+            phx-click="rating_kind"
+            phx-value-kind={k}
+            aria-pressed={to_string(@kind == k)}
+          >
+            {label}
+          </button>
+        </div>
+      </div>
+      <div class="pb-bars">
+        <%= for s <- 1..10 do %>
+          <% n = Map.get(@by, s, 0) %>
+          <.link
+            :if={n > 0}
+            navigate={bar_href(@username, s * 1.0, @kind)}
+            title={"Rated #{s}: #{n}"}
+            aria-label={"Rated #{s}: #{n} — open them in the watch history"}
+          >
+            <span>{n}</span>
+            <i style={"height:#{max(4, n / @max * 100)}%;background:#{RokiWeb.ScoreColor.color(s * 1.0)}"}></i>
+          </.link>
+          <span :if={n == 0} class="pb-bar0">
+            <span></span><i style={"height:2%;background:#{RokiWeb.ScoreColor.color(s * 1.0)}"}></i>
           </span>
-        </span>
-        <button
-          :if={!@loading?}
-          type="button"
-          phx-click={open_world()}
-          class="btn btn-ghost btn-xs btn-circle text-white/70 hover:bg-white/15 hover:text-white"
-          aria-label="Open the map"
-          title="Open the map"
-        >
-          <.icon name="hero-arrows-pointing-out-micro" class="h-4 w-4" />
-        </button>
-      </h2>
-      <%!-- The small map is a picture of the big one: a click anywhere on it opens the sheet. --%>
+        <% end %>
+      </div>
+      <div class="pb-bars-x"><span :for={s <- 1..10}>{s}</span></div>
+    </section>
+    """
+  end
+
+  attr :counts, :any, required: true, doc: "%{code => n}; nil while counting"
+  attr :username, :string, required: true
+
+  # The world card as the lab drew it: how many countries, the map (a click opens the big sheet), the
+  # biggest as pills straight to the history of each.
+  defp board_world(assigns) do
+    counts = assigns.counts || %{}
+    top = counts |> Enum.sort_by(fn {_c, n} -> -n end) |> Enum.take(6)
+    assigns = assign(assigns, top: top, total: map_size(counts), loading?: is_nil(assigns.counts))
+
+    ~H"""
+    <section class="pb-card pb-world" aria-label="Where it was made">
+      <button
+        :if={!@loading?}
+        type="button"
+        phx-click={open_world()}
+        class="pb-open"
+        aria-label="Open the map"
+        title="Open the map"
+      >
+        ⤢
+      </button>
+      <div class="pb-mono">around the world</div>
+      <div class="pb-rated">{if @loading?, do: "…", else: "#{@total} countries"}</div>
       <button
         type="button"
         phx-click={!@loading? && open_world()}
         disabled={@loading?}
-        class="block w-full cursor-zoom-in disabled:cursor-default rounded-lg transition hover:bg-white/5"
+        class="pb-mapbtn"
         aria-label="Open the map: every country, its count, and the titles made there"
       >
-        <%!-- While counting: the bare outlines (a new element once the numbers come, so the hook
-              colours it afresh). --%>
         <div
-          id={if @loading?, do: "world-map-loading", else: "world-map"}
+          id={if @loading?, do: "pb-world-loading", else: "pb-world-map"}
           phx-hook="WorldMap"
           phx-update="ignore"
           data-src="/data/world-110m.svg"
           data-counts={Jason.encode!(@counts || %{})}
-          class="pointer-events-none aspect-[960/470] w-full [&_svg]:h-full [&_svg]:w-full"
+          class="pb-map"
         >
         </div>
       </button>
-      <%!-- 3D: the globe is drawn here (ProfileShowcase); hidden in Simple. --%>
-      <div :if={!@loading?} id="globe-slot" class="showcase-globe" data-globe phx-update="ignore">
+      <div :if={!@loading?} class="pb-countries">
+        <.link
+          :for={{code, n} <- @top}
+          navigate={"/u/#{@username}/watched?" <> URI.encode_query(country: code)}
+          class="pb-pill"
+        >
+          {Roki.Countries.name(code) || code} <b>{n}</b>
+        </.link>
       </div>
-      <p :if={@loading?} class="flex h-4 items-center" aria-hidden="true">
-        <span class="h-2.5 w-2/3 animate-pulse rounded-full bg-white/15"></span>
-      </p>
-      <p :if={!@loading?} class="h-4 truncate text-xs leading-4 text-white/60">
-        <span :for={{{code, n}, i} <- Enum.with_index(@top)}>
-          {if i > 0, do: " · "}{Roki.Countries.name(code) || code}
-          <span class="tabular-nums text-white/80">{n}</span>
-        </span>
-      </p>
     </section>
     """
   end
@@ -1054,160 +1104,6 @@ defmodule RokiWeb.ProfileLive do
         end
 
     "/u/#{username}/watched?" <> URI.encode_query(query)
-  end
-
-  # The ratings card while it is counted: the same box, heading and height of bars, so the page
-  # does not move when the numbers come.
-  defp ratings_placeholder(assigns) do
-    assigns = assign(assigns, :bars, [18, 10, 14, 22, 34, 52, 78, 100, 62, 30])
-
-    ~H"""
-    <section
-      class="w-full space-y-2 rounded-box border border-white/15 bg-black/35 p-3 backdrop-blur-md sm:space-y-3 sm:p-4 lg:w-[26rem] lg:shrink-0"
-      aria-label="Ratings"
-      aria-busy="true"
-    >
-      <%!-- The same wrapping row as the card: the kind tabs go under the average on a phone. --%>
-      <div class="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-semibold uppercase tracking-wide text-white/70">Ratings</h2>
-          <p class="flex h-8 items-center" aria-hidden="true">
-            <span class="h-3 w-40 animate-pulse rounded-full bg-white/15"></span>
-          </p>
-        </div>
-        <span class="h-[29px] w-[168px] animate-pulse rounded-box bg-white/10" aria-hidden="true"></span>
-      </div>
-      <div aria-hidden="true">
-        <ol class="flex h-20 items-end gap-0.5 sm:h-28 sm:gap-1">
-          <li :for={h <- @bars} class="flex h-full min-w-0 flex-1 flex-col justify-end">
-            <span class="block w-full animate-pulse rounded-t-sm bg-white/15" style={"height: #{h}%"}></span>
-          </li>
-        </ol>
-        <ol class="mt-1 flex gap-0.5 sm:gap-1">
-          <li
-            :for={i <- 1..10}
-            class="min-w-0 flex-1 text-center text-[0.6rem] tabular-nums text-white/30"
-          >
-            {i}
-          </li>
-        </ol>
-      </div>
-    </section>
-    """
-  end
-
-  attr :counts, :map, required: true
-  attr :kind, :string, required: true
-  attr :username, :string, required: true
-
-  # How the account rates: a column per score, as tall as the number of titles given it, in the
-  # score's own colour, with the average and the total. Films, shows and anime on their own or
-  # together. Nothing at all when there is nothing rated. Each column with titles is a link to
-  # the watch history showing what got that score (`?rating=7` takes 7 to 7.9, so a 7.5 column
-  # opens the sevens), of the kind the tabs stand at (ALEX-152).
-  defp rating_breakdown(assigns) do
-    kinds = if assigns.kind == "all", do: nil, else: [assigns.kind]
-    breakdown = Profile.rating_breakdown(assigns.counts, kinds)
-
-    present =
-      for {k, label} <- [{"movie", "Films"}, {"tv", "Shows"}, {"mal", "Anime"}],
-          Map.has_key?(assigns.counts, k),
-          do: {k, label}
-
-    assigns =
-      assign(assigns,
-        b: breakdown,
-        tabs: [{"all", "All"} | present],
-        max: breakdown && breakdown.bars |> Enum.map(&elem(&1, 1)) |> Enum.max()
-      )
-
-    ~H"""
-    <section
-      :if={@counts != %{}}
-      class="w-full space-y-2 rounded-box border border-white/15 bg-black/35 p-3 backdrop-blur-md sm:space-y-3 sm:p-4 lg:w-[26rem] lg:shrink-0"
-      aria-label="Ratings"
-    >
-      <div class="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-semibold uppercase tracking-wide text-white/70">Ratings</h2>
-          <p :if={@b} class="text-sm text-white/70">
-            <span class="text-2xl font-bold tabular-nums text-white">
-              {Roki.Profile.score_text(@b.average)}
-            </span>
-            average · {@b.total} rated
-          </p>
-        </div>
-        <div
-          :if={length(@tabs) > 2}
-          role="tablist"
-          class="tabs tabs-box tabs-xs bg-white/10 [--color-base-content:#fff] [&_.tab-active]:!text-neutral-900"
-        >
-          <button
-            :for={{k, label} <- @tabs}
-            type="button"
-            role="tab"
-            phx-click="rating_kind"
-            phx-value-kind={k}
-            class={["tab", @kind == k && "tab-active"]}
-          >
-            {label}
-          </button>
-        </div>
-      </div>
-
-      <%!-- 3D: the piles of cases are drawn here (ProfileShowcase); hidden in Simple. --%>
-      <div
-        :if={@b}
-        id="piles-slot"
-        class="showcase-piles"
-        data-piles
-        data-kind={@kind}
-        phx-update="ignore"
-      >
-      </div>
-      <div :if={@b} class="showcase-bars">
-        <ol class="flex h-20 items-end gap-0.5 sm:h-28 sm:gap-1">
-          <li
-            :for={{score, n} <- @b.bars}
-            class="group relative flex h-full min-w-0 flex-1 flex-col justify-end"
-            title={"#{Roki.Profile.score_text(score)}: #{n} #{if n == 1, do: "title", else: "titles"}"}
-          >
-            <.link
-              :if={n > 0 and score >= 1}
-              navigate={bar_href(@username, score, @kind)}
-              class="flex h-full flex-col justify-end rounded-t-sm transition hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-              aria-label={"Rated #{Roki.Profile.score_text(score)}: #{n} #{if n == 1, do: "title", else: "titles"} — open them in the watch history"}
-            >
-              <span class="mb-0.5 text-center text-[0.6rem] tabular-nums text-white/70">{n}</span>
-              <span
-                class="block w-full rounded-t-sm"
-                style={"height: #{max(n / @max * 100, 3)}%; background: #{RokiWeb.ScoreColor.color(score)}"}
-              ></span>
-            </.link>
-            <span
-              :if={n == 0 or score < 1}
-              class="mb-0.5 text-center text-[0.6rem] tabular-nums text-white/70"
-            >
-              {if n > 0, do: n}
-            </span>
-            <span
-              :if={n == 0 or score < 1}
-              class="block w-full rounded-t-sm"
-              style={"height: #{if n == 0, do: "2px", else: "#{max(n / @max * 100, 3)}%"}; background: #{RokiWeb.ScoreColor.color(score)}; opacity: #{if n == 0, do: "0.25", else: "1"}"}
-            ></span>
-          </li>
-        </ol>
-        <ol class="mt-1 flex gap-0.5 sm:gap-1">
-          <li
-            :for={{score, _n} <- @b.bars}
-            class="min-w-0 flex-1 text-center text-[0.6rem] tabular-nums text-white/55"
-          >
-            {if score == Float.round(score), do: trunc(score)}
-          </li>
-        </ol>
-      </div>
-    </section>
-    """
   end
 
   attr :username, :string, required: true
