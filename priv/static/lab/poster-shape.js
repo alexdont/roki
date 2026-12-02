@@ -311,6 +311,8 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   write()
 
   let centerF = 0.36, centerT = 0.36, visH = 1, visW = 1
+  // Across: its middle as a fraction of the width, and how wide it may be (CSS px, or none).
+  let xF = 0.5, xT = 0.5, maxPx = Infinity, maxPxT = Infinity
   function size() {
     const r = cv.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height)
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix()
@@ -348,10 +350,13 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
     // Slow: a turn about every 70 seconds.
     group.rotation.y += dt * 0.09; group.rotation.x = Math.sin(now / 9000) * 0.12
     centerF += (centerT - centerF) * Math.min(1, dt * 4)
-    group.scale.setScalar(Math.min(visH * 0.3, visW * 0.38))
-    group.position.set(0, (0.5 - centerF) * visH, 0)
+    xF += (xT - xF) * Math.min(1, dt * 4)
+    maxPx = maxPxT === Infinity ? Infinity : (maxPx === Infinity ? maxPxT : maxPx + (maxPxT - maxPx) * Math.min(1, dt * 4))
+    const cw = cv.getBoundingClientRect().width || 1, fitW = maxPx === Infinity ? Infinity : (maxPx / cw) * visW / 2.15
+    group.scale.setScalar(Math.min(visH * 0.3, visW * 0.38, fitW))
+    group.position.set((xF - 0.5) * visW, (0.5 - centerF) * visH, 0)
     if (facing) { billboards(); write() } else if (changed) write()
-    const sc = Math.min(visH * 0.3, visW * 0.38)
+    const sc = group.scale.x
     // Where the shape's middle is from the camera, and how deep it is: the shading's front and back.
     mat.uniforms.uMidZ.value = group.position.z - camera.position.z; mat.uniforms.uRad.value = sc * 1.05
     mat.uniforms.uOpacity.value += (opacityT - mat.uniforms.uOpacity.value) * Math.min(1, dt * 3)
@@ -365,6 +370,8 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   return {
     setShape(name) { cycling = name === "cycle"; if (cycling) { cycleAt = performance.now() - t0; name = "sphere" } if (name !== curName) go(name) },
     setCenter(frac) { centerT = frac },
+    // Where across, and how wide at most (null: no limit).
+    setAcross(frac, widthPx = null) { xT = frac; maxPxT = widthPx == null ? Infinity : widthPx },
     // Takes poster i off; where it was on screen (CSS px) and how big, or null if it was already off.
     pull(i) {
       if (i == null || i < 0 || i >= n || !alive[i]) return null
