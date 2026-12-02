@@ -843,7 +843,7 @@
   </section>`)
   const tile = (t) => {
     const b = det(t).backdrop, wide = b && rnd() < 0.3
-    return `<a href="/title/${t.type === "mal" ? "tv" : t.type}/${t.id}" data-k="${t.type}:${t.id}" data-si="${t.__si}" data-z="${(0.35 + rnd() * 0.5).toFixed(2)}" style="--tilt:${((rnd() * 2 - 1) * 2.2).toFixed(2)}deg"><img src="${esc(wide ? b.replace("/w1280/", "/w500/") : t.poster)}" alt="${esc(t.title)}" loading="lazy" decoding="async">${t.score ? `<span class="sc">★ ${t.score}</span>` : ""}</a>`
+    return `<a href="/title/${t.type === "mal" ? "tv" : t.type}/${t.id}" data-k="${t.type}:${t.id}" data-si="${t.__si}" data-z="${(0.35 + rnd() * 0.5).toFixed(2)}" style="--tilt:${((rnd() * 2 - 1) * 2.2).toFixed(2)}deg"><img src="${esc(wide ? b.replace("/w1280/", "/w500/") : t.poster)}" alt="${esc(t.title)}" loading="lazy" decoding="async" width="${wide ? 500 : 342}" height="${wide ? 281 : 513}" style="aspect-ratio:${wide ? "16/9" : "2/3"};object-fit:cover">${t.score ? `<span class="sc">★ ${t.score}</span>` : ""}</a>`
   }
   let wallDone = false
   const wallMonths = document.getElementById("wallMonths"), wallMore = document.getElementById("wallMore")
@@ -906,10 +906,16 @@
   // reads — reading hundreds of boxes on every scroll step was most of the stutter.
   const DY = new WeakMap(), applied = new WeakMap()
   let heroTop = 0
+  const settleLater = (el) => { el.addEventListener("animationend", remeasure, { once: true }); setTimeout(remeasure, 1200) }
   function measureDrift() {
     for (const el of deep) {
-      const r = el.getBoundingClientRect(), t = applied.get(el) || 0
-      DY.set(el, { y: r.top + scrollY - t + r.height / 2, h: r.height })
+      // Not while it moves (a flight, a deal-in): its box then is not where it rests, and a drift worked
+      // from it shifted the tile once it had landed. Its last good place stands; it is measured again
+      // with the next layout pass after it settles.
+      if (el.classList.contains("await") || el.getAnimations().some((a) => a.playState === "running")) { if (DY.has(el)) continue; settleLater(el) ; continue }
+      // Its place in the layout itself (the offsets ignore every transform: the drift, a sway, a deal-in).
+      let y = 0; for (let e = el; e; e = e.offsetParent) y += e.offsetTop
+      DY.set(el, { y: y + el.offsetHeight / 2, h: el.offsetHeight })
     }
     heroTop = document.getElementById("cluster").getBoundingClientRect().top + scrollY - (applied.get(cluster) || 0)
   }
