@@ -1,63 +1,113 @@
-// A shape made of posters (after the reel the user sent: a sphere, heart, ring, star of hundreds of
-// tiles, turning, morphing): every poster one quad of a single mesh, their pictures packed into one
-// atlas, so it is one draw call however many there are. `pull(i)` takes a tile out and says where it
-// was on screen, so the page can fly the poster from there to its place.
+// A shape made of posters (after the reel the user sent): a solid — a ball, a ring, a puffed heart,
+// a puffed star — skinned with the watched posters in tidy rows, each poster bent onto the surface
+// (a grid of small quads that follows it), not stuck on as a flat card. One mesh, one atlas of the
+// pictures, softly lit so it reads round. `pull(i)` takes a poster off and says where it was on
+// screen, so the page can fly it from there to its place.
 //
 // mountPosterShape(canvas, { items: [{ poster }], shape }) →
-//   { setShape(name), setCenter(frac), pull(i) → {x, y, w, h} | null, remaining(), fade(), destroy() }
+//   { setShape(name), setCenter(frac), pull(i) → {x, y, w, h} | null, remaining(), fade(on), destroy() }
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 
 // One shape, the person's choice; "cycle" (Mix) changes it every ten seconds for whoever likes that.
 export const SHAPES = [["sphere", "Sphere"], ["heart", "Heart"], ["ring", "Ring"], ["star", "Star"], ["cycle", "Mix"]]
 
-// ── the shapes: a centre and an outward normal per tile, in a unit-ish box ──────────────────────
-function sphere(n) {
-  const P = [], N = [], ga = Math.PI * (3 - Math.sqrt(5))
-  for (let i = 0; i < n; i++) {
-    const y = 1 - (i + 0.5) / n * 2, r = Math.sqrt(1 - y * y), a = i * ga
-    const p = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r); P.push(p); N.push(p.clone())
+const K = 3                       // each poster bent over a K×K grid
+const VP = (K + 1) * (K + 1)      // vertices a poster
+const FILL = 0.965               // a poster covers this much of its cell (the seams: thin, the page shows through them)
+
+// ── the solids ───────────────────────────────────────────────────────────────────────────────────
+// A 2D outline's radius per angle (sampled once), puffed into a solid.
+function radialTable(inside) {
+  const T = new Float32Array(720)
+  for (let i = 0; i < 720; i++) {
+    const a = (i / 720) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a)
+    let lo = 0, hi = 2
+    for (let k = 0; k < 30; k++) { const m = (lo + hi) / 2; inside(dx * m, dy * m) ? (lo = m) : (hi = m) }
+    T[i] = lo
   }
-  return { P, N, w: Math.sqrt(4 * Math.PI / n / 1.5) * 1.18 }
+  return (a) => { const f = ((((a / (Math.PI * 2)) % 1) + 1) % 1) * 720, i = Math.floor(f), t = f - i; return T[i % 720] * (1 - t) + T[(i + 1) % 720] * t }
 }
-function ring(n) {
-  const P = [], N = [], R = 0.78, r = 0.3, ga = Math.PI * (3 - Math.sqrt(5))
-  for (let i = 0; i < n; i++) {
-    const u = (i / n) * Math.PI * 2 * 1, v = i * ga * 7.0
-    const c = new THREE.Vector3(Math.cos(u) * R, Math.sin(u) * R, 0)
-    const out = new THREE.Vector3(Math.cos(u) * Math.cos(v), Math.sin(u) * Math.cos(v), Math.sin(v))
-    P.push(c.clone().addScaledVector(out, r)); N.push(out)
-  }
-  return { P, N, w: Math.sqrt((4 * Math.PI * Math.PI * R * r) / n / 1.5) * 1.2 }
-}
-// A flat figure given by an inside test, filled on two faces (front and back), a little puffed.
-function filled(n, inside, puff = 0.16) {
-  const per = Math.ceil(n / 2)
-  let lo = 0.01, hi = 0.5, pts = []
-  for (let k = 0; k < 24; k++) {
-    const g = (lo + hi) / 2, got = []
-    for (let y = -1.1; y <= 1.1; y += g) for (let x = -1.1; x <= 1.1; x += g * 0.68) if (inside(x, y)) got.push([x, y])
-    if (got.length > per) lo = g; else hi = g
-    if (got.length >= per) pts = got
-  }
-  const g = lo, P = [], N = []
-  for (let side = 0; side < 2 && P.length < n; side++) for (const [x, y] of pts) {
-    if (P.length >= n) break
-    const ox = side ? g * 0.34 : 0, d = Math.hypot(x, y), z = (side ? -1 : 1) * puff * Math.max(0.25, 1 - d * 0.7)
-    P.push(new THREE.Vector3(x + ox, y + (side ? g * 0.5 : 0), z))
-    // Facing out of its face, tipped a little — the collage look.
-    N.push(new THREE.Vector3((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.35, side ? -1 : 1).normalize())
-  }
-  while (P.length < n) { P.push(P[P.length % pts.length].clone()); N.push(N[N.length % pts.length].clone()) }
-  return { P, N, w: g * 0.66 }
-}
-const heart = (n) => filled(n, (x, y) => { const X = x * 1.15, Y = y * 1.15 + 0.15; return Math.pow(X * X + Y * Y - 1, 3) - X * X * Y * Y * Y <= 0 })
-const star = (n) => filled(n, (x, y) => {
-  // A five-pointed star: inside when within the radius at that angle.
-  const a = Math.atan2(y, x) + Math.PI / 2, k = ((a % (Math.PI * 2 / 5)) + Math.PI * 2 / 5) % (Math.PI * 2 / 5) / (Math.PI * 2 / 5)
-  const rOut = 1.05, rIn = 0.45, t = Math.abs(k - 0.5) * 2, r = rIn + (rOut - rIn) * t
-  return Math.hypot(x, y) <= r * (1 - (1 - t) * 0.05)
+const heartR = radialTable((x, y) => { const X = x * 1.12, Y = y * 1.12 + 0.18; return Math.pow(X * X + Y * Y - 1, 3) - X * X * Y * Y * Y <= 0 })
+const starR = radialTable((x, y) => {
+  const a = Math.atan2(y, x) - Math.PI / 2, seg = Math.PI * 2 / 5, k = ((a % seg) + seg) % seg / seg, t = Math.abs(k - 0.5) * 2
+  return Math.hypot(x, y) <= 0.5 + (1.05 - 0.5) * t
 })
-const MAKE = { sphere, ring, heart, star }
+const SURF = {
+  sphere: { f: (lon, lat) => new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)), latMax: 1.35 },
+  heart: { R: heartR, thick: 0.42, faces: true },
+  star: { R: starR, thick: 0.34, faces: true },
+  ring: { f: (u, v) => { const R = 0.78, r = 0.3; return new THREE.Vector3((R + r * Math.cos(v)) * Math.cos(u), (R + r * Math.cos(v)) * Math.sin(u), r * Math.sin(v)) }, torus: true },
+}
+
+// Counts nudged to add up to n exactly (largest rows first).
+function fix(counts, n) {
+  let d = n - counts.reduce((a, b) => a + b, 0), i = 0
+  const order = counts.map((c, j) => j).sort((a, b) => counts[b] - counts[a])
+  while (d !== 0 && i < 100000) { const j = order[i % order.length]; if (d > 0) { counts[j]++; d-- } else if (counts[j] > 1) { counts[j]--; d++ } i++ }
+}
+// Cells for n posters over the surface — rows, each with as many cells as its length allows — and
+// every poster's (K+1)² vertices on the surface.
+// The puffed figures: upright posters in straight rows on the front and the back, each vertex lifted
+// off the plane by how far in from the outline it is (rounded like a cushion), the back mirrored so
+// its pictures read the right way round from behind.
+function faces(S, n) {
+  const per = Math.ceil(n / 2), inside = (x, y) => Math.hypot(x, y) <= S.R(Math.atan2(y, x))
+  let lo = 0.02, hi = 0.6, cells = []
+  for (let k = 0; k < 28; k++) {
+    const w = (lo + hi) / 2, h = w * 1.5, got = []
+    for (let y = -1.2 + h / 2, row = 0; y < 1.2; y += h, row++) for (let x = -1.2 + w / 2 + (row % 2) * w / 2; x < 1.2; x += w) if (inside(x, y)) got.push([x, y, w, h])
+    if (got.length >= per) { lo = w; cells = got } else hi = w
+  }
+  // The posters nearest the middle first, so the figure fills from its heart outwards.
+  cells.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))
+  const lift = (x, y) => { const rr = Math.hypot(x, y) / Math.max(0.05, S.R(Math.atan2(y, x))); return S.thick * Math.sqrt(Math.max(0, 1 - Math.min(1, rr) ** 2.2)) }
+  const V = new Float32Array(n * VP * 3)
+  for (let t = 0; t < n; t++) {
+    const back = t >= per, [cx, cy, w, h] = cells[(back ? t - per : t) % cells.length]
+    const fw = w * FILL, fh = h * FILL
+    for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) {
+      const x = cx - fw / 2 + fw * (back ? 1 - a / K : a / K), y = cy - fh / 2 + fh * (b / K), z = lift(x, y) + 0.004
+      V.set([x, y, back ? -z : z], (t * VP + b * (K + 1) + a) * 3)
+    }
+  }
+  return V
+}
+
+function layout(name, n) {
+  const S = SURF[name], cells = []
+  if (S.faces) return faces(S, n)
+  if (S.torus) {
+    const rows = Math.max(3, Math.round(Math.sqrt(n / 3.2)))
+    const lens = Array.from({ length: rows }, (_, j) => 0.78 + 0.3 * Math.cos((j + 0.5) / rows * Math.PI * 2))
+    const tot = lens.reduce((a, b) => a + b, 0), counts = lens.map((l) => Math.max(3, Math.round(n * l / tot)))
+    fix(counts, n)
+    counts.forEach((c, j) => { for (let i = 0; i < c; i++) cells.push([i / c * Math.PI * 2, (i + 1) / c * Math.PI * 2, j / rows * Math.PI * 2, (j + 1) / rows * Math.PI * 2]) })
+  } else {
+    const lm = S.latMax, bands = Math.max(4, Math.round(Math.sqrt(n / 2.2)))
+    const lens = Array.from({ length: bands }, (_, j) => {
+      const lat = -lm + (j + 0.5) / bands * 2 * lm
+      let L = 0, p0 = S.f(0, lat); for (let i = 1; i <= 48; i++) { const p = S.f(i / 48 * Math.PI * 2, lat); L += p.distanceTo(p0); p0 = p }
+      return L
+    })
+    const tot = lens.reduce((a, b) => a + b, 0), counts = lens.map((l) => Math.max(1, Math.round(n * l / tot)))
+    fix(counts, n)
+    counts.forEach((c, j) => {
+      const l0 = -lm + j / bands * 2 * lm, l1 = -lm + (j + 1) / bands * 2 * lm, off = (j % 2) * 0.5
+      for (let i = 0; i < c; i++) cells.push([((i + off) / c) * Math.PI * 2, ((i + off + 1) / c) * Math.PI * 2, l0, l1])
+    })
+  }
+  const V = new Float32Array(n * VP * 3)
+  cells.forEach(([u0, u1, v0, v1], t) => {
+    const du = (u1 - u0) * (1 - FILL) / 2, dv = (v1 - v0) * (1 - FILL) / 2
+    for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) {
+      const u = u0 + du + (u1 - u0 - 2 * du) * (a / K), v = v0 + dv + (v1 - v0 - 2 * dv) * (b / K)
+      // Turned so the pictures read the right way round from outside.
+      const p = S.torus ? S.f(u, v) : S.f(-u, v)
+      V.set([p.x, p.y, p.z], (t * VP + b * (K + 1) + a) * 3)
+    }
+  })
+  return V
+}
 
 export function mountPosterShape(cv, { items, shape = "sphere" }) {
   const n = items.length
@@ -71,7 +121,7 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
   const atlas = document.createElement("canvas"); atlas.width = COLS * CW; atlas.height = ROWS * CH
   const ag = atlas.getContext("2d")
   for (let i = 0; i < n; i++) { ag.fillStyle = `hsl(${(i * 47) % 360} 30% 78%)`; ag.fillRect((i % COLS) * CW, Math.floor(i / COLS) * CH, CW, CH) }
-  const tex = new THREE.CanvasTexture(atlas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4
+  const tex = new THREE.CanvasTexture(atlas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8
   let dirty = false
   items.forEach((it, i) => {
     if (!it.poster) return
@@ -80,67 +130,59 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
     img.src = it.poster
   })
 
-  // One mesh: 4 corners a tile, its own place in the atlas, an alpha to take it out with.
-  const pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), alpha = new Float32Array(n * 4).fill(1), idx = []
-  for (let i = 0; i < n; i++) {
-    const u0 = (i % COLS) / COLS, v0 = 1 - Math.floor(i / COLS) / ROWS, u1 = u0 + 1 / COLS, v1 = v0 - 1 / ROWS
-    uv.set([u0, v1, u1, v1, u1, v0, u0, v0], i * 8)
-    const b = i * 4; idx.push(b, b + 1, b + 2, b, b + 2, b + 3)
+  // The mesh: every poster a (K+1)² grid of vertices, its picture spread over it.
+  const pos = new Float32Array(n * VP * 3), uv = new Float32Array(n * VP * 2), idx = []
+  for (let t = 0; t < n; t++) {
+    const u0 = (t % COLS) / COLS, top = 1 - Math.floor(t / COLS) / ROWS, cu = 1 / COLS, cr = 1 / ROWS
+    for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) uv.set([u0 + cu * (a / K), top - cr + cr * (b / K)], (t * VP + b * (K + 1) + a) * 2)
+    for (let b = 0; b < K; b++) for (let a = 0; a < K; a++) { const o = t * VP + b * (K + 1) + a; idx.push(o, o + 1, o + K + 2, o, o + K + 2, o + K + 1) }
   }
   const geo = new THREE.BufferGeometry()
-  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setAttribute("aAlpha", new THREE.BufferAttribute(alpha, 1)); geo.setIndex(idx)
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx)
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: tex }, uOpacity: { value: 1 } }, transparent: true, side: THREE.DoubleSide, depthWrite: true,
-    vertexShader: `attribute float aAlpha; varying vec2 vUv; varying float vA; void main() { vUv = uv; vA = aAlpha; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D map; uniform float uOpacity; varying vec2 vUv; varying float vA;
+    uniforms: { map: { value: tex }, uOpacity: { value: 1 }, uMidZ: { value: -6 }, uRad: { value: 1 } }, transparent: true, side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vUv; varying vec3 vView; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    // Lit softly from the upper left by the surface's own facing (from the view-space derivatives).
+    // Darker than the pictures themselves (bright posters on the pale mesh were jarring), and darker
+    // the further back: the near side at ~60%, the far side down to ~15%, so the back recedes.
+    fragmentShader: `uniform sampler2D map; uniform float uOpacity; uniform float uMidZ; uniform float uRad; varying vec2 vUv; varying vec3 vView;
       void main() {
-        vec4 c = texture2D(map, vUv); if (!gl_FrontFacing) c.rgb *= 0.55;
-        float a = vA * uOpacity; if (a < 0.02) discard;
-        gl_FragColor = vec4(c.rgb, a);
+        vec3 nrm = normalize(cross(dFdx(vView), dFdy(vView)));
+        float lit = 0.78 + 0.3 * abs(dot(nrm, normalize(vec3(-0.45, 0.6, 0.65))));
+        float back = clamp((uMidZ - vView.z) / (2.0 * uRad) + 0.5, 0.0, 1.0);
+        float shade = mix(0.62, 0.14, smoothstep(0.15, 0.95, back));
+        vec4 c = texture2D(map, vUv);
+        gl_FragColor = vec4(c.rgb * lit * shade, uOpacity);
         #include <colorspace_fragment>
       }`,
   })
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; group.add(mesh)
 
-  // Where each tile is (C, Nn, size), where it is going, and whether it is still there.
-  let C = Array.from({ length: n }, () => new THREE.Vector3()), Nn = Array.from({ length: n }, () => new THREE.Vector3(0, 0, 1)), W = 0.1
-  let from = null, to = null, fromW = 0.1, toW = 0.1, morphT = 1
-  const alive = new Uint8Array(n).fill(1), gone = new Float32Array(n)   // gone: 0 → 1 as a tile leaves
-  let left = n, cur = shape === "cycle" ? "sphere" : shape, cycling = shape === "cycle", cycleAt = 0, opacityT = 1
-  const order = Array.from({ length: n }, (_, i) => i).sort(() => Math.random() - 0.5)
-  function target(name) { const t = MAKE[name](n); return { P: order.map((j) => t.P[j]), N: order.map((j) => t.N[j]), w: t.w } }
-  function go(name, now = false) {
-    const t = target(name)
-    if (now) { C = t.P.map((p) => p.clone()); Nn = t.N.map((v) => v.clone()); W = t.w; morphT = 1; write(); return }
-    from = { P: C.map((p) => p.clone()), N: Nn.map((v) => v.clone()) }; to = t; fromW = W; toW = t.w; morphT = 0
+  // Where every vertex is (cur), the shape it is going to, and the posters taken off.
+  const cache = {}, get = (name) => (cache[name] ||= layout(name, n))
+  let curName = shape === "cycle" ? "sphere" : shape, cycling = shape === "cycle", cycleAt = 0
+  let cur = get(curName).slice(), from = null, to = null, morphT = 1
+  const alive = new Uint8Array(n).fill(1), gone = new Float32Array(n)
+  let left = n, opacityT = 1
+  function go(name) { from = cur.slice(); to = get(name); morphT = 0; curName = name }
+  const center = (t, arr) => {
+    let x = 0, y = 0, z = 0; const o = t * VP * 3
+    for (let i = 0; i < VP; i++) { x += arr[o + i * 3]; y += arr[o + i * 3 + 1]; z += arr[o + i * 3 + 2] }
+    return [x / VP, y / VP, z / VP]
   }
-  const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(), upv = new THREE.Vector3()
-  // Every poster turned to the viewer (alex: flat on the surface, the ones at the edge went edge-on
-  // and vanished): its face points at the camera, worked out in the turning group's own space each
-  // frame, with a little of the surface's lean kept so the shape still reads; upright by the camera's up.
-  const camL = new THREE.Vector3(), upL = new THREE.Vector3(), face = new THREE.Vector3(), inv = new THREE.Matrix4()
+  // pos = cur, with each poster being taken off shrunk to its middle.
   function write() {
-    group.updateMatrixWorld(); inv.copy(group.matrixWorld).invert()
-    camL.copy(camera.position).applyMatrix4(inv)
-    upL.copy(camera.up).transformDirection(inv)
-    for (let i = 0; i < n; i++) {
-      const c = C[i], nn = Nn[i], k = 1 - gone[i]
-      face.subVectors(camL, c).normalize().multiplyScalar(0.88).addScaledVector(nn, 0.12).normalize()
-      right.crossVectors(upL, face); if (right.lengthSq() < 1e-6) right.set(1, 0, 0); right.normalize(); upv.crossVectors(face, right)
-      const w = W * 0.5 * k, h = W * 0.75 * k, o = i * 12
-      for (const [j, sx, sy] of [[0, -1, -1], [1, 1, -1], [2, 1, 1], [3, -1, 1]]) {
-        pos[o + j * 3] = c.x + right.x * w * sx + upv.x * h * sy
-        pos[o + j * 3 + 1] = c.y + right.y * w * sx + upv.y * h * sy
-        pos[o + j * 3 + 2] = c.z + right.z * w * sx + upv.z * h * sy
-        alpha[i * 4 + j] = k
-      }
+    pos.set(cur)
+    for (let t = 0; t < n; t++) {
+      if (!gone[t]) continue
+      const c = center(t, cur), k = 1 - gone[t], o = t * VP * 3
+      for (let i = 0; i < VP; i++) for (let d = 0; d < 3; d++) pos[o + i * 3 + d] = c[d] + (cur[o + i * 3 + d] - c[d]) * k
     }
-    geo.attributes.position.needsUpdate = true; geo.attributes.aAlpha.needsUpdate = true
+    geo.attributes.position.needsUpdate = true
   }
-  go(cur, true)
+  write()
 
-  // The view: the shape's middle at `center` (a fraction of the screen's height), sized to the screen.
-  let center = 0.36, centerT = 0.36, visH = 1, visW = 1
+  let centerF = 0.36, centerT = 0.36, visH = 1, visW = 1
   function size() {
     const r = cv.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height)
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix()
@@ -156,44 +198,45 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
     if (document.hidden) { last = now; return }
     const dt = Math.min(0.05, (now - last) / 1000); last = now
     if (dirty) { tex.needsUpdate = true; dirty = false }
-    // Cycling: a new shape every ten seconds, as in the reel.
-    if (cycling && now - t0 > 10000 + cycleAt) { cycleAt = now - t0; const names = ["sphere", "heart", "ring", "star"]; cur = names[(names.indexOf(cur) + 1) % names.length]; go(cur) }
+    if (cycling && now - t0 > 10000 + cycleAt) { cycleAt = now - t0; const names = ["sphere", "heart", "ring", "star"]; go(names[(names.indexOf(curName) + 1) % names.length]) }
     let changed = false
     if (morphT < 1) {
       morphT = Math.min(1, morphT + dt / 2.2)
-      for (let i = 0; i < n; i++) {
-        // A wave: each tile a little later than the last, so the shape reassembles rather than snaps.
-        const d = (i / n) * 0.45, k = ease(Math.min(1, Math.max(0, (morphT - d) / (1 - 0.45))))
-        C[i].lerpVectors(from.P[i], to.P[i], k); Nn[i].lerpVectors(from.N[i], to.N[i], k).normalize()
+      // A wave across the posters: each a little later than the one before, so it reassembles.
+      for (let t = 0; t < n; t++) {
+        const d = (t / n) * 0.45, k = ease(Math.min(1, Math.max(0, (morphT - d) / (1 - 0.45)))), o = t * VP * 3
+        for (let i = 0; i < VP * 3; i++) cur[o + i] = from[o + i] + (to[o + i] - from[o + i]) * k
       }
-      W = fromW + (toW - fromW) * ease(morphT); changed = true
+      changed = true
     }
-    for (let i = 0; i < n; i++) if (!alive[i] && gone[i] < 1) { gone[i] = Math.min(1, gone[i] + dt * 7); changed = true }
-    void changed
-    // Turning; the middle easing to where the page wants it; the size to the screen.
-    group.rotation.y += dt * 0.22; group.rotation.x = Math.sin(now / 5200) * 0.18
-    center += (centerT - center) * Math.min(1, dt * 4)
-    const s = Math.min(visH * 0.3, visW * 0.38); group.scale.setScalar(s)
-    group.position.set(0, (0.5 - center) * visH, 0)
+    for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 7); changed = true }
+    if (changed) write()
+    group.rotation.y += dt * 0.22; group.rotation.x = Math.sin(now / 5200) * 0.16
+    centerF += (centerT - centerF) * Math.min(1, dt * 4)
+    const sc = Math.min(visH * 0.3, visW * 0.38)
+    group.scale.setScalar(sc)
+    group.position.set(0, (0.5 - centerF) * visH, 0)
+    // Where the shape's middle is from the camera, and how deep it is: the shading's front and back.
+    mat.uniforms.uMidZ.value = group.position.z - camera.position.z; mat.uniforms.uRad.value = sc * 1.05
     mat.uniforms.uOpacity.value += (opacityT - mat.uniforms.uOpacity.value) * Math.min(1, dt * 3)
-    write()
     renderer.render(scene, camera)
   }
   raf = requestAnimationFrame(frame)
 
-  const v = new THREE.Vector3()
+  const V = (arr, i) => new THREE.Vector3(arr[i], arr[i + 1], arr[i + 2]).applyMatrix4(group.matrixWorld)
   return {
-    setShape(name) { cycling = name === "cycle"; if (cycling) { cycleAt = performance.now() - t0; name = "sphere" } cur = name; go(name) },
+    setShape(name) { cycling = name === "cycle"; if (cycling) { cycleAt = performance.now() - t0; name = "sphere" } if (name !== curName) go(name) },
     setCenter(frac) { centerT = frac },
-    // Takes tile i out; where it was on screen (CSS px) and how big, or null if it was already gone.
+    // Takes poster i off; where it was on screen (CSS px) and how big, or null if it was already off.
     pull(i) {
       if (i == null || i < 0 || i >= n || !alive[i]) return null
       alive[i] = 0; left--
-      group.updateMatrixWorld(); v.copy(C[i]).applyMatrix4(group.matrixWorld)
-      const p = v.clone().project(camera), r = cv.getBoundingClientRect()
-      const pxPerUnit = r.height / visH * (camera.position.z / (camera.position.z - v.z))
-      const w = W * group.scale.x * pxPerUnit
-      return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, w, h: w * 1.5 }
+      group.updateMatrixWorld()
+      const o = i * VP * 3, c = center(i, cur), cw = new THREE.Vector3(...c).applyMatrix4(group.matrixWorld)
+      const r = cv.getBoundingClientRect(), px = (v) => { const p = v.clone().project(camera); return [r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height] }
+      const [x, y] = px(cw), [ax, ay] = px(V(cur, o)), [bx, by] = px(V(cur, o + K * 3))
+      const w = Math.max(6, Math.hypot(bx - ax, by - ay))
+      return { x, y, w, h: w * 1.5 }
     },
     remaining: () => left,
     fade(on = false) { opacityT = on ? 1 : 0 },
