@@ -207,7 +207,7 @@ function facingLayout(name, n) {
 export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" }) {
   const n = items.length
   const renderer = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, powerPreference: "low-power" })
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75)); renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25)); renderer.outputColorSpace = THREE.SRGBColorSpace
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50); camera.position.set(0, 0, 6)
   const group = new THREE.Group(); scene.add(group)
 
@@ -326,7 +326,9 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
     if (!live) return
     raf = requestAnimationFrame(frame)
     if (document.hidden) { last = now; return }
-    const dt = Math.min(0.05, (now - last) / 1000); last = now
+    // Thirty frames a second is plenty for a slow turn, and halves what the glass over it redraws.
+    if (now - last < 31) return
+    const dt = Math.min(0.08, (now - last) / 1000); last = now
     if (dirty) { tex.needsUpdate = true; dirty = false }
     if (cycling && now - t0 > 10000 + cycleAt) { cycleAt = now - t0; const names = ["sphere", "heart", "ring", "star"]; go(names[(names.indexOf(curName) + 1) % names.length]) }
     let changed = false
