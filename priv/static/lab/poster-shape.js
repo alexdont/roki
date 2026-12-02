@@ -249,7 +249,7 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
         float lit = 0.78 + 0.3 * abs(dot(nrm, normalize(vec3(-0.45, 0.6, 0.65))));
         // 0 at the nearest point, 0.5 at the middle's depth, 1 at the back.
         float back = clamp((uMidZ - vView.z) / (2.0 * uRad) + 0.5, 0.0, 1.0);
-        float shade = mix(0.72, 0.04, smoothstep(0.02, 0.62, back));
+        float shade = mix(0.55, 0.03, smoothstep(0.02, 0.62, back));
         vec4 c = texture2D(map, vUv);
         gl_FragColor = vec4(c.rgb * lit * shade, uOpacity);
         #include <colorspace_fragment>
