@@ -29,7 +29,7 @@
   * { box-sizing: border-box; }
   /* clip, not hidden: the hand of posters scrolls inside itself and must not widen the page. */
   html { background: var(--table); overflow-x: clip; }
-  body { overflow-x: clip; margin: 0; background: var(--table) radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px; color: var(--ink); font: 15px/1.45 Outfit, system-ui, sans-serif; overflow-x: hidden; }
+  body { overflow-x: clip; margin: 0; background: var(--table) radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 22px 22px; color: var(--ink); font: 15px/1.45 Outfit, system-ui, sans-serif; }
   a { color: inherit; }
   /* The site's own measure (the profile, the home page, the header): full width, the gutters
      px-4 / sm:px-6 / lg:px-12 / xl:px-16. */
@@ -384,7 +384,11 @@
   /* The panel */
   .opts-btn { position: fixed; left: 16px; bottom: 16px; z-index: 90; }
   /* The lab's own shape switch, beside Options (the real page has only the owner's in Edit profile). */
-  .labshape { position: fixed; left: 128px; bottom: 16px; z-index: 90; display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: #111; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
+  /* The lab's own controls under the header at the right (the foot of the screen is the month bar's). */
+  .opts-btn { top: 66px !important; bottom: auto !important; left: auto !important; right: 60px; }
+  .opts { top: 108px !important; bottom: auto !important; left: auto !important; right: 16px; max-height: calc(100svh - 130px) !important; }
+  #theme { top: 66px !important; bottom: auto !important; }
+  .labshape { position: fixed; right: 168px; top: 66px; z-index: 90; display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: #111; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
   .labshape button { border: 0; background: none; color: #fff; font: 600 13px Outfit; height: 30px; min-width: 30px; padding: 0 9px; border-radius: 999px; cursor: pointer; opacity: .65; }
   .labshape button[aria-pressed="true"] { background: var(--acc); opacity: 1; }
   .labshape .stylebtn { opacity: 1; border-left: 1px solid rgb(255 255 255 / .2); border-radius: 0 999px 999px 0; margin-left: 4px; font-size: 12px; }
@@ -474,6 +478,26 @@
     background: var(--grain), linear-gradient(155deg, rgb(52 47 62 / .96), rgb(34 31 42 / .92)); border-color: rgb(255 255 255 / .1); } }
   /* The chrome (pills, bars, menus): solid enough to read without a blur behind it. */
   .seg, .scrub, .opts, .pop, .stack, .rchip, .shapepick { background-color: color-mix(in oklab, var(--card) 90%, transparent); }
+  /* ════ a phone ════ */
+  @media (max-width: 700px) {
+    /* The lab's own controls out of the way: Options and ◐ under the header at the right (the shape
+       choices are in Options), so the foot of the screen is the month bar's. */
+    .labshape { display: none; }
+    .opts-btn { top: 66px; bottom: auto !important; left: auto; right: 12px; padding: 6px 12px; font-size: 12px; }
+    .opts { top: 104px; bottom: auto !important; left: 12px; right: 12px; width: auto; max-height: calc(100svh - 130px); }
+    #theme { top: 66px !important; bottom: auto !important; right: auto !important; left: 12px; width: 32px; height: 32px; }
+    /* The watched wall: three tidy columns, barely tilted, no drift to push tiles into each other. */
+    .wall .grid { columns: 3 96px; column-gap: 6px; }
+    .wall .grid > a { margin-bottom: 6px; border-radius: 8px; rotate: calc(var(--tilt) * .35); }
+    .wall .grid .sc { font-size: 9.5px; padding: 0 5px; }
+    .wall .month { font-size: 19px; margin: 22px 2px 10px; }
+    /* The shape behind the page, quieter still: it sits behind the words here. */
+    #shape { opacity: .5; }
+    .favpanel .strip { padding: 16px 14px 12px; }
+    .fp { width: 118px; }
+    .stack { padding: 6px 8px 6px 4px; } .deck { width: 38px; height: 48px; } .deck .dp { width: 30px; } .sl b { font-size: 14px; }
+    .head { margin: 44px 0 14px; }
+  }
   .labnote { margin: 60px auto 30px; text-align: center; color: var(--dim); font-size: 12.5px; }
 </style>
 </head>
@@ -877,7 +901,7 @@
     for (const el of deep) {
       const d = DY.get(el); if (!d) continue
       const yv = d.y - sy; if (yv < -d.h - 300 || yv > innerHeight + d.h + 300) continue
-      let off = (yv - mid) * (+el.dataset.z - 0.5) * -0.16
+      let off = (yv - mid) * (+el.dataset.z - 0.5) * (innerWidth < 700 ? -0.05 : -0.16)
       if (el.parentNode.classList.contains("loose")) off = Math.max(-18, Math.min(18, off))
       if (Math.abs((applied.get(el) || 0) - off) < 0.3) continue
       applied.set(el, off); el.style.translate = `0 ${off.toFixed(1)}px`
@@ -1343,10 +1367,12 @@
     if (!shape || !shapeOn) return
     const p = Math.max(0, Math.min(1, scrollY / Math.max(1, SM.wallTop - innerHeight * 0.5)))
     const ep = p * p * (3 - 2 * p)
-    shape.setCenter(0.36 + (0.5 - 0.36) * ep)
+    const phone = innerWidth < 700
+    shape.setCenter((phone ? 0.62 : 0.36) + (0.5 - (phone ? 0.62 : 0.36)) * ep)
     // On a wide screen it first sits in the open space between the name's column and the banner, sized
     // to fill it; on its way to the wall it comes to the middle and to its full size.
-    shape.setAcross(SM.across + (0.5 - SM.across) * ep, SM.width == null ? null : SM.width + (innerWidth - SM.width) * ep)
+    if (phone) shape.setAcross(0.5, innerWidth * (0.7 + 0.25 * ep))
+    else shape.setAcross(SM.across + (0.5 - SM.across) * ep, SM.width == null ? null : SM.width + (innerWidth - SM.width) * ep)
     // The end of the wall in view with nothing left to load: whatever the shape still holds is let go.
     if (wallDone && SM.endTop - scrollY < innerHeight) {
       if (!released) {
