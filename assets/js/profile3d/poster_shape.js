@@ -148,7 +148,7 @@ function layout(name, n) {
 // ── v2 "facing": every poster turned to the viewer, smaller where the surface turns away ────────────
 // A centre, an outward normal and a size per poster, spread evenly over the solid.
 function facingLayout(name, n) {
-  const C = new Float32Array(n * 3), N = new Float32Array(n * 3), W = new Float32Array(n), D = new Float32Array(n)
+  const C = new Float32Array(n * 3), N = new Float32Array(n * 3), W = new Float32Array(n)
   const put = (t, c, nn, w) => { C.set([c.x, c.y, c.z], t * 3); N.set([nn.x, nn.y, nn.z], t * 3); W[t] = w }
   if (name === "sphere") {
     const ga = Math.PI * (3 - Math.sqrt(5)), w = Math.sqrt(4 * Math.PI / n / 1.5) * 1.32
@@ -163,12 +163,31 @@ function facingLayout(name, n) {
       const out = new THREE.Vector3(Math.cos(u) * Math.cos(v), Math.sin(u) * Math.cos(v), Math.sin(v))
       put(t, new THREE.Vector3(Math.cos(u) * R, Math.sin(u) * R, 0).addScaledVector(out, r), out, w)
     } })
+  } else if (name === "smiley") {
+    // A smiley drawn as lines of posters (the face's ring, two eyes, the grin) with nothing between —
+    // the video alex sent: each stroke a flat band of large posters overlapping as they are laid along
+    // it, facing the viewer (a little depth between them so they stack, never side-on).
+    const strokes = [
+      { at: (u) => [Math.cos(u * 2 * Math.PI + Math.PI / 2) * 0.95, Math.sin(u * 2 * Math.PI + Math.PI / 2) * 0.95], len: 2 * Math.PI * 0.95, r: 0.13 },
+      { at: (u) => [-0.28, 0.16 + u * 0.28], len: 0.28, r: 0.1 },
+      { at: (u) => [0.28, 0.16 + u * 0.28], len: 0.28, r: 0.1 },
+      { at: (u) => { const a = -2.75 + u * 2.36; return [Math.cos(a) * 0.56, 0.14 + Math.sin(a) * 0.56] }, len: 2.36 * 0.56, r: 0.09 },
+    ]
+    const area = strokes.map((k) => 2 * k.r * (k.len + 2 * k.r))
+    const tot = area.reduce((a, b) => a + b, 0), counts = area.map((a) => Math.max(8, Math.round(n * a / tot))); fix(counts, n)
+    const w = Math.sqrt(tot / n / 1.5) * 2.1
+    let t = 0
+    strokes.forEach((k, si) => { const c = counts[si]; for (let i = 0; i < c && t < n; i++, t++) {
+      const u = (i + 0.5) / c, [x, y] = k.at(u), [x1, y1] = k.at(Math.min(1, u + 1e-3)), [x0, y0] = k.at(Math.max(0, u - 1e-3))
+      let tx = x1 - x0, ty = y1 - y0; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl
+      // across the band, and a layer in depth: low-discrepancy, so the band is filled evenly
+      const across = (((i * 0.6180339) % 1) * 2 - 1) * k.r * 0.8, z = (((i * 0.7548777) % 1) * 2 - 1) * 0.07
+      put(t, new THREE.Vector3(x - ty * across, y + tx * across, z), new THREE.Vector3(-ty * across * 0.3, tx * across * 0.3, 1).normalize(), w)
+    } })
   } else {
     // The heart and the star as puffed solids: the faces as an even grid (front and back), and the
     // rim — the curved side where they meet — as bands of posters running round the outline, so the
     // sides are covered as well as the faces. Each point on the surface, its normal from the slope.
-    // The smiley's eyes and smile are not cut out here: their posters are washed in smiley yellow, so the
-    // face is drawn into the shape and reads from any angle (a hole showed the back of the face).
     const S = SURF[name], inside = (x, y) => Math.hypot(x, y) <= S.R(Math.atan2(y, x))
     const rrOf = (x, y) => Math.hypot(x, y) / Math.max(0.05, S.R(Math.atan2(y, x)))
     const lift = (x, y) => S.thick * Math.sqrt(Math.max(0, 1 - Math.min(1, rrOf(x, y)) ** 2.2))
@@ -207,11 +226,10 @@ function facingLayout(name, n) {
       const side = rim ? Math.sign(zs) || 1 : zs
       // A rim poster leans from the outline's outward direction towards the face it is nearest.
       const nn = rim ? new THREE.Vector3(ox, oy, 0).multiplyScalar(Math.sqrt(1 - zs * zs)).add(new THREE.Vector3(0, 0, zs)).normalize() : new THREE.Vector3(-dx * side, -dy * side, side).normalize()
-      const dark = S.hole && !rim && S.hole(x, y) ? 1 : 0
-      put(t, new THREE.Vector3(x, y, z), nn, g * 1.2); D[t] = dark
+      put(t, new THREE.Vector3(x, y, z), nn, g * 1.2)
     }
   }
-  return { C, N, W, D }
+  return { C, N, W }
 }
 
 export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" }) {
@@ -237,32 +255,34 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   })
 
   // The mesh: every poster a (K+1)² grid of vertices, its picture spread over it.
-  const pos = new Float32Array(n * VP * 3), uv = new Float32Array(n * VP * 2), glowA = new Float32Array(n * VP), dimA = new Float32Array(n * VP), idx = []
+  const pos = new Float32Array(n * VP * 3), uv = new Float32Array(n * VP * 2), glowA = new Float32Array(n * VP), idx = []
   for (let t = 0; t < n; t++) {
     const u0 = (t % COLS) / COLS, top = 1 - Math.floor(t / COLS) / ROWS, cu = 1 / COLS, cr = 1 / ROWS
     for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) uv.set([u0 + cu * (a / K), top - cr + cr * (b / K)], (t * VP + b * (K + 1) + a) * 2)
     for (let b = 0; b < K; b++) for (let a = 0; a < K; a++) { const o = t * VP + b * (K + 1) + a; idx.push(o, o + 1, o + K + 2, o, o + K + 2, o + K + 1) }
   }
   const geo = new THREE.BufferGeometry()
-  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setAttribute("aGlow", new THREE.BufferAttribute(glowA, 1)); geo.setAttribute("aDim", new THREE.BufferAttribute(dimA, 1)); geo.setIndex(idx)
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setAttribute("aGlow", new THREE.BufferAttribute(glowA, 1)); geo.setIndex(idx)
   const mat = new THREE.ShaderMaterial({
     // Drawn solid (the far side hidden behind the near, not showing through it); see-through only while
     // it fades away at the end.
-    uniforms: { map: { value: tex }, uOpacity: { value: 1 }, uMidZ: { value: -6 }, uRad: { value: 1 } }, transparent: false, depthWrite: true, side: THREE.DoubleSide,
-    vertexShader: `attribute float aGlow; attribute float aDim; varying vec2 vUv; varying vec3 vView; varying float vGlow; varying float vDim; void main() { vUv = uv; vGlow = aGlow; vDim = aDim; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    uniforms: { map: { value: tex }, uOpacity: { value: 1 }, uMidZ: { value: -6 }, uRad: { value: 1 }, uFlat: { value: 0 } }, transparent: false, depthWrite: true, side: THREE.DoubleSide,
+    vertexShader: `attribute float aGlow; varying vec2 vUv; varying vec3 vView; varying float vGlow; void main() { vUv = uv; vGlow = aGlow; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = mv.xyz; gl_Position = projectionMatrix * mv; }`,
     // Lit softly from the upper left by the surface's own facing (from the view-space derivatives).
     // Darker than the pictures themselves (bright posters on the pale mesh were jarring), and darker
     // the further back: the near side at ~60%, the far side down to ~15%, so the back recedes.
-    fragmentShader: `uniform sampler2D map; uniform float uOpacity; uniform float uMidZ; uniform float uRad; varying vec2 vUv; varying vec3 vView; varying float vGlow; varying float vDim;
+    fragmentShader: `uniform sampler2D map; uniform float uOpacity; uniform float uMidZ; uniform float uRad; uniform float uFlat; varying vec2 vUv; varying vec3 vView; varying float vGlow;
       void main() {
         vec3 nrm = normalize(cross(dFdx(vView), dFdy(vView)));
         float lit = 0.78 + 0.3 * abs(dot(nrm, normalize(vec3(-0.45, 0.6, 0.65))));
         // 0 at the nearest point, 0.5 at the middle's depth, 1 at the back.
         float back = clamp((uMidZ - vView.z) / (2.0 * uRad) + 0.5, 0.0, 1.0);
+        // A flat shape (the smiley) sits at the middle depth: shaded as a face turned to the viewer.
+        back = mix(back, max(0.0, back - 0.5) * 0.6, uFlat);
         float shade = mix(0.55, 0.03, smoothstep(0.02, 0.62, back));
         vec4 c = texture2D(map, vUv);
         // A poster being taken out lights up (full brightness, a warm edge of Roki orange) as it leaves.
-        vec3 col = mix(mix(c.rgb * lit * shade, vec3(1.0, 0.8, 0.18) * (0.55 + 0.45 * lit) + c.rgb * 0.12, 0.86 * vDim), c.rgb * 1.1 + vec3(0.16, 0.07, 0.0), vGlow);
+        vec3 col = mix(c.rgb * lit * shade, c.rgb * 1.1 + vec3(0.16, 0.07, 0.0), vGlow);
         gl_FragColor = vec4(col, uOpacity);
         #include <colorspace_fragment>
       }`,
@@ -277,9 +297,9 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   let left = n, opacityT = 1
   const facing = mode === "facing"
   const fcache = {}, fget = (name) => (fcache[name] ||= facingLayout(name, n))
-  let F = facing ? (() => { const L = fget(curName); return { C: L.C.slice(), N: L.N.slice(), W: L.W.slice(), D: L.D.slice() } })() : null, Ffrom = null, Fto = null
+  let F = facing ? (() => { const L = fget(curName); return { C: L.C.slice(), N: L.N.slice(), W: L.W.slice() } })() : null, Ffrom = null, Fto = null
   function go(name) {
-    if (facing) { Ffrom = { C: F.C.slice(), N: F.N.slice(), W: F.W.slice(), D: F.D.slice() }; Fto = fget(name) } else { from = cur.slice(); to = get(name) }
+    if (facing) { Ffrom = { C: F.C.slice(), N: F.N.slice(), W: F.W.slice() }; Fto = fget(name) } else { from = cur.slice(); to = get(name) }
     morphT = 0; curName = name
   }
   // v2: the posters as flat cards square to the screen, at their surface points, each sized by how much
@@ -315,8 +335,7 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
     pos.set(cur)
     for (let t = 0; t < n; t++) {
       const g = gone[t], glow = g > 0 && g < 1 ? Math.sin(Math.min(1, g * 1.6) * Math.PI) : 0
-      const dim = F ? F.D[t] : 0
-      for (let i = 0; i < VP; i++) { glowA[t * VP + i] = glow; dimA[t * VP + i] = dim }
+      for (let i = 0; i < VP; i++) glowA[t * VP + i] = glow
       if (!g && appear[t] >= 1) continue
       // Leaving: it swells a little and is pushed out from the surface first, then shrinks away.
       const a = appear[t], c = center(t, cur), grow = 1 + 0.45 * Math.sin(Math.min(1, g * 1.4) * Math.PI)
@@ -325,7 +344,7 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
       const off = [c[0] / len * push, c[1] / len * push, c[2] / len * push]
       for (let i = 0; i < VP; i++) for (let d = 0; d < 3; d++) pos[o + i * 3 + d] = c[d] + off[d] + (cur[o + i * 3 + d] - c[d]) * k
     }
-    geo.attributes.aGlow.needsUpdate = true; geo.attributes.aDim.needsUpdate = true
+    geo.attributes.aGlow.needsUpdate = true
     geo.attributes.position.needsUpdate = true
   }
   if (facing) billboards()
@@ -361,7 +380,6 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
         const d = (t / n) * 0.45, k = ease(Math.min(1, Math.max(0, (morphT - d) / (1 - 0.45))))
         for (let c = 0; c < 3; c++) { F.C[t * 3 + c] = Ffrom.C[t * 3 + c] + (Fto.C[t * 3 + c] - Ffrom.C[t * 3 + c]) * k; F.N[t * 3 + c] = Ffrom.N[t * 3 + c] + (Fto.N[t * 3 + c] - Ffrom.N[t * 3 + c]) * k }
         F.W[t] = Ffrom.W[t] + (Fto.W[t] - Ffrom.W[t]) * k
-        F.D[t] = Ffrom.D[t] + (Fto.D[t] - Ffrom.D[t]) * k
       }
     } else if (morphT < 1) {
       morphT = Math.min(1, morphT + dt / 2.2)
@@ -388,7 +406,9 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
     if (facing) { billboards(); write() } else if (changed) write()
     const sc = group.scale.x
     // Where the shape's middle is from the camera, and how deep it is: the shading's front and back.
-    mat.uniforms.uMidZ.value = group.position.z - camera.position.z; mat.uniforms.uRad.value = sc * 1.05
+    mat.uniforms.uMidZ.value = group.position.z - camera.position.z
+    { const want = curName === "smiley" ? 1 : 0, f = mat.uniforms.uFlat; if (Math.abs(want - f.value) > 0.001) { f.value += (want - f.value) * 0.08 } }
+    mat.uniforms.uRad.value = sc * 1.05
     mat.uniforms.uOpacity.value += (opacityT - mat.uniforms.uOpacity.value) * Math.min(1, dt * 3)
     const see = mat.uniforms.uOpacity.value < 0.995
     if (see !== mat.transparent) { mat.transparent = see; mat.needsUpdate = true }

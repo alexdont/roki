@@ -445,7 +445,7 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   history a page at a time (`wall_page` → `Roki.Showcase.history_page/4`; `thumb` is a 92px copy).
   Tiles carry their 2:3 shape before their picture comes, so the columns never rebalance.
 - **The poster shape** behind the page: the newest 360 watched posters as a sphere, heart, ring, star
-  smiley (its eyes and grin washed yellow: `hole` in SURF, `aDim`) or Mix — the owner's choice (`roki_profiles.shape`, `Profile.set_shape/2`, Edit profile →
+  smiley (drawn as lines — the face's ring, two eyes, the grin — each a flat band of overlapping posters facing the viewer, shaded as a front face by `uFlat`) or Mix — the owner's choice (`roki_profiles.shape`, `Profile.set_shape/2`, Edit profile →
   Background shape, `shape_set`; off for fewer than 40, without WebGL or with reduced motion).
   `/vendor/poster-shape.js` (three.js; built from `assets/js/profile3d/poster_shape.js` with
   `npm run build:shape`), loaded only here. Posters face the viewer, large in the body and small at
