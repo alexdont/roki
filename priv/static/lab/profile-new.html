@@ -641,7 +641,9 @@
     if (mode === "mix") {
       // One piece: a glass panel, the drifting row on top, the stacks as its tabs. A stack's posters
       // take the row's place (they do not open a second row); "Mix" brings the mix back.
-      const mix = []; for (let r = 0; r < 2; r++) for (const [k] of KINDS) { const t = (F[k] || [])[r]; if (t) mix.push([t, k, r]) }
+      // Every favourite, the kinds dealt in turn (a movie, a show, an anime, a manga, the next movie…).
+      const mix = [], most = Math.max(0, ...KINDS.map(([k]) => (F[k] || []).length))
+      for (let r = 0; r < most; r++) for (const [k] of KINDS) { const t = (F[k] || [])[r]; if (t) mix.push([t, k, r]) }
       const sets = { mix, ...Object.fromEntries(KINDS.filter(([k]) => (F[k] || []).length).map(([k]) => [k, F[k].map((t, i) => [t, k, i])])) }
       const deck = (items) => `<span class="deck">${items.slice(0, 3).map(([t], i) => `<span class="dp" style="--i:${i}"><img src="${esc(t.poster)}" alt="" loading="lazy" onerror="this.style.opacity=0"></span>`).join("")}</span>`
       const tabs = KINDS.filter(([k]) => sets[k]).map(([k, l, c]) => [k, l, c, `${F[k].length} favorites`])
