@@ -426,29 +426,37 @@ votes: faded, and the note says so. A cell goes to that episode's sources.
 
 The title and episodes pages are drawn in their poster's colours. `Roki.Palette` reads the poster at TMDB's w92, shrinks it to 24×36 with `magick`, buckets the pixels by OKLCH hue and keeps (for good, `Roki.Kept` `palette`) the main colour (`h`/`c`) and the liveliest well-represented one (`ah`/`ac`); ~60 ms, worked out on a title's first connected visit (`load_palette/1`), read for every later first paint. The page's wrapper (`#title-tint`) carries `--th --tc --ah --ac` and `data-tint`; `[data-tint]` in app.css sets the lightnesses per theme (dark: a deep ground of the main colour, text toward the accent; light: a pale wash, ink from the main colour) by overriding `--color-base-100/200/300/content`, plus `--tint-ground` (the hero's washes) and `--tint-star` (the ★). The `TitleTint` hook copies them to `<html>` (header, page behind, sheets) and takes them off when the page is left. Play stays Roki orange. A name with no TMDB logo is set in Instrument Serif italic (`.title-serif`).
 
-### The profile showcase: 3D or Simple (2026-11-26, the profile lab's design made real)
+### The profile: the board (2026-12-02, the profile lab's design made real; was "3D or Simple")
 
-`ProfileLive` is drawn as `/lab/profile3d.html` worked it out, the server drawing everything Simple
-needs (works without script) and `ProfileShowcase` (assets/js/profile_showcase.js) adding the rest:
-- **Top:** the name in the serif; the numbers by weight (`numbers/1`): *hours* as the headline (days
-  under), then "N titles" with films · shows · anime by kind (`Profile.counts/1` `kinds`, adding up;
-  an anime film counts as anime) and the episodes, a bar of the mix, "See everything watched →" (the
-  current `/u/:name/watched`). The map and ratings cards lose their boxes (CSS under `#showcase`),
-  the bars hairlines; they keep their links, the world sheet and their placeholders.
-- **Shelves:** two by two (one column on a phone), each a panel of posters (`poster_row/1`); the
-  shelf being edited spans the row and keeps the old editor. **Recently watched** (the last 24,
-  `Roki.Showcase.recent/3`) under them.
-- **Opened view:** a poster/case click opens it full screen; what it is comes from the server when
-  opened (`handle_event("item_details")` → `Roki.Showcase.details/3`: the stored title, credits —
-  the one thing that may ask TMDB — or the manga library). Away from it, Esc or × closes.
-- **3D or Simple** per device, every profile (`localStorage["roki:profile:view"]`; unset → Simple
-  without WebGL, with reduced motion or ≤2 GB/≤2 cores). 3D loads **/vendor/profile3d.js** (~700 KB:
-  three.js, d3-geo, topojson-client; only for 3D), built from `assets/js/profile3d/index.js` with
-  `cd assets/js/profile3d && npm install && npm run build` (also copies the atlas to
-  `priv/static/data/countries-110m.json`). It draws rings into `[data-stage]`, the globe into
-  `[data-globe]`, piles of cases into `[data-piles]` (all `phx-update="ignore"` slots), from the
-  `#showcase` data attributes (favorites, recent, ratings, countries). `polish.js` `keep` carries
-  `data-view`/`is-3d` over patches.
+`ProfileLive` draws the person as things laid on a colour mesh (`/lab/profile-new.html` is where it
+was worked out; `#board`, styles `.pb-*` in app.css — prefixed because daisyUI owns `.card`/`.hero`)
+and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
+- **Cards are frosted by paint, never by live blur** (a sheen, a grain, a hairline): a backdrop blur
+  redrew under every card on every frame of a scroll and of the turning shape.
+- **The name** in dithered pixels on a frosted card (`profile_namefx.js`, `mountNameFx`), lit orange
+  under the pointer; the `<h1>` stays for screen readers and a page without script, hidden once
+  `#board[data-drawn]` (carried over patches by polish.js `keep`).
+- **Favorites** one panel (`#pb-fav`, `phx-update="ignore"`): every favourite shuffled in a row that
+  drifts to its end and back, the shelves as stacks under it that swap the row (the same stack
+  again: the mix). Editing a shelf (`.pb-editkinds` → `shelf_edit`) brings back the SortableGrid
+  editor (`shelf_editor/1`) and the picker. Manga is left out for someone not signed in
+  (`shown_favorites/2`: its covers come through this site's proxy).
+- **Recently watched** a masonry wall month by month as the page reaches it; the hook asks for the
+  history a page at a time (`wall_page` → `Roki.Showcase.history_page/4`; `thumb` is a 92px copy).
+  Tiles carry their 2:3 shape before their picture comes, so the columns never rebalance.
+- **The poster shape** behind the page: the newest 360 watched posters as a sphere, heart, ring, star
+  or Mix — the owner's choice (`roki_profiles.shape`, `Profile.set_shape/2`, Edit profile →
+  Background shape, `shape_set`; off for fewer than 40, without WebGL or with reduced motion).
+  `/vendor/poster-shape.js` (three.js; built from `assets/js/profile3d/poster_shape.js` with
+  `npm run build:shape`), loaded only here. Posters face the viewer, large in the body and small at
+  the outline, darker towards the back; it rocks ≈40° each way (a flat heart is never seen side-on).
+  It is drawn once in the middle of its canvas and **the canvas is moved and scaled** by a critically
+  damped spring from the scroll (no redraw to move it): in the gap between the name's column and the
+  banner on a wide screen, to the middle at full size by the wall. Each wall tile coming into view
+  takes its poster out of the shape (it lights up and pops), and the tile itself flies — its journey
+  added to its own transform (`composite: "add"`), so it ends exactly in place with nothing to swap.
+- The 3D/Simple showcase (`profile_showcase.js`, `/vendor/profile3d.js`) and the comments are no
+  longer on the page; their files stay.
 
 ### Rating on TMDB
 

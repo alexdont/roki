@@ -26,11 +26,11 @@ defmodule RokiWeb.ProfileLiveTest do
     register("quietone")
     {:ok, view, html} = live(conn, "/u/quietone/profile")
     assert html =~ "quietone"
-    assert html =~ "written anything here yet"
-    # An empty shelf shows a visitor its placeholder (no button: it is not theirs to fill).
+    # Nothing on the shelves: a visitor is told so, with no button (it is not theirs to fill).
     html = render_async(view, 3000)
-    assert html =~ "No favorite movies picked yet"
+    assert html =~ "No favorites picked yet"
     refute html =~ "Add favorites"
+    refute html =~ "Say something about yourself"
   end
 
   test "the owner writes the words where they go, and the rest from the banner's button", %{
@@ -38,7 +38,7 @@ defmodule RokiWeb.ProfileLiveTest do
   } do
     user = register("ownerone")
     {:ok, view, html} = live(signed_in(user), "/u/ownerone/profile")
-    assert html =~ "Press here to write it"
+    assert html =~ "press here to write it"
     assert html =~ "Edit profile"
 
     # The placeholder becomes the place to write, Enter (the form) keeps it.
@@ -47,7 +47,7 @@ defmodule RokiWeb.ProfileLiveTest do
     view |> form("form[phx-submit=bio_save]", %{bio: "Mostly anime."}) |> render_submit()
     html = render(view)
     assert html =~ "Mostly anime."
-    refute html =~ "Press here to write it"
+    refute html =~ "press here to write it"
 
     # Written, the words are no longer a button; the panel on the banner changes them.
     refute has_element?(view, "button", "Mostly anime.")
@@ -73,12 +73,12 @@ defmodule RokiWeb.ProfileLiveTest do
     user = register("shelfowner")
     {:ok, view, _html} = live(signed_in(user), "/u/shelfowner/profile")
     html = render_async(view, 3000)
-    assert html =~ "Favorite Movies"
-    assert html =~ "Nothing on this shelf yet"
+    assert html =~ "Nothing on your shelves yet"
+    assert has_element?(view, ".pb-empty button[phx-click=shelf_edit]", "Add favorites")
 
-    # A visitor sees the empty shelves as placeholders.
+    # A visitor is told there is nothing yet.
     {:ok, visitor, _} = live(conn, "/u/shelfowner/profile")
-    assert render_async(visitor, 3000) =~ "No favorite movies picked yet"
+    assert render_async(visitor, 3000) =~ "No favorites picked yet"
 
     assert {:ok, favs} = Roki.Profile.add_favorite(user.uuid, :movie, {"movie", 10_331}, "Easy A")
     assert [%{title: "Easy A", position: 1, badge: "#1"}] = favs.movie
@@ -140,7 +140,6 @@ defmodule RokiWeb.ProfileLiveTest do
     {:ok, view, _} = live(signed_in(user), "/u/mangafan/profile")
     html = render_async(view, 3000)
 
-    assert html =~ "Favorite Manga"
     refute html =~ "Coming soon"
     assert html =~ "Berserk"
     assert html =~ "/manga/mangadex/berserk"
@@ -177,7 +176,7 @@ defmodule RokiWeb.ProfileLiveTest do
 
     {:ok, view, _} = live(conn, "/u/mangafan2/profile")
     # The covers are fetched from the sources by this site, and only for someone signed in.
-    refute render_async(view, 3000) =~ "Favorite Manga"
+    refute render_async(view, 3000) =~ "Berserk"
   end
 
   # Rendered HTML line-wraps wherever the template happens to wrap, which `mix format` may change
@@ -199,7 +198,7 @@ defmodule RokiWeb.ProfileLiveTest do
     render_async(view, 3000)
 
     view
-    |> element(".showcase-shelf-head button[phx-click=shelf_edit][phx-value-kind=movie]")
+    |> element(".pb-editkinds button[phx-click=shelf_edit][phx-value-kind=movie]")
     |> render_click()
 
     # Ten empty places, each one opens the picker; the grid is the drag hook's.
@@ -235,12 +234,12 @@ defmodule RokiWeb.ProfileLiveTest do
     refute has_element?(view, "ul#shelf-movie[data-sortable-handle]")
 
     # Unranked by default: no numbers on the shelf until the owner turns them on.
-    refute has_element?(view, "li.sortable-item .badge-primary")
+    refute has_element?(view, "li.sortable-item .pb-rankbadge")
     render_click(view, "shelf_ranked", %{"kind" => "movie"})
-    assert has_element?(view, "li.sortable-item .badge-primary", "#1")
+    assert has_element?(view, "li.sortable-item .pb-rankbadge", "#1")
     assert render(view) =~ "Top 10 Movies"
     render_click(view, "shelf_ranked", %{"kind" => "movie"})
-    refute has_element?(view, "li.sortable-item .badge-primary")
+    refute has_element?(view, "li.sortable-item .pb-rankbadge")
     assert render(view) =~ "Favorite Movies"
     refute render(view) =~ "Top 10 Movies"
 

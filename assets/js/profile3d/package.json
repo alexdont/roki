@@ -1,9 +1,10 @@
 {
   "name": "roki-profile3d",
   "private": true,
-  "description": "The profile's 3D showcase, bundled on its own with three.js, d3-geo and topojson-client into priv/static/vendor/profile3d.js (loaded only when a device chooses 3D).",
+  "description": "The profile's 3D showcase, bundled on its own with three.js, d3-geo and topojson-client into priv/static/vendor/profile3d.js (loaded only when a device chooses 3D). poster_shape.js: the profile's shape of watched posters, bundled to priv/static/vendor/poster-shape.js (npm run build:shape).",
   "scripts": {
-    "build": "../../../_build/esbuild-linux-x64 index.js --bundle --format=esm --target=es2020 --minify --outfile=../../../priv/static/vendor/profile3d.js && cp node_modules/world-atlas/countries-110m.json ../../../priv/static/data/countries-110m.json"
+    "build": "../../../_build/esbuild-linux-x64 index.js --bundle --format=esm --target=es2020 --minify --outfile=../../../priv/static/vendor/profile3d.js && cp node_modules/world-atlas/countries-110m.json ../../../priv/static/data/countries-110m.json",
+    "build:shape": "../../../_build/esbuild-linux-x64 poster_shape.js --bundle --format=esm --target=es2020 --minify --outfile=../../../priv/static/vendor/poster-shape.js"
   },
   "dependencies": {
     "d3-geo": "3.1.1",

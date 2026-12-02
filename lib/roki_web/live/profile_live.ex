@@ -133,6 +133,34 @@ defmodule RokiWeb.ProfileLive do
 
   def handle_event("item_details", _params, socket), do: {:reply, %{}, socket}
 
+  # The owner's shape behind the page.
+  def handle_event(
+        "shape_set",
+        %{"shape" => shape},
+        %{assigns: %{owner?: true, uuid: uuid}} = socket
+      ) do
+    case Profile.set_shape(uuid, shape) do
+      {:ok, profile} ->
+        {:noreply, socket |> assign(profile: profile) |> push_event("pb:shape", %{shape: shape})}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  # The watched wall and the poster shape ask for the history a page at a time.
+  def handle_event(
+        "wall_page",
+        %{"offset" => offset, "limit" => limit},
+        %{assigns: %{uuid: uuid}} = socket
+      )
+      when is_integer(offset) and is_integer(limit) do
+    {:reply, Roki.Showcase.history_page(uuid, socket.assigns[:scores] || %{}, offset, limit),
+     socket}
+  end
+
+  def handle_event("wall_page", _params, socket), do: {:reply, %{items: [], total: 0}, socket}
+
   def handle_event("edit", _params, %{assigns: %{owner?: true}} = socket),
     do: {:noreply, assign(socket, editing?: not socket.assigns.editing?, error: nil)}
 
@@ -414,10 +442,6 @@ defmodule RokiWeb.ProfileLive do
   # Which shelves a page shows. A visitor sees the ones with something on them. Manga also
   # needs a signed-in viewer: the covers that are not in the media library are fetched from the
   # sources by this site, which only does that for someone signed in.
-  # Every shelf shows, an empty one as its placeholder (so the two-by-two stays even); manga only
-  # to someone signed in.
-  defp show_shelf?(:manga, _owner?, viewer, _favorites), do: viewer != nil
-  defp show_shelf?(_kind, _owner?, _viewer, _favorites), do: true
 
   defp on_shelf_keys(favorites, kind) do
     for i <- (favorites || %{})[kind] || [], into: MapSet.new() do
@@ -498,6 +522,7 @@ defmodule RokiWeb.ProfileLive do
 
   # One of the numbers, with thousands separated; a dash while they are not known.
   defp stat(%{episodes: n}, :episodes), do: thousands(n)
+  defp stat(%{hours: n}, :hours) when is_number(n), do: thousands(round(n))
   defp stat(_stats, _), do: "…"
 
   defp thousands(n) when is_integer(n),
@@ -536,51 +561,57 @@ defmodule RokiWeb.ProfileLive do
         There is no one called <strong>{@username}</strong> here.
       </p>
 
-      <%!-- The showcase (ProfileShowcase): a title opens full screen; 3D or Simple, chosen per device
-            (`roki:profile:view`), the 3D drawn by /vendor/profile3d.js (loaded only for 3D) from
-            what the server lays here as data. --%>
+      <%!-- The profile as things laid on a colour mesh (the profile lab's design, 2026-12-02): the
+            ProfileBoard hook brings it alive — the name in dithered pixels, the favourites mixed and
+            drifting, the watched wall month by month, the shape the watched posters make behind the
+            page and their flight out of it into the wall. The server draws everything a visitor
+            without script needs. --%>
       <div
         :if={@visible?}
-        id="showcase"
-        phx-hook="ProfileShowcase"
+        id="board"
+        phx-hook="ProfileBoard"
         data-name={@username}
-        data-favorites={Jason.encode!(Roki.Showcase.favorites(@favorites || %{}, @scores))}
-        data-recent={Jason.encode!(@recent || [])}
-        data-ratings={Jason.encode!(Roki.Showcase.ratings(@rating_counts || %{}))}
-        data-countries={Jason.encode!(@country_counts || %{})}
+        data-shape={@profile.shape}
+        data-favorites={
+          Jason.encode!(Roki.Showcase.favorites(shown_favorites(@favorites, @viewer), @scores))
+        }
       >
-        <%!-- The top: the banner across the window under the floating header, the person on it. --%>
-        <section class="relative z-20 flex min-h-[clamp(22rem,52svh,34rem)] flex-col justify-end text-white [--color-base-content:#fff]">
-          <div class="absolute inset-0 -z-10 overflow-hidden bg-neutral-900">
-            <div
-              class={[
-                "h-full w-full bg-cover bg-center",
-                !@banner && "bg-gradient-to-r from-primary/60 via-neutral-800 to-secondary/60"
-              ]}
-              style={@banner && "background-image: url('#{@banner}')"}
-            >
-            </div>
-            <div class="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-black/10">
-            </div>
-            <div class="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/50">
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-4 px-4 pb-5 pt-24 sm:gap-5 sm:px-6 sm:pb-6 sm:pt-28 lg:px-12 xl:px-16">
-            <div class="flex flex-wrap items-end gap-x-5 gap-y-3">
-              <%!-- The avatar is PhoenixKit's biggest; on a phone it is drawn smaller. --%>
-              <div class="w-24 shrink-0 rounded-full ring-4 ring-white/25 sm:w-36 [&_.avatar>div]:!h-24 [&_.avatar>div]:!w-24 sm:[&_.avatar>div]:!h-36 sm:[&_.avatar>div]:!w-36">
-                <.user_avatar user={@user} size="xl" />
-              </div>
-              <div class="min-w-0 flex-1 pb-1">
-                <h1 class="truncate text-4xl font-bold tracking-tight drop-shadow-lg sm:text-5xl xl:text-6xl">
-                  {@user.username}
-                </h1>
-                <p :if={joined(@user)} class="text-sm text-white/70">
-                  On roki since {joined(@user)}
-                </p>
-              </div>
-              <div class="flex w-full flex-wrap items-center gap-2 pb-1 sm:w-auto">
+        <canvas id="pb-shape" phx-update="ignore" aria-hidden="true"></canvas>
+        <div class="pb-wrap">
+          <section class="pb-hero">
+            <div class="pb-me">
+              <div class="pb-face"><.user_avatar user={@user} size="xl" /></div>
+              <h1 class="pb-name">{@user.username}</h1>
+              <canvas id="pb-namefx" class="pb-namefx pb-card" phx-update="ignore" aria-hidden="true"></canvas>
+              <p :if={joined(@user)} class="pb-since">On roki since {joined(@user)}</p>
+              <p :if={@profile.bio != ""} class="pb-note pb-bio">{@profile.bio}</p>
+              <button
+                :if={@profile.bio == "" and @owner? and not @bio_editing?}
+                type="button"
+                phx-click="bio_edit"
+                class="pb-note pb-bio pb-bio-empty"
+              >
+                Say something about yourself — press here to write it
+              </button>
+              <form :if={@bio_editing?} id="bio-form" phx-submit="bio_save" class="pb-bioform">
+                <input
+                  type="text"
+                  name="bio"
+                  maxlength="600"
+                  autofocus
+                  autocomplete="off"
+                  value={@profile.bio}
+                  placeholder="A few words, a favourite quote, what you are into…"
+                  phx-key="Escape"
+                  phx-keydown="bio_cancel"
+                />
+                <button type="submit" class="pb-pill pb-dark">Done</button>
+              </form>
+              <div class="pb-acts">
+                <button :if={@owner?} type="button" phx-click="edit" class="pb-pill pb-dark">
+                  <.icon name="hero-pencil-square-micro" class="h-4 w-4" />
+                  {if @editing?, do: "Done", else: "Edit profile"}
+                </button>
                 <.friend_bar
                   :if={@friends_on?}
                   username={@username}
@@ -590,105 +621,72 @@ defmodule RokiWeb.ProfileLive do
                   count={@friend_count}
                   pending={@pending_count}
                 />
-                <%!-- How this device shows profiles: 3D or Simple (kept per device, every profile). --%>
-                <div
-                  id="showcase-switch"
-                  phx-update="ignore"
-                  class="showcase-switch"
-                  role="group"
-                  aria-label="View"
-                >
-                  <button type="button" data-view="3d">3D</button>
-                  <button type="button" data-view="simple">Simple</button>
+                <.link navigate={"/u/#{@username}/watched"} class="pb-pill">See everything watched →</.link>
+                <.link :if={@owner?} navigate={"/u/#{@username}/stats"} class="pb-pill">Stats →</.link>
+              </div>
+              <%!-- The owner's choice of the shape behind the page (while editing). --%>
+              <div :if={@owner? and @editing?} class="pb-card pb-shapepick">
+                <div class="pb-mono">Background shape</div>
+                <div class="pb-row">
+                  <button
+                    :for={
+                      {v, label} <- [
+                        {"sphere", "● Sphere"},
+                        {"heart", "♥ Heart"},
+                        {"ring", "◯ Ring"},
+                        {"star", "★ Star"},
+                        {"cycle", "✦ Mix"},
+                        {"off", "Off"}
+                      ]
+                    }
+                    type="button"
+                    phx-click="shape_set"
+                    phx-value-shape={v}
+                    aria-pressed={to_string(@profile.shape == v)}
+                  >
+                    {label}
+                  </button>
                 </div>
-                <button
-                  :if={@owner?}
-                  type="button"
-                  phx-click="edit"
-                  class="btn btn-sm gap-1.5 rounded-full border border-white/25 bg-black/30 text-white backdrop-blur-md hover:border-white/60 hover:bg-black/45"
-                >
-                  <.icon name="hero-pencil-square" class="h-4 w-4" /> Edit profile
-                </button>
+                <small>Made of what you watched, behind your profile. Everyone visiting sees the one you pick.</small>
               </div>
             </div>
 
-            <p :if={@profile.bio != ""} class="max-w-3xl whitespace-pre-line text-white/90">
-              {@profile.bio}
-            </p>
-            <%!-- Nothing written yet: a place held for it; the owner presses it and writes there. --%>
-            <p :if={@profile.bio == "" and @owner? and not @bio_editing?}>
-              <button
-                type="button"
-                phx-click="bio_edit"
-                class="text-left italic text-white/60 hover:text-white"
-              >
-                Say something about yourself — a few words, a favourite quote, what you are into. Press here to write it.
-              </button>
-            </p>
-            <p
-              :if={@profile.bio == "" and not @owner?}
-              class="italic text-white/50"
-            >
-              {@username} hasn't written anything here yet.
-            </p>
-
-            <%!-- The numbers by weight: the time it took as the headline, then one line of what
-                  was watched — the total, what it is made of (adding up), the episodes — with a bar
-                  of the mix, and the way to the whole history said in words. --%>
-            <.numbers
-              username={@username}
-              stats={@stats}
-              watched={@watched}
-              kinds={@kinds}
-              owner?={@owner?}
-            />
-            <%!-- On a wide screen it sits on the banner's right, level with the numbers; below that
-                  it follows them. --%>
-            <%!-- On a wide screen the two cards sit on the banner's right, level with the numbers
-                  (the map left of the ratings); below that they follow them. --%>
-            <div class="flex w-full flex-col gap-3 lg:flex-row lg:items-end min-[1400px]:absolute min-[1400px]:bottom-6 min-[1400px]:right-16 min-[1400px]:w-auto min-[1400px]:items-end">
-              <%!-- Both cards hold their place from the first paint (nil = still counting), so
-                    nothing below them moves when the numbers arrive; one with nothing to show goes. --%>
-              <.world_map :if={@country_counts != %{}} counts={@country_counts} />
-              <.ratings_placeholder :if={@rating_counts == nil} />
-              <.rating_breakdown
-                :if={@rating_counts}
-                counts={@rating_counts}
-                kind={@rating_kind}
-                username={@username}
-              />
+            <%!-- The numbers, scattered round the banner (the cards lie on it). --%>
+            <div class="pb-cluster">
+              <div class="pb-banner">
+                <img :if={@banner} src={@banner} alt="" />
+              </div>
+              <div :if={avg_text(@rating_counts)} class="pb-avg">
+                <div><b>{avg_text(@rating_counts)}</b><span class="pb-mono">avg</span></div>
+              </div>
+              <div class="pb-card pb-hours">
+                <div class="pb-mono">hours watched</div>
+                <b data-count>{stat(@stats, :hours)}</b>
+                <span :if={@stats && @stats[:hours]}>{thousands(round(@stats[:hours] / 24))} days of it</span>
+              </div>
+              <div class="pb-card pb-titles">
+                <div class="pb-mono">titles</div>
+                <b data-count>{if @watched, do: thousands(@watched), else: "…"}</b>
+                <div :if={@kinds} class="pb-mix">
+                  <i style={"flex:#{@kinds[:films] || 0};background:#ff6a13"}></i>
+                  <i style={"flex:#{@kinds[:shows] || 0};background:#3b82f6"}></i>
+                  <i style={"flex:#{@kinds[:anime] || 0};background:#d946ef"}></i>
+                </div>
+                <p :if={@kinds}>
+                  <i style="background:#ff6a13"></i>{thousands(@kinds[:films] || 0)} films <i style="background:#3b82f6"></i>{thousands(
+                    @kinds[:shows] || 0
+                  )} shows <i style="background:#d946ef"></i>{thousands(@kinds[:anime] || 0)} anime
+                </p>
+              </div>
+              <div :if={stat(@stats, :episodes) != "…"} class="pb-note pb-eps">
+                <div class="pb-mono">episodes</div>
+                <b data-count>{stat(@stats, :episodes)}</b>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <div
-          id="profile-cards"
-          phx-hook="GridCards"
-          class="space-y-10 px-4 pb-12 pt-8 [overflow-x:clip] sm:px-6 lg:px-12 xl:px-16"
-        >
-          <form
-            :if={@bio_editing?}
-            id="bio-form"
-            phx-submit="bio_save"
-            class="flex flex-wrap items-center gap-2"
-          >
-            <input
-              type="text"
-              name="bio"
-              maxlength="600"
-              autofocus
-              autocomplete="off"
-              placeholder="A few words, a favourite quote, what you are into…"
-              class="input input-bordered min-w-0 flex-1"
-              phx-key="Escape"
-              phx-keydown="bio_cancel"
-            />
-            <button type="submit" class="btn btn-primary">Done</button>
-            <button type="button" phx-click="bio_cancel" class="btn btn-ghost">Cancel</button>
-          </form>
-          <p :if={@error != nil and not @editing?} class="text-sm text-error">{@error}</p>
-          <p :if={@notice} class="text-sm text-success">{@notice}</p>
-
+          <p :if={@error != nil and not @editing?} class="pb-msg pb-err">{@error}</p>
+          <p :if={@notice} class="pb-msg">{@notice}</p>
           <.edit_panel
             :if={@owner? and @editing?}
             profile={@profile}
@@ -698,191 +696,88 @@ defmodule RokiWeb.ProfileLive do
             user={@user}
           />
 
-          <%!-- The shelves, two by two (one column on a phone): each a panel, its name under it,
-                its posters (Simple) or a turning ring of cases and books (3D, drawn by the
-                ProfileShowcase hook into `[data-stage]`). A shelf being edited spans the row. A
-                visitor sees the ones with something on them. --%>
-          <div class="showcase-shelves">
-            <section
-              :for={{kind, label} <- Profile.shelves()}
-              :if={show_shelf?(kind, @owner?, @viewer, @favorites)}
-              class={["showcase-shelf space-y-3", @shelf == kind && "is-editing"]}
-              data-kind={kind}
+          <%!-- Favorites: one panel — the favourites mixed and drifting (the hook), the shelves as
+                stacks under it that swap the row. Editing a shelf brings back the editor. --%>
+          <div class="pb-head">
+            <h2>
+              Favorites<small :if={@favorites}>{favorites_count(shown_favorites(@favorites, @viewer))}</small>
+            </h2>
+            <span class="pb-sp"></span>
+            <div :if={@owner? and @favorites != nil} class="pb-editkinds">
+              <span class="pb-mono">edit</span>
+              <button
+                :for={{kind, label} <- Profile.shelves()}
+                type="button"
+                phx-click="shelf_edit"
+                phx-value-kind={kind}
+                class={["pb-pill", @shelf == kind && "pb-dark"]}
+              >
+                {label}
+              </button>
+            </div>
+          </div>
+          <div :if={@favorites == nil} class="pb-card pb-favpanel pb-loading" aria-busy="true"></div>
+          <div
+            :if={
+              @favorites != nil and @shelf == nil and
+                favorites_count(shown_favorites(@favorites, @viewer)) > 0
+            }
+            id="pb-fav"
+            class="pb-card pb-favpanel"
+            phx-update="ignore"
+          >
+            <div class="pb-strip">
+              <div class="pb-track"></div>
+            </div>
+            <div class="pb-stacks" role="tablist"></div>
+          </div>
+          <div
+            :if={
+              @favorites != nil and @shelf == nil and
+                favorites_count(shown_favorites(@favorites, @viewer)) == 0
+            }
+            class="pb-card pb-empty"
+          >
+            <p>{if @owner?, do: "Nothing on your shelves yet", else: "No favorites picked yet"}</p>
+            <button
+              :if={@owner?}
+              type="button"
+              phx-click="shelf_edit"
+              phx-value-kind="movie"
+              class="pb-pill pb-dark"
             >
-              <div class="showcase-shelf-head flex flex-wrap items-center gap-2">
-                <h2 class="text-2xl font-semibold tracking-tight">
-                  {shelf_title(@profile, kind, label)}
-                </h2>
-                <button
-                  :if={@owner? and @favorites != nil}
-                  type="button"
-                  phx-click="shelf_edit"
-                  phx-value-kind={kind}
-                  class={["btn btn-xs ml-auto", @shelf == kind && "btn-primary"]}
-                >
-                  <.icon
-                    name={if @shelf == kind, do: "hero-check", else: "hero-pencil-square"}
-                    class="h-3.5 w-3.5"
-                  />
-                  {if @shelf == kind, do: "Done", else: "Edit"}
-                </button>
-              </div>
+              <.icon name="hero-plus-micro" class="h-4 w-4" /> Add favorites
+            </button>
+          </div>
+          <.shelf_editor
+            :if={@owner? and @shelf != nil and @favorites != nil}
+            kind={@shelf}
+            profile={@profile}
+            favorites={@favorites}
+          />
 
-              <ul
-                :if={@favorites == nil}
-                class="grid grid-cols-5 gap-2 sm:gap-3 lg:grid-cols-10"
-                aria-busy="true"
-              >
-                <li :for={_ <- 1..5} class="skeleton aspect-[2/3] rounded-box"></li>
-              </ul>
-
-              <%!-- Looking: the posters in a row (each opens full screen), or in 3D the ring. --%>
-              <div
-                :if={@shelf != kind and (@favorites[kind] || []) != []}
-                id={"stage-#{kind}"}
-                class="showcase-stage"
-                data-stage={kind}
-                phx-update="ignore"
-              >
-              </div>
-              <.poster_row
-                :if={@shelf != kind and (@favorites[kind] || []) != []}
-                items={Roki.Showcase.favorites(%{kind => @favorites[kind]}, @scores)[kind]}
-                label={shelf_title(@profile, kind, label)}
-                ranked?={Profile.ranked?(@profile, kind)}
-              />
-              <%!-- An empty shelf: the outlines of the cases it will hold, and what to do about it. --%>
-              <div
-                :if={@shelf != kind and @favorites != nil and (@favorites[kind] || []) == []}
-                class="showcase-empty"
-              >
-                <ul aria-hidden="true">
-                  <li :for={_ <- 1..5}></li>
-                </ul>
-                <div class="msg">
-                  <p>
-                    {if @owner?,
-                      do: "Nothing on this shelf yet",
-                      else: "No #{String.downcase(shelf_title(@profile, kind, label))} picked yet"}
-                  </p>
-                  <button
-                    :if={@owner?}
-                    type="button"
-                    phx-click="shelf_edit"
-                    phx-value-kind={kind}
-                    class="btn btn-primary btn-sm rounded-full"
-                  >
-                    <.icon name="hero-plus" class="h-4 w-4" /> Add favorites
-                  </button>
-                </div>
-              </div>
-
-              <%!-- Editing: a cross in a corner takes one off, the grip along the bottom drags it to
-                a new place, and the empty places open the picker. --%>
-              <div :if={@owner? and @shelf == kind and @favorites != nil} class="space-y-2">
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <label class="flex cursor-pointer items-center gap-2 text-sm font-medium">
-                    <input
-                      type="checkbox"
-                      class="toggle toggle-primary toggle-sm"
-                      checked={Profile.ranked?(@profile, kind)}
-                      phx-click="shelf_ranked"
-                      phx-value-kind={kind}
-                    /> Rank them 1 to {Profile.top()}
-                  </label>
-                  <button
-                    type="button"
-                    phx-click="pick_open"
-                    phx-value-kind={kind}
-                    class="btn btn-sm btn-outline btn-primary rounded-full"
-                  >
-                    <.icon name="hero-squares-plus" class="h-4 w-4" />
-                    {if kind == :manga, do: "Choose from read", else: "Choose from watched"}
-                  </button>
-                  <p class="text-sm text-base-content/60">
-                    {if Profile.ranked?(@profile, kind),
-                      do: "The numbers show: the order matters. Drag a poster to reorder.",
-                      else:
-                        "Just your favourites, none above another. Drag to arrange them as you like."} × takes one off; an empty place adds more.
-                  </p>
-                </div>
-                <ul
-                  id={"shelf-#{kind}"}
-                  phx-hook="SortableGrid"
-                  data-sortable-event="shelf_reorder"
-                  data-sortable-scope-kind={kind}
-                  class="grid grid-cols-5 gap-2 sm:gap-3 lg:grid-cols-10"
-                >
-                  <li
-                    :for={i <- @favorites[kind]}
-                    id={"fav-#{kind}-#{i.type || "mal"}-#{i.id || i.mal_id}"}
-                    data-id={"#{i.type || "mal"}:#{i.id || i.mal_id}"}
-                    class="sortable-item cursor-grab touch-none select-none space-y-1 active:cursor-grabbing"
-                  >
-                    <div class="relative aspect-[2/3] overflow-hidden rounded-box bg-base-300 shadow">
-                      <img
-                        :if={i.poster}
-                        src={Roki.Images.local(i.poster)}
-                        alt={i.title}
-                        class="h-full w-full object-cover"
-                        draggable="false"
-                      />
-                      <span
-                        :if={!i.poster}
-                        class="flex h-full items-center justify-center p-2 text-center text-xs"
-                      >{i.title}</span>
-                      <span
-                        :if={Profile.ranked?(@profile, kind)}
-                        class="badge badge-primary badge-xs absolute bottom-1 right-1 shadow sm:badge-sm sm:bottom-auto sm:right-1.5 sm:top-1.5"
-                      >#{i.position}</span>
-                      <button
-                        type="button"
-                        phx-click="shelf_remove"
-                        phx-value-key={"#{i.type || "mal"}:#{i.id || i.mal_id}"}
-                        class="btn btn-circle btn-error absolute left-0.5 top-0.5 h-6 min-h-0 w-6 p-0 shadow sm:left-1.5 sm:top-1.5"
-                        aria-label={"Take #{i.title} off the shelf"}
-                      >
-                        <.icon name="hero-x-mark-micro" class="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </li>
-                  <%!-- Not "sortable-ignore": that filter makes SortableJS cancel the touch, and the
-                    tap never becomes a click on a phone. Only .sortable-item is draggable anyway. --%>
-                  <li :for={_ <- 1..places_left(@favorites, kind)//1}>
-                    <button
-                      type="button"
-                      phx-click="pick_open"
-                      phx-value-kind={kind}
-                      class="flex aspect-[2/3] w-full flex-col items-center justify-center gap-1 rounded-box border-2 border-dashed border-primary/50 text-primary transition hover:border-primary hover:bg-primary/10"
-                    >
-                      <.icon name="hero-plus" class="h-5 w-5 sm:h-6 sm:w-6" />
-                      <span class="hidden text-xs font-medium sm:block">Add</span>
-                    </button>
-                  </li>
-                </ul>
-              </div>
-            </section>
+          <%!-- Ratings and the world, as cards. --%>
+          <div class="pb-duo">
+            <.ratings_placeholder :if={@rating_counts == nil} />
+            <.rating_breakdown
+              :if={@rating_counts}
+              counts={@rating_counts}
+              kind={@rating_kind}
+              username={@username}
+            />
+            <.world_map :if={@country_counts != %{}} counts={@country_counts} />
           </div>
 
-          <%!-- What they watched last: a row of posters (Simple) or a wide ring (3D). --%>
-          <section :if={(@recent || []) != []} class="showcase-recent space-y-3">
-            <h2 class="text-2xl font-semibold tracking-tight">Recently watched</h2>
-            <div id="stage-recent" class="showcase-stage" data-stage="recent" phx-update="ignore">
-            </div>
-            <.poster_row items={@recent} label="Recently watched" />
-          </section>
-
-          <%!-- Whatever anyone wants to say to them: comments, a thread of replies. Plain text, so it
-              needs no editor script. --%>
-          <section class="space-y-3" aria-label="Comments">
-            <.live_component
-              module={PhoenixKitComments.Web.CommentsComponent}
-              id="profile-comments"
-              resource_type="profile"
-              resource_uuid={@uuid}
-              current_user={@viewer}
-              rich_text={false}
-            />
+          <%!-- Recently watched: the wall, month by month as the page comes to it (the hook asks for
+                the history a page at a time); every poster rises out of the shape into its place. --%>
+          <div class="pb-head" id="pb-wallhead">
+            <h2>Recently watched</h2>
+            <span class="pb-sp"></span>
+            <span class="pb-mono" id="pb-wallcount" phx-update="ignore"></span>
+          </div>
+          <section id="pb-wall" class="pb-wall" phx-update="ignore">
+            <div id="pb-months"></div>
+            <div id="pb-more" class="pb-more"><span class="pb-dots"><i></i><i></i><i></i></span></div>
           </section>
         </div>
       </div>
@@ -907,101 +802,90 @@ defmodule RokiWeb.ProfileLive do
     """
   end
 
-  attr :username, :string, required: true
-  attr :stats, :any, default: nil
-  attr :watched, :any, default: nil
-  attr :kinds, :any, default: nil
-  attr :owner?, :boolean, default: false
-
-  # The numbers by weight (the profile lab's): the hours as the headline in the serif, the days
-  # under it; then the titles, what they are made of with a dot of each kind's colour, the
-  # episodes; a thin bar of the mix; "See everything watched →".
-  defp numbers(assigns) do
-    kinds = assigns.kinds || %{}
-
-    parts =
-      for {k, label, color} <- [
-            {:films, "films", "#ff6a13"},
-            {:shows, "shows", "#3b82f6"},
-            {:anime, "anime", "#d946ef"}
-          ],
-          (kinds[k] || 0) > 0,
-          do: {k, label, color, kinds[k]}
-
-    hours = assigns.stats && assigns.stats[:hours]
-    assigns = assign(assigns, parts: parts, hours: hours, days: hours && round(hours / 24))
-
-    ~H"""
-    <div class="showcase-numbers">
-      <%!-- The owner's hours open their stats (the page is theirs alone). --%>
-      <.link :if={@owner?} navigate={"/u/#{@username}/stats"} class="hero-num">
-        <b>{if @hours, do: "#{thousands(@hours)} hours", else: "…"}</b>
-        <span :if={@days}>of watching · {thousands(@days)} days</span>
-      </.link>
-      <div :if={!@owner?} class="hero-num">
-        <b>{if @hours, do: "#{thousands(@hours)} hours", else: "…"}</b>
-        <span :if={@days}>of watching · {thousands(@days)} days</span>
-      </div>
-      <div class="tally">
-        <p>
-          <b>{if @watched, do: "#{thousands(@watched)} titles", else: "…"}</b>
-          <span :for={{_k, label, color, n} <- @parts}>
-            <i style={"background: #{color}"}></i>{thousands(n)} {label}
-          </span>
-          <span :if={stat(@stats, :episodes) != "…"} class="eps">
-            {stat(@stats, :episodes)} episodes
-          </span>
-        </p>
-        <div
-          :if={@parts != []}
-          class="mix"
-          role="img"
-          aria-label={Enum.map_join(@parts, ", ", fn {_, l, _, n} -> "#{n} #{l}" end)}
-        >
-          <i :for={{_k, _l, color, n} <- @parts} style={"flex: #{n}; background: #{color}"}></i>
-        </div>
-        <div class="seealls">
-          <.link navigate={"/u/#{@username}/watched"} class="seeall">See everything watched →</.link>
-          <.link :if={@owner?} navigate={"/u/#{@username}/stats"} class="seeall">
-            Your stats →
-          </.link>
-        </div>
-      </div>
-    </div>
-    """
+  defp avg_text(counts) when is_map(counts) and counts != %{} do
+    case Roki.Showcase.ratings(counts)["all"] do
+      %{avg_text: t} -> t
+      _ -> nil
+    end
   end
 
-  attr :items, :list, required: true
-  attr :label, :string, required: true
-  attr :ranked?, :boolean, default: false
+  defp avg_text(_counts), do: nil
 
-  # A shelf (or the recently watched) as posters in a row; each opens full screen
-  # (ProfileShowcase reads `data-item`). Without script, each still leads to its page.
-  defp poster_row(assigns) do
+  # Someone not signed in is not shown the manga shelf: its covers are fetched from the sources by
+  # this site, and only for someone signed in.
+  defp shown_favorites(favs, nil) when is_map(favs), do: Map.delete(favs, :manga)
+  defp shown_favorites(favs, _viewer) when is_map(favs), do: favs
+  defp shown_favorites(_favs, _viewer), do: %{}
+
+  defp favorites_count(favs) when is_map(favs),
+    do: favs |> Map.values() |> Enum.map(&length/1) |> Enum.sum()
+
+  defp favorites_count(_favs), do: 0
+
+  attr :kind, :atom, required: true
+  attr :profile, :map, required: true
+  attr :favorites, :map, required: true
+
+  # Editing a shelf: a cross in a corner takes one off, the grip drags it to a new place, the empty
+  # places open the picker.
+  defp shelf_editor(assigns) do
     ~H"""
-    <div class="showcase-row">
-      <a
-        :for={it <- @items}
-        href={it[:href] || "/title/#{it.type}/#{it.id}"}
-        class="showcase-tile"
-        data-item={Jason.encode!(it)}
-        data-label={@label}
+    <section class="pb-card pb-editor" data-kind={@kind}>
+      <div class="pb-editor-head">
+        <h3>{shelf_title(@profile, @kind, Keyword.get(Profile.shelves(), @kind))}</h3>
+        <label class="pb-rank">
+          <input
+            type="checkbox"
+            class="toggle toggle-primary toggle-sm"
+            checked={Profile.ranked?(@profile, @kind)}
+            phx-click="shelf_ranked"
+            phx-value-kind={@kind}
+          /> Rank them 1 to {Profile.top()}
+        </label>
+        <button type="button" phx-click="pick_open" phx-value-kind={@kind} class="pb-pill">
+          <.icon name="hero-squares-plus-micro" class="h-4 w-4" />
+          {if @kind == :manga, do: "Choose from read", else: "Choose from watched"}
+        </button>
+        <span class="pb-sp"></span>
+        <button type="button" phx-click="shelf_edit" phx-value-kind={@kind} class="pb-pill pb-dark">
+          <.icon name="hero-check-micro" class="h-4 w-4" /> Done
+        </button>
+      </div>
+      <ul
+        id={"shelf-#{@kind}"}
+        phx-hook="SortableGrid"
+        data-sortable-event="shelf_reorder"
+        data-sortable-scope-kind={@kind}
+        class="pb-editgrid"
       >
-        <span class="pic">
-          <img
-            :if={it.poster}
-            src={Roki.Images.local(it.poster)}
-            srcset={Roki.Images.srcset(it.poster)}
-            sizes="128px"
-            alt=""
-            loading="lazy"
-            decoding="async"
-          />
-          <b :if={@ranked? and it[:position]} class="rank">#{it.position}</b>
-        </span>
-        <span class="t">{it.title}</span>
-      </a>
-    </div>
+        <li
+          :for={i <- @favorites[@kind] || []}
+          id={"fav-#{@kind}-#{i.type || "mal"}-#{i.id || i.mal_id}"}
+          data-id={"#{i.type || "mal"}:#{i.id || i.mal_id}"}
+          class="sortable-item cursor-grab touch-none select-none active:cursor-grabbing"
+        >
+          <div class="pb-editposter">
+            <img :if={i.poster} src={Roki.Images.local(i.poster)} alt={i.title} draggable="false" />
+            <span :if={!i.poster} class="pb-notitle">{i.title}</span>
+            <span :if={Profile.ranked?(@profile, @kind)} class="pb-rankbadge">#{i.position}</span>
+            <button
+              type="button"
+              phx-click="shelf_remove"
+              phx-value-key={"#{i.type || "mal"}:#{i.id || i.mal_id}"}
+              class="pb-x"
+              aria-label={"Take #{i.title} off the shelf"}
+            >
+              ×
+            </button>
+          </div>
+        </li>
+        <li :for={_ <- 1..places_left(@favorites, @kind)//1}>
+          <button type="button" phx-click="pick_open" phx-value-kind={@kind} class="pb-addslot">
+            <.icon name="hero-plus" class="h-5 w-5" /><span>Add</span>
+          </button>
+        </li>
+      </ul>
+    </section>
     """
   end
 

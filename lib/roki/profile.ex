@@ -13,6 +13,7 @@ defmodule Roki.Profile do
   alias Roki.{Repo, TTLCache}
 
   @bio_max 600
+  @shapes ~w(sphere heart ring star cycle off)
   @history_ttl_s 5 * 60
   @ratings_every_s 3600
 
@@ -23,7 +24,8 @@ defmodule Roki.Profile do
     show_history: true,
     show_ratings: true,
     ratings_synced_at: nil,
-    ranked: []
+    ranked: [],
+    shape: "sphere"
   }
 
   # ── who ───────────────────────────────────────────────────────────
@@ -41,10 +43,10 @@ defmodule Roki.Profile do
     {:ok, bin} = Ecto.UUID.dump(uuid)
 
     case Repo.query!(
-           "select bio, banner, public, show_history, show_ratings, ratings_synced_at, ranked from roki_profiles where user_uuid = $1",
+           "select bio, banner, public, show_history, show_ratings, ratings_synced_at, ranked, shape from roki_profiles where user_uuid = $1",
            [bin]
          ) do
-      %{rows: [[bio, banner, _public, _history, _ratings, synced, ranked]]} ->
+      %{rows: [[bio, banner, _public, _history, _ratings, synced, ranked, shape]]} ->
         %{
           user_uuid: uuid,
           bio: bio || "",
@@ -53,7 +55,8 @@ defmodule Roki.Profile do
           show_history: true,
           show_ratings: true,
           ratings_synced_at: synced,
-          ranked: ranked || []
+          ranked: ranked || [],
+          shape: if(shape in @shapes, do: shape, else: "sphere")
         }
 
       _ ->
@@ -97,6 +100,27 @@ defmodule Roki.Profile do
       {:ok, get(uuid)}
     end
   end
+
+  @doc "The shapes the watched posters can make behind the profile (cycle: each in turn)."
+  def shapes, do: @shapes
+
+  @doc "The owner's choice of shape. `{:ok, profile}` or `{:error, :unknown_shape}`."
+  def set_shape(uuid, shape) when is_binary(uuid) and shape in @shapes do
+    {:ok, bin} = Ecto.UUID.dump(uuid)
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    Repo.query!(
+      """
+      insert into roki_profiles (user_uuid, shape, inserted_at, updated_at) values ($1, $2, $3, $3)
+      on conflict (user_uuid) do update set shape = excluded.shape, updated_at = excluded.updated_at
+      """,
+      [bin, shape, now]
+    )
+
+    {:ok, get(uuid)}
+  end
+
+  def set_shape(_uuid, _shape), do: {:error, :unknown_shape}
 
   defp bool(true), do: true
   defp bool("true"), do: true

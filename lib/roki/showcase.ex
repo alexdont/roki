@@ -35,6 +35,37 @@ defmodule Roki.Showcase do
     end)
   end
 
+  @doc """
+  A page of what this person watched, newest first, for the profile's wall and its poster shape:
+  `%{items: [%{type, id, title, poster, thumb, at, score, href}], total}` — `poster` the site's copy
+  for the wall, `thumb` a 92px copy for the shape.
+  """
+  def history_page(uuid, scores, offset, limit) when is_binary(uuid) do
+    all =
+      uuid
+      |> Profile.history()
+      |> Enum.filter(&(&1.type in ["movie", "tv"] and is_integer(&1.id) and is_binary(&1.poster)))
+
+    items =
+      all
+      |> Enum.drop(max(offset, 0))
+      |> Enum.take(min(max(limit, 1), 400))
+      |> Enum.map(fn i ->
+        %{
+          type: i.type,
+          id: i.id,
+          title: i.title,
+          poster: Roki.Images.local(i.poster),
+          thumb: Roki.Images.local(Regex.replace(~r"/w\d+/", i.poster, "/w92/")),
+          at: i.at,
+          score: Map.get(scores || %{}, {i.type, i.id}),
+          href: "/title/#{i.type}/#{i.id}"
+        }
+      end)
+
+    %{items: items, total: length(all)}
+  end
+
   @doc "The favourites as the showcase draws them: each with its score and the link to its page."
   def favorites(favs, scores) when is_map(favs) do
     Map.new(favs, fn {kind, list} ->

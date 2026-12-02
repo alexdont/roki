@@ -32,6 +32,7 @@ export function keep(from, to) {
   // server sends and REMOVES every other `data-*`: so any re-render of the page (a track arriving, the
   // address updating) wiped `data-peek`, and Peek was off until it was switched off and on again.
   // The profile's showcase: the view this device chose and whether its 3D is drawn (ProfileShowcase).
+  if (from.id === "board" && from.dataset.drawn) to.dataset.drawn = from.dataset.drawn
   if (from.id === "showcase") {
     if (from.dataset.view) to.dataset.view = from.dataset.view
     if (from.classList.contains("is-3d")) to.classList.add("is-3d")
