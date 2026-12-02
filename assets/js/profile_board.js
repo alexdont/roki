@@ -364,7 +364,7 @@ export const ProfileBoard = {
       if (this.monthsBox.querySelector(`[data-m="${this.shown}"]`)) continue
       this.monthsBox.insertAdjacentHTML("beforeend", `<div class="pb-month" data-m="${this.shown}">${esc(label)} <span class="pb-mono">${list.length}</span></div>
         <div class="pb-grid">${list.map((t) => `<a href="${esc(t.href)}" data-phx-link="redirect" data-phx-link-state="push" data-si="${t.si}" style="--tilt:${((rnd() * 2 - 1) * 2).toFixed(2)}deg">
-          ${(() => { const wide = t.scene && rnd() < 0.3; return `<img src="${esc(wide ? t.scene : t.poster)}" alt="${esc(t.title)}" loading="lazy" decoding="async" width="${wide ? 500 : 342}" height="${wide ? 281 : 513}" style="width:100%;height:auto;aspect-ratio:${wide ? "16/9" : "2/3"};object-fit:cover">` })()}${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : ""}</a>`).join("")}</div>`)
+          <img src="${esc(t.poster)}" alt="${esc(t.title)}" loading="lazy" decoding="async" width="342" height="513" style="width:100%;height:auto;aspect-ratio:2/3;object-fit:cover">${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : ""}</a>`).join("")}</div>`)
       this.awaitTiles([...this.monthsBox.lastElementChild.children])
       this.dealIn([...this.monthsBox.lastElementChild.children].filter((a) => !a.classList.contains("pb-await")))
     }
