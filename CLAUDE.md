@@ -455,6 +455,15 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   banner on a wide screen, to the middle at full size by the wall. Each wall tile coming into view
   takes its poster out of the shape (it lights up and pops), and the tile itself flies — its journey
   added to its own transform (`composite: "add"`), so it ends exactly in place with nothing to swap.
+- **Alive** (from the lab): the cluster leans towards the pointer; cards tip in 3D with a glare; a
+  card, the name, a note or a floating thing can be picked up and thrown (it springs home; by a
+  finger only the small ones); numbers count up and posters are dealt in as they come into view;
+  the 7.3 disc turns over to each kind's average (`data-avgs`) and the hours card to other ways of
+  saying it. Their state lives in a style and the `pb-live` class, kept over patches by polish.js
+  `keep`. Logos and scenes float between the sections (`#pb-loose`, `Roki.Showcase.decor/3` with
+  the owner's TMDB access), each placed in a free spot. A poster or a tile tapped opens over a veil
+  (`#pb-veil`, details from `item_details`) — caught on the window in the capture phase, before the
+  site's own poster-link handling. The lab's depth on scroll was left out on purpose (smoothness).
 - The 3D/Simple showcase (`profile_showcase.js`, `/vendor/profile3d.js`) and the comments are no
   longer on the page; their files stay.
 

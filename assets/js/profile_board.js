@@ -26,11 +26,16 @@ export const ProfileBoard = {
     this.drawFavs()
     this.startWall()
     this.handleEvent("pb:shape", ({ shape }) => this.setShape(shape))
+    this.alive2()
+    this.decorSig = null; this.drawDecor()
+    this.veilSetup()
   },
   updated() {
     // The favourites may have changed (a shelf edited); the name's colour follows the theme.
     const sig = this.el.dataset.favorites
     if (sig !== this.favSig) this.drawFavs()
+    if (this.el.dataset.decor !== this.decorSig) this.drawDecor()
+    this.liveScan()
     this.nameFx?.set({ ink: this.ink() })
   },
   destroyed() {
@@ -40,6 +45,206 @@ export const ProfileBoard = {
   },
 
   ink() { return getComputedStyle(this.el).getPropertyValue("--pb-ink").trim() || "#111" },
+
+
+  // ════ alive: pick up and throw, tilt and glare, the cluster's lean, counting up, dealing in,
+  //      the cards that turn over ═══════════════════════════════════════════════════════════════
+  alive2() {
+    this.fine = matchMedia("(pointer: fine)").matches
+    this.springs = new Set()
+    this.liveScan()
+    // The cluster leans towards the pointer, nearer things more.
+    const onMove = (e) => {
+      if (e.pointerType !== "mouse" || calm()) return
+      const cl = this.el.querySelector(".pb-cluster"); if (!cl) return
+      const r = cl.getBoundingClientRect(), x = (e.clientX - (r.left + r.width / 2)) / innerWidth, y = (e.clientY - (r.top + r.height / 2)) / innerHeight
+      for (const el of cl.children) { const z = { "pb-banner": 0.3, "pb-avg": 0.9, "pb-hours": 0.7, "pb-titles": 0.6, "pb-eps": 0.8 }[el.classList[0]] ?? 0.5
+        el.style.setProperty("--lx", `${(x * 30 * z).toFixed(1)}px`); el.style.setProperty("--ly", `${(y * 22 * z).toFixed(1)}px`) }
+    }
+    addEventListener("pointermove", onMove, { passive: true })
+    this.cleanups.push(() => removeEventListener("pointermove", onMove))
+    // Numbers count up the first time they are seen.
+    const nums = [...this.el.querySelectorAll(".pb-hours b, .pb-titles b, .pb-eps b, .pb-rated")]
+    const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); countUp(e.target) } }, { threshold: 0.4 })
+    for (const n of nums) io.observe(n)
+    this.cleanups.push(() => io.disconnect())
+    // The cards that turn over.
+    this.flips()
+  },
+  // Everything that lives: the cluster's pieces, the name, the two cards, the floating things.
+  liveScan() {
+    if (calm()) return
+    for (const el of this.el.querySelectorAll(".pb-cluster > *, #pb-namefx, .pb-rate, .pb-world, #pb-loose > *")) {
+      if (el._live) continue
+      el._live = true; el.classList.add("pb-live")
+      if (el.matches(".pb-cluster > *, #pb-namefx, #pb-loose > *")) this.grabbable(el)
+      if (this.fine) this.tilt(el)
+    }
+  },
+  // A 3D tip towards the pointer and a glare that follows it (a mouse; a finger has no hover).
+  tilt(el) {
+    el.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse" || el.classList.contains("pb-held")) return
+      const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, k = r.width > 300 ? 0.35 : 1
+      el.style.setProperty("--ry", `${((x - 0.5) * 14 * k).toFixed(2)}deg`); el.style.setProperty("--rx", `${((0.5 - y) * 12 * k).toFixed(2)}deg`)
+      el.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`); el.style.setProperty("--my", `${(y * 100).toFixed(1)}%`)
+    })
+    el.addEventListener("pointerleave", () => { el.style.setProperty("--rx", "0deg"); el.style.setProperty("--ry", "0deg") })
+  },
+  // Pick it up, throw it: it springs home. A mouse anywhere; a finger on the small ones only (the
+  // big ones let the page scroll).
+  grabbable(el) {
+    const small = el.matches(".pb-avg, .pb-eps, .pb-logo, #pb-namefx")
+    el.classList.add("pb-grab"); if (small) el.style.touchAction = "none"
+    const st = { x: 0, y: 0, vx: 0, vy: 0, el }
+    el.addEventListener("pointerdown", (e) => {
+      if ((e.pointerType !== "mouse" && !small) || e.button) return
+      e.preventDefault(); el.setPointerCapture(e.pointerId)
+      const start = { x: e.clientX - st.x, y: e.clientY - st.y }, last = { x: e.clientX, y: e.clientY, t: performance.now() }
+      let dist = 0, queued = false, sw = 0
+      el.classList.add("pb-held"); el.style.setProperty("--lift", "1.06"); this.springs.delete(st)
+      const write = () => { queued = false; sw += (Math.max(-12, Math.min(12, st.vx * 0.8)) - sw) * 0.35
+        el.style.setProperty("--gx", `${st.x.toFixed(1)}px`); el.style.setProperty("--gy", `${st.y.toFixed(1)}px`); el.style.setProperty("--sw", `${sw.toFixed(2)}deg`) }
+      const move = (ev) => {
+        st.x = ev.clientX - start.x; st.y = ev.clientY - start.y; dist = Math.max(dist, Math.hypot(st.x, st.y))
+        const now = performance.now(), dt = Math.max(8, now - last.t)
+        st.vx = st.vx * 0.5 + ((ev.clientX - last.x) / dt * 16) * 0.5; st.vy = st.vy * 0.5 + ((ev.clientY - last.y) / dt * 16) * 0.5; last.x = ev.clientX; last.y = ev.clientY; last.t = now
+        if (!queued) { queued = true; requestAnimationFrame(write) }
+      }
+      const up = () => {
+        el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up)
+        el.classList.remove("pb-held"); el.style.setProperty("--lift", "1"); el._dragged = dist > 6
+        this.springs.add(st); this.kickSprings()
+      }
+      el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up)
+    })
+    el.addEventListener("click", (e) => { if (el._dragged) { e.stopPropagation(); e.preventDefault(); el._dragged = false } }, true)
+  },
+  kickSprings() {
+    if (this.springing2) return
+    this.springing2 = true
+    const tick = () => {
+      let busy = false
+      for (const st of this.springs) {
+        st.vx += -st.x * 0.12; st.vy += -st.y * 0.12; st.vx *= 0.78; st.vy *= 0.78; st.x += st.vx; st.y += st.vy
+        st.el.style.setProperty("--gx", `${st.x.toFixed(1)}px`); st.el.style.setProperty("--gy", `${st.y.toFixed(1)}px`); st.el.style.setProperty("--sw", `${(st.vx * 0.6).toFixed(2)}deg`)
+        if (Math.abs(st.x) + Math.abs(st.y) + Math.abs(st.vx) + Math.abs(st.vy) < 0.3) { this.springs.delete(st); for (const v of ["--gx", "--gy"]) st.el.style.setProperty(v, "0px"); st.el.style.setProperty("--sw", "0deg") } else busy = true
+      }
+      if (busy && this.alive) requestAnimationFrame(tick); else this.springing2 = false
+    }
+    requestAnimationFrame(tick)
+  },
+  // The 7.3 disc shows each kind's average in turn; the hours card, other ways of saying it.
+  flips() {
+    const flip = (el, draw) => { if (el._dragged) return; el.animate([{ transform: "perspective(600px) rotateY(0deg)" }, { transform: "perspective(600px) rotateY(90deg)", offset: 0.5 }, { transform: "perspective(600px) rotateY(0deg)" }], { duration: 500, easing: "ease", composite: "add" }); setTimeout(draw, 250) }
+    this.el.addEventListener("click", (e) => {
+      const avg = e.target.closest(".pb-avg")
+      if (avg) {
+        let A = []; try { A = JSON.parse(this.el.dataset.avgs || "[]") } catch {}
+        if (A.length < 2) return
+        this.ai = ((this.ai ?? 0) + 1) % A.length
+        return flip(avg, () => { const [v, l] = A[this.ai]; avg.querySelector("b").textContent = v; avg.querySelector(".pb-mono").textContent = l })
+      }
+      const hrs = e.target.closest(".pb-hours")
+      if (hrs) {
+        const H = +this.el.dataset.hours, E = +this.el.dataset.episodes, Fm = +this.el.dataset.films
+        if (!H) return
+        const t = (n) => Math.round(n).toLocaleString("en-US")
+        const facts = [null, `${t(H / 24)} whole days — ${(H / 24 / 365).toFixed(2)} years of watching`, `≈ ${t(H / 2)} films of two hours`, E ? `${t(E)} episodes${Fm ? `, ${t(Fm)} films` : ""}` : null].filter((x, i) => i === 0 || x)
+        this.hi = ((this.hi ?? 0) + 1) % facts.length
+        this.hoursHTML ??= hrs.innerHTML
+        return flip(hrs, () => { hrs.innerHTML = facts[this.hi] ? `<div class="pb-mono">hours watched · ${t(H)}</div><div class="pb-facts">${esc(facts[this.hi])}</div><span>tap for more</span>` : this.hoursHTML })
+      }
+    })
+  },
+
+  // ════ what floats between the sections ════════════════════════════════════════════════════════
+  drawDecor() {
+    this.decorSig = this.el.dataset.decor
+    const layer = this.el.querySelector("#pb-loose"); if (!layer) return
+    let D = []; try { D = JSON.parse(this.decorSig || "[]") } catch {}
+    if (!D.length || calm()) { layer.innerHTML = ""; return }
+    const rnd = seeded(7), logos = D.filter((d) => d.logo), scenes = D.filter((d) => d.scene)
+    const pieces = []
+    for (let i = 0; i < 4; i++) {
+      if (logos[i]) pieces.push(`<a class="pb-logo" href="${esc(logos[i].href)}" data-phx-link="redirect" data-phx-link-state="push" style="--r:${((rnd() * 2 - 1) * 10).toFixed(1)}deg"><img src="${esc(logos[i].logo)}" alt="${esc(logos[i].title || "")}" draggable="false"></a>`)
+      const sc = scenes[i + 1] || scenes[i]
+      if (sc && i < 3) pieces.push(`<a class="pb-scene" href="${esc(sc.href)}" data-open="${esc(sc.type)}:${sc.id}" data-phx-link="redirect" data-phx-link-state="push" style="--r:${((rnd() * 2 - 1) * 6).toFixed(1)}deg"><div class="pb-shot"><img src="${esc(sc.scene)}" alt="" draggable="false"></div><span class="pb-pill pb-tag">${esc(sc.title || "")}</span></a>`)
+    }
+    layer.innerHTML = pieces.join("")
+    for (const img of layer.querySelectorAll(".pb-logo img")) img.complete && img.naturalWidth ? judgeLogo(img) : img.addEventListener("load", () => judgeLogo(img), { once: true })
+    this.liveScan()
+    const place = () => this.placeDecor()
+    place(); requestAnimationFrame(place)
+    if (!this.decorRO) {
+      let t = 0; this.decorRO = new ResizeObserver(() => { clearTimeout(t); t = setTimeout(place, 150) }); this.decorRO.observe(this.el)
+      this.cleanups.push(() => this.decorRO.disconnect())
+    }
+  },
+  // Each piece tries spots between the sections (sides first, then nearer the middle, higher and lower)
+  // and keeps the first that touches no content and no other piece; with none free it is left out.
+  placeDecor() {
+    const layer = this.el.querySelector("#pb-loose"); if (!layer) return
+    const base = layer.getBoundingClientRect(), W = base.width
+    const content = [...this.el.querySelectorAll(".pb-me > *, .pb-cluster > *, .pb-head h2, .pb-head .pb-editkinds, .pb-head .pb-mono, .pb-favpanel, .pb-editor, .pb-empty, .pb-rate, .pb-world, .pb-month, .pb-grid > a, .pb-msg")]
+      .filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect())
+    // The bands between the sections: from the bottom of one to the top of the next.
+    const marks = [...this.el.querySelectorAll(".pb-hero, .pb-head, .pb-favpanel, .pb-duo")].map((e) => e.getBoundingClientRect())
+    const bands = []
+    for (let i = 0; i < marks.length - 1; i++) bands.push([marks[i].bottom - base.top - 160, marks[i + 1].top - base.top + 40])
+    const taken = [], pad = 16
+    const clear = (r) => [...content, ...taken].every((c) => r.right + pad < c.left || r.left - pad > c.right || r.bottom + pad < c.top || r.top - pad > c.bottom)
+    let bi = 0
+    for (const el of layer.children) {
+      el.style.display = ""
+      const w = el.offsetWidth, h = el.offsetHeight
+      let ok = false
+      for (let t = 0; t < bands.length && !ok; t++) {
+        const [y0, y1] = bands[(bi + t) % bands.length]
+        for (let y = y1 - h; y >= y0 && !ok; y -= 14) for (const fx of [0.02, 0.98, 0.15, 0.85, 0.3, 0.7, 0.45, 0.55]) {
+          const x = fx * Math.max(0, W - w), r = { left: base.left + x, right: base.left + x + w, top: base.top + y, bottom: base.top + y + h }
+          if (clear(r)) { el.style.left = `${x}px`; el.style.top = `${y}px`; taken.push(r); ok = true; bi = (bi + t + 1) % bands.length; break }
+        }
+      }
+      if (!ok) el.style.display = "none"
+    }
+  },
+
+  // ════ the opened view: a poster or a tile tapped comes forward with what it is ═════════════════
+  veilSetup() {
+    const veil = this.el.querySelector("#pb-veil"); if (!veil) return
+    const close = () => { veil.hidden = true; veil.innerHTML = "" }
+    veil.addEventListener("click", (e) => { if (e.target === veil || e.target.closest(".pb-vclose")) close() })
+    const onKey = (e) => { if (e.key === "Escape" && !veil.hidden) close() }
+    addEventListener("keydown", onKey); this.cleanups.push(() => removeEventListener("keydown", onKey))
+    // On the window in the capture phase: before the site's own handling of a poster link (the
+    // transition to the title page, LiveView's navigation) can see it.
+    const onTap = (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button || !this.el.contains(e.target)) return
+      const a = e.target.closest(".pb-grid > a, .pb-fp, .pb-scene"); if (!a) return
+      if (a._dragged) { a._dragged = false; e.preventDefault(); e.stopImmediatePropagation(); return }
+      e.preventDefault(); e.stopImmediatePropagation()
+      const href = a.getAttribute("href") || "", m = href.match(/^\/title\/(movie|tv)\/(\d+)/)
+      const img = a.querySelector("img"), title = img?.alt || a.getAttribute("title") || a.querySelector(".pb-fname, .pb-tag")?.textContent || ""
+      const pic = a.querySelector(".pb-shot img")?.src || img?.currentSrc || img?.src || ""
+      veil.innerHTML = `<div class="pb-one"><button type="button" class="pb-vclose" aria-label="Close">×</button><div class="pb-oneshot"><img src="${esc(pic)}" alt=""></div>
+        <div class="pb-card pb-oneinfo"><h3>${esc(title)}</h3><div class="pb-onemeta"></div><p class="pb-oneover">…</p><a class="pb-pill pb-dark" href="${esc(href)}" data-phx-link="redirect" data-phx-link-state="push">Open on Roki →</a></div></div>`
+      veil.hidden = false
+      const draw = (d) => {
+        if (veil.hidden) return
+        const meta = [d.year, (d.genres || []).slice(0, 3).join(", "), d.vote && `${Number(d.vote).toFixed(1)} TMDB`].filter(Boolean)
+        veil.querySelector(".pb-onemeta").textContent = meta.join(" · ")
+        const ov = d.overview || ""; veil.querySelector(".pb-oneover").textContent = ov.length > 280 ? ov.slice(0, 280) + "…" : ov
+        if (d.backdrop && !a.querySelector(".pb-shot")) veil.querySelector(".pb-oneshot img").src = d.backdrop.replace("/w1280/", "/w780/")
+      }
+      if (m) this.pushEvent("item_details", { type: m[1], id: +m[2] }, draw)
+      else if (href.startsWith("/manga/")) this.pushEvent("item_details", { type: "manga", href }, draw)
+      else draw({})
+    }
+    addEventListener("click", onTap, true); this.cleanups.push(() => removeEventListener("click", onTap, true))
+    // "Open on Roki" in the pop-up is a plain way there.
+    veil.addEventListener("click", (e) => { if (e.target.closest(".pb-oneinfo a")) veil.hidden = true })
+  },
 
   // ── the name ────────────────────────────────────────────────────────────────────────────────
   mountName() {
@@ -89,6 +294,7 @@ export const ProfileBoard = {
     const show = (k) => {
       track.classList.remove("pb-in"); void track.offsetWidth
       track.innerHTML = (sets[k] || mix).map(card).join(""); strip.scrollLeft = 0; track.classList.add("pb-in")
+      this.dealIn([...track.children])
       for (const b of stacks.children) b.setAttribute("aria-selected", String(b.dataset.kind === k))
       stacks.classList.toggle("pb-picked", k !== "mix")
     }
@@ -96,6 +302,17 @@ export const ProfileBoard = {
     show("mix")
     this.favDrift = drifter(strip, 26)
     this.cleanups.push(() => this.favDrift?.stop())
+  },
+
+  // Dealt in a few at a time as they come into view.
+  dealIn(els) {
+    if (calm()) return
+    this.dealIO ||= new IntersectionObserver((es) => {
+      let n = 0
+      for (const e of es) if (e.isIntersecting) { this.dealIO.unobserve(e.target)
+        e.target.animate([{ opacity: 0, transform: "scale(.9)" }, { opacity: 1, transform: "scale(1)" }], { duration: 600, delay: Math.min(n++, 8) * 55, easing: "cubic-bezier(.2,.9,.2,1.15)", fill: "backwards", composite: "add" }) }
+    }, { rootMargin: "0px 0px -6% 0px" })
+    for (const el of els) this.dealIO.observe(el)
   },
 
   // ── the wall, and the shape it is taken from ───────────────────────────────────────────────
@@ -139,6 +356,7 @@ export const ProfileBoard = {
         <div class="pb-grid">${list.map((t) => `<a href="${esc(t.href)}" data-phx-link="redirect" data-phx-link-state="push" data-si="${t.si}" style="--tilt:${((rnd() * 2 - 1) * 2).toFixed(2)}deg">
           ${(() => { const wide = t.scene && rnd() < 0.3; return `<img src="${esc(wide ? t.scene : t.poster)}" alt="${esc(t.title)}" loading="lazy" decoding="async" width="${wide ? 500 : 342}" height="${wide ? 281 : 513}" style="width:100%;height:auto;aspect-ratio:${wide ? "16/9" : "2/3"};object-fit:cover">` })()}${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : ""}</a>`).join("")}</div>`)
       this.awaitTiles([...this.monthsBox.lastElementChild.children])
+      this.dealIn([...this.monthsBox.lastElementChild.children].filter((a) => !a.classList.contains("pb-await")))
     }
     const loaded = this.months.slice(0, this.shown).reduce((n, [, l]) => n + l.length, 0)
     const c = this.el.querySelector("#pb-wallcount"); if (c) c.textContent = this.total ? `${loaded.toLocaleString("en-US")} of ${this.total.toLocaleString("en-US")}` : ""
@@ -297,3 +515,27 @@ function groupMonths(items) {
 }
 
 function seeded(seed) { let s = seed * 9301 + 49297; return () => (s = (s * 16807) % 2147483647) / 2147483647 }
+
+function countUp(el) {
+  if (calm()) return
+  const m = el.textContent.match(/[\d,]+/); if (!m) return
+  const to = +m[0].replace(/,/g, ""), pre = el.textContent.slice(0, m.index), post = el.textContent.slice(m.index + m[0].length)
+  if (!to) return
+  const t0 = performance.now(), dur = 1100 + Math.min(900, to / 8)
+  const step = (now) => { const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 4); el.textContent = pre + Math.round(to * e).toLocaleString("en-US") + post; if (p < 1) requestAnimationFrame(step) }
+  requestAnimationFrame(step)
+}
+
+// A logo nearly white (or nearly black) gets an edge to stand on.
+function judgeLogo(img) {
+  try {
+    const c = document.createElement("canvas"), w = (c.width = 48), h = (c.height = Math.max(8, Math.round(48 * img.naturalHeight / img.naturalWidth)))
+    const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h)
+    const d = g.getImageData(0, 0, w, h).data
+    let sum = 0, n = 0
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; n++ }
+    if (!n) return
+    const lum = sum / n, box = img.closest(".pb-logo")
+    box.classList.toggle("pb-pale", lum > 0.72); box.classList.toggle("pb-darkl", lum < 0.22)
+  } catch {}
+}

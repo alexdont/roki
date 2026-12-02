@@ -33,6 +33,12 @@ export function keep(from, to) {
   // address updating) wiped `data-peek`, and Peek was off until it was switched off and on again.
   // The profile's showcase: the view this device chose and whether its 3D is drawn (ProfileShowcase).
   if (from.id === "board" && from.dataset.drawn) to.dataset.drawn = from.dataset.drawn
+  // The board's living pieces: their lean, throw, tilt and flip live in the style and a class the
+  // hook sets; a patch keeps them.
+  if (from.classList && from.classList.contains("pb-live")) {
+    to.classList.add("pb-live"); if (from.classList.contains("pb-held")) to.classList.add("pb-held")
+    const st = from.getAttribute("style"); if (st != null) to.setAttribute("style", st)
+  }
   if (from.id === "showcase") {
     if (from.dataset.view) to.dataset.view = from.dataset.view
     if (from.classList.contains("is-3d")) to.classList.add("is-3d")

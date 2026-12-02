@@ -68,6 +68,62 @@ defmodule Roki.Showcase do
     %{items: items, total: length(all)}
   end
 
+  @doc """
+  What floats between the profile's sections: this person's own titles — favourites first (what they
+  chose to show), then what they watched lately — each with its logo (TMDB's, cached a day) and a
+  scene from it, the site's own copies. Films and shows only; up to `n`.
+  """
+  def decor(uuid, viewer \\ nil, n \\ 10) when is_binary(uuid) do
+    favs =
+      uuid
+      |> Profile.favorites()
+      |> Map.values()
+      |> Enum.flat_map(&Enum.take(&1, 4))
+      |> Enum.filter(&(&1[:type] in ["movie", "tv"] and is_integer(&1[:id])))
+      |> Enum.map(&{&1.type, &1.id})
+
+    recent =
+      uuid
+      |> Profile.history()
+      |> Enum.take(24)
+      |> Enum.filter(&(&1.type in ["movie", "tv"] and is_integer(&1.id)))
+      |> Enum.map(&{&1.type, &1.id})
+
+    (favs ++ recent)
+    |> Enum.uniq()
+    |> Enum.take(n * 2)
+    |> Task.async_stream(
+      fn {type, id} ->
+        stored =
+          case Roki.Titles.get(type, id) do
+            {:ok, t, _} -> t
+            _ -> %{}
+          end
+
+        logo = Roki.TitleLogo.for_title(type, id, viewer)
+
+        %{
+          type: type,
+          id: id,
+          title: stored[:title],
+          logo: logo && Roki.Images.local(logo),
+          scene:
+            stored[:backdrop] &&
+              Roki.Images.local(Regex.replace(~r"/w\d+/", stored[:backdrop], "/w500/")),
+          href: "/title/#{type}/#{id}"
+        }
+      end,
+      max_concurrency: 6,
+      timeout: 15_000,
+      on_timeout: :kill_task
+    )
+    |> Enum.flat_map(fn
+      {:ok, %{logo: l, scene: sc} = d} when is_binary(l) or is_binary(sc) -> [d]
+      _ -> []
+    end)
+    |> Enum.take(n)
+  end
+
   @doc "The favourites as the showcase draws them: each with its score and the link to its page."
   def favorites(favs, scores) when is_map(favs) do
     Map.new(favs, fn {kind, list} ->

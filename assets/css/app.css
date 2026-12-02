@@ -1881,3 +1881,46 @@ body.showcase-open { overflow: hidden; }
 .pb-dots i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pb-dot 1s ease-in-out infinite; } .pb-dots i:nth-child(2) { animation-delay: .15s; } .pb-dots i:nth-child(3) { animation-delay: .3s; }
 @keyframes pb-dot { 50% { translate: 0 -6px; opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .pb-face::before, .pb-dots i { animation: none; } }
+
+/* ── the board, alive (ported from the lab): one transform from parts set apart — the cluster's lean
+   (--lx/--ly), a throw (--gx/--gy, --lift), its sway (--sw), the hover's 3D tip (--rx/--ry). ── */
+#board .pb-live { transform: translate(var(--lx, 0px), var(--ly, 0px)) translate(var(--gx, 0px), var(--gy, 0px)) perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) rotate(var(--sw, 0deg)) scale(var(--lift, 1)); }
+/* Held: a flat move (no 3D plane, no filter) — smooth under the finger — and above everything. */
+#board .pb-live.pb-held { z-index: 70 !important; cursor: grabbing; transform: translate3d(calc(var(--lx, 0px) + var(--gx, 0px)), calc(var(--ly, 0px) + var(--gy, 0px)), 0) rotate(var(--sw, 0deg)) scale(var(--lift, 1)); }
+#board .pb-me:has(.pb-held), #board .pb-hero:has(.pb-held) { z-index: 30; }
+#board .pb-hero:has(#pb-namefx.pb-held) .pb-cluster { z-index: 0; }
+#board .pb-grab { cursor: grab; touch-action: pan-y; }
+/* The glare: a soft light following the pointer across a card. */
+#board .pb-live.pb-card::after, #board .pb-live.pb-note::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgb(255 255 255 / .55), transparent 55%); mix-blend-mode: soft-light; }
+#board .pb-live.pb-card:hover::after, #board .pb-live.pb-note:hover::after { opacity: 1; }
+#board .pb-avg, #board .pb-hours { cursor: pointer; }
+.pb-facts { font: 600 15px/1.25 Outfit, sans-serif; min-height: 2.5em; margin: 4px 0; }
+
+/* What floats between the sections: under the content, each in a free spot (placed by the hook). */
+#pb-loose { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: clip; }
+.pb-wrap > :not(#pb-loose) { position: relative; z-index: 1; }
+#pb-loose > * { position: absolute; pointer-events: auto; rotate: var(--r, 0deg); text-decoration: none; }
+.pb-logo { width: 150px; } .pb-logo img { width: 100%; display: block; filter: drop-shadow(0 12px 14px rgb(0 0 0 / .3)); }
+.pb-logo.pb-pale img { filter: drop-shadow(0 0 1px rgb(0 0 0 / .85)) drop-shadow(0 0 3px rgb(0 0 0 / .45)) drop-shadow(0 12px 14px rgb(0 0 0 / .3)); }
+[data-theme="dark"] .pb-logo.pb-darkl img { filter: drop-shadow(0 0 1px rgb(255 255 255 / .8)) drop-shadow(0 0 6px rgb(255 255 255 / .25)) drop-shadow(0 12px 14px rgb(0 0 0 / .5)); }
+.pb-logo:hover img { animation: pb-wiggle .5s ease-in-out; }
+@keyframes pb-wiggle { 25% { rotate: -6deg; } 75% { rotate: 5deg; } }
+.pb-scene { width: 220px; } .pb-shot { aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; box-shadow: var(--pb-shadow); }
+.pb-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pb-tag { position: absolute; right: -10px; bottom: 12px; }
+@media (max-width: 899px) { .pb-scene { width: 150px; } .pb-logo { width: 110px; } }
+
+/* The opened view: a title brought forward over a soft veil. */
+#pb-veil { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgb(0 0 0 / .32); padding: 16px; }
+#pb-veil[hidden] { display: none; }
+.pb-one { position: relative; width: min(92vw, 460px); animation: pb-deal .45s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes pb-deal { from { opacity: 0; transform: translateY(26px) scale(.94) rotate(-2deg); } }
+.pb-oneshot { aspect-ratio: 16 / 10; border-radius: 20px; overflow: hidden; box-shadow: var(--pb-shadow); rotate: -1.5deg; background: #222; }
+.pb-oneshot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pb-oneinfo { margin-top: 14px; padding: 16px 18px; color: var(--pb-ink); }
+.pb-oneinfo h3 { margin: 0; font: 800 24px/1.1 Outfit, sans-serif; letter-spacing: -.02em; }
+.pb-onemeta { color: var(--pb-dim); font-size: 13px; margin-top: 4px; }
+.pb-oneover { margin: 10px 0 12px; font-size: 14px; }
+.pb-vclose { position: absolute; right: -8px; top: -12px; z-index: 2; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #111; color: #fff; font-size: 20px; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { #board .pb-live { transform: none; } }

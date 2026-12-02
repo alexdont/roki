@@ -102,6 +102,7 @@ defmodule RokiWeb.ProfileLive do
     |> start_async(:watched, fn -> Profile.counts(uuid) end)
     |> start_async(:ratings, fn -> Profile.rating_counts(uuid) end)
     |> start_async(:countries, fn -> Profile.country_counts(uuid) end)
+    |> start_async(:decor, fn -> Roki.Showcase.decor(uuid, uuid) end)
     |> start_async(:recent, fn ->
       scores = Profile.ratings(uuid)
       {scores, Roki.Showcase.recent(uuid, scores)}
@@ -482,6 +483,11 @@ defmodule RokiWeb.ProfileLive do
 
   def handle_async(:recent, _other, socket), do: {:noreply, assign(socket, :recent, [])}
 
+  def handle_async(:decor, {:ok, list}, socket) when is_list(list),
+    do: {:noreply, assign(socket, :decor, list)}
+
+  def handle_async(:decor, _other, socket), do: {:noreply, socket}
+
   def handle_async(:watched, _other, socket), do: {:noreply, socket}
 
   def handle_async(:ratings, {:ok, counts}, socket) when is_map(counts),
@@ -572,12 +578,20 @@ defmodule RokiWeb.ProfileLive do
         phx-hook="ProfileBoard"
         data-name={@username}
         data-shape={@profile.shape}
+        data-decor={Jason.encode!(assigns[:decor] || [])}
+        data-avgs={Jason.encode!(kind_avgs(@rating_counts))}
+        data-hours={@stats && @stats[:hours]}
+        data-episodes={@stats && @stats[:episodes]}
+        data-films={@kinds && @kinds[:films]}
         data-favorites={
           Jason.encode!(Roki.Showcase.favorites(shown_favorites(@favorites, @viewer), @scores))
         }
       >
         <canvas id="pb-shape" phx-update="ignore" aria-hidden="true"></canvas>
+        <div id="pb-veil" phx-update="ignore" hidden></div>
         <div class="pb-wrap">
+          <%!-- What floats between the sections (the hook places each in a free spot). --%>
+          <div id="pb-loose" phx-update="ignore" aria-hidden="true"></div>
           <section class="pb-hero">
             <div class="pb-me">
               <div class="pb-face"><.user_avatar user={@user} size="xl" /></div>
@@ -804,6 +818,17 @@ defmodule RokiWeb.ProfileLive do
   end
 
   defp avg_text(_counts), do: nil
+
+  # For the 7.3 disc that turns over: the average of each kind there is.
+  defp kind_avgs(counts) when is_map(counts) and counts != %{} do
+    r = Roki.Showcase.ratings(counts)
+
+    for {k, label} <- [{"all", "avg"}, {"movie", "films"}, {"tv", "shows"}, {"mal", "anime"}],
+        r[k],
+        do: [r[k].avg_text, label]
+  end
+
+  defp kind_avgs(_counts), do: []
 
   # Someone not signed in is not shown the manga shelf: its covers are fetched from the sources by
   # this site, and only for someone signed in.
