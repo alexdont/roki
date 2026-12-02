@@ -13,7 +13,7 @@ export const SHAPES = [["sphere", "Sphere"], ["heart", "Heart"], ["ring", "Ring"
 
 const K = 3                       // each poster bent over a K×K grid
 const VP = (K + 1) * (K + 1)      // vertices a poster
-const FILL = 0.965               // a poster covers this much of its cell (the seams: thin, the page shows through them)
+const FILL = 1                   // posters edge to edge: no seams, no page showing through
 
 // ── the solids ───────────────────────────────────────────────────────────────────────────────────
 // A 2D outline's radius per angle (sampled once), puffed into a solid.
@@ -33,7 +33,7 @@ const starR = radialTable((x, y) => {
   return Math.hypot(x, y) <= 0.5 + (1.05 - 0.5) * t
 })
 const SURF = {
-  sphere: { f: (lon, lat) => new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)), latMax: 1.35 },
+  sphere: { f: (lon, lat) => new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)), latMax: Math.PI / 2 },
   heart: { R: heartR, thick: 0.42, faces: true },
   star: { R: starR, thick: 0.34, faces: true },
   ring: { f: (u, v) => { const R = 0.78, r = 0.3; return new THREE.Vector3((R + r * Math.cos(v)) * Math.cos(u), (R + r * Math.cos(v)) * Math.sin(u), r * Math.sin(v)) }, torus: true },
@@ -50,23 +50,52 @@ function fix(counts, n) {
 // The puffed figures: upright posters in straight rows on the front and the back, each vertex lifted
 // off the plane by how far in from the outline it is (rounded like a cushion), the back mirrored so
 // its pictures read the right way round from behind.
+// The puffed figures: rows of upright posters on the front and the back, each row stretched to meet
+// the outline exactly (no ragged edge, no gaps), every vertex lifted off the plane by how far in from
+// the outline it is (rounded like a cushion), the back mirrored so it reads the right way round.
 function faces(S, n) {
-  const per = Math.ceil(n / 2), inside = (x, y) => Math.hypot(x, y) <= S.R(Math.atan2(y, x))
-  let lo = 0.02, hi = 0.6, cells = []
-  for (let k = 0; k < 28; k++) {
-    const w = (lo + hi) / 2, h = w * 1.5, got = []
-    for (let y = -1.2 + h / 2, row = 0; y < 1.2; y += h, row++) for (let x = -1.2 + w / 2 + (row % 2) * w / 2; x < 1.2; x += w) if (inside(x, y)) got.push([x, y, w, h])
-    if (got.length >= per) { lo = w; cells = got } else hi = w
+  const inside = (x, y) => Math.hypot(x, y) <= S.R(Math.atan2(y, x))
+  // The stretches of a row that are inside the figure at height y: [[x0, x1], …].
+  const spans = (y) => {
+    const out = []; let start = null
+    for (let i = 0; i <= 480; i++) { const x = -1.3 + i / 480 * 2.6, inn = inside(x, y)
+      if (inn && start === null) start = x; if (!inn && start !== null) { out.push([start, x]); start = null } }
+    if (start !== null) out.push([start, 1.3])
+    return out
   }
-  // The posters nearest the middle first, so the figure fills from its heart outwards.
-  cells.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))
+  let ys = -1.25, ye = 1.25
+  while (!spans(ys).length && ys < 0) ys += 0.005
+  while (!spans(ye).length && ye > 0) ye -= 0.005
+  const per = Math.ceil(n / 2)
+  // Rows by the poster's height; each row's stretches cut into posters of about the poster's width.
+  const plan = (w) => {
+    const h = w * 1.5, rows = Math.max(2, Math.round((ye - ys) / h)), rh = (ye - ys) / rows, cells = []
+    for (let r = 0; r < rows; r++) {
+      const y0 = ys + r * rh, y1 = y0 + rh, ym = (y0 + y1) / 2
+      for (const [a0, a1] of spans(ym)) cells.push({ y0, y1, mid: (a0 + a1) / 2, c: Math.max(1, Math.round((a1 - a0) / w)) })
+    }
+    return cells
+  }
+  let lo = 0.02, hi = 0.8, rows = plan(0.2)
+  for (let k = 0; k < 30; k++) { const w = (lo + hi) / 2, got = plan(w), tot = got.reduce((a, r) => a + r.c, 0); if (tot >= per) { lo = w; rows = got } else hi = w }
+  const counts = rows.map((r) => r.c); fix(counts, per); rows.forEach((r, i) => (r.c = counts[i]))
+  // A vertex's x: the same share of the row's stretch at its own height (the outline bends).
+  const stretchAt = (y, mid) => {
+    const sp = spans(y); if (!sp.length) return [mid, mid]
+    return sp.reduce((best, s) => Math.abs((s[0] + s[1]) / 2 - mid) < Math.abs((best[0] + best[1]) / 2 - mid) ? s : best)
+  }
   const lift = (x, y) => { const rr = Math.hypot(x, y) / Math.max(0.05, S.R(Math.atan2(y, x))); return S.thick * Math.sqrt(Math.max(0, 1 - Math.min(1, rr) ** 2.2)) }
-  const V = new Float32Array(n * VP * 3)
+  const front = []
+  for (const r of rows) for (let i = 0; i < r.c; i++) front.push([r, i])
+  // Nearest the middle first, so the figure fills from its heart outwards as posters go.
+  front.sort((A, B) => Math.abs((A[0].y0 + A[0].y1) / 2) + Math.abs(A[0].mid) - Math.abs((B[0].y0 + B[0].y1) / 2) - Math.abs(B[0].mid))
+  const V = new Float32Array(n * VP * 3), cache = new Map()
+  const ext = (y, mid) => { const k = y.toFixed(4) + "|" + mid.toFixed(3); if (!cache.has(k)) cache.set(k, stretchAt(y, mid)); return cache.get(k) }
   for (let t = 0; t < n; t++) {
-    const back = t >= per, [cx, cy, w, h] = cells[(back ? t - per : t) % cells.length]
-    const fw = w * FILL, fh = h * FILL
+    const back = t >= per, [r, i] = front[(back ? t - per : t) % front.length]
     for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) {
-      const x = cx - fw / 2 + fw * (back ? 1 - a / K : a / K), y = cy - fh / 2 + fh * (b / K), z = lift(x, y) + 0.004
+      const y = r.y0 + (r.y1 - r.y0) * (b / K), [x0, x1] = ext(y, r.mid), f = (i + (back ? 1 - a / K : a / K)) / r.c
+      const x = x0 + (x1 - x0) * f, z = lift(x, y) + 0.003
       V.set([x, y, back ? -z : z], (t * VP + b * (K + 1) + a) * 3)
     }
   }
@@ -89,7 +118,7 @@ function layout(name, n) {
       let L = 0, p0 = S.f(0, lat); for (let i = 1; i <= 48; i++) { const p = S.f(i / 48 * Math.PI * 2, lat); L += p.distanceTo(p0); p0 = p }
       return L
     })
-    const tot = lens.reduce((a, b) => a + b, 0), counts = lens.map((l) => Math.max(1, Math.round(n * l / tot)))
+    const tot = lens.reduce((a, b) => a + b, 0), counts = lens.map((l) => Math.max(3, Math.round(n * l / tot)))
     fix(counts, n)
     counts.forEach((c, j) => {
       const l0 = -lm + j / bands * 2 * lm, l1 = -lm + (j + 1) / bands * 2 * lm, off = (j % 2) * 0.5
@@ -140,7 +169,9 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
   const geo = new THREE.BufferGeometry()
   geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx)
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: tex }, uOpacity: { value: 1 }, uMidZ: { value: -6 }, uRad: { value: 1 } }, transparent: true, side: THREE.DoubleSide,
+    // Drawn solid (the far side hidden behind the near, not showing through it); see-through only while
+    // it fades away at the end.
+    uniforms: { map: { value: tex }, uOpacity: { value: 1 }, uMidZ: { value: -6 }, uRad: { value: 1 } }, transparent: false, depthWrite: true, side: THREE.DoubleSide,
     vertexShader: `varying vec2 vUv; varying vec3 vView; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = mv.xyz; gl_Position = projectionMatrix * mv; }`,
     // Lit softly from the upper left by the surface's own facing (from the view-space derivatives).
     // Darker than the pictures themselves (bright posters on the pale mesh were jarring), and darker
@@ -149,8 +180,9 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
       void main() {
         vec3 nrm = normalize(cross(dFdx(vView), dFdy(vView)));
         float lit = 0.78 + 0.3 * abs(dot(nrm, normalize(vec3(-0.45, 0.6, 0.65))));
+        // 0 at the nearest point, 0.5 at the middle's depth, 1 at the back.
         float back = clamp((uMidZ - vView.z) / (2.0 * uRad) + 0.5, 0.0, 1.0);
-        float shade = mix(0.62, 0.14, smoothstep(0.15, 0.95, back));
+        float shade = mix(0.72, 0.04, smoothstep(0.02, 0.62, back));
         vec4 c = texture2D(map, vUv);
         gl_FragColor = vec4(c.rgb * lit * shade, uOpacity);
         #include <colorspace_fragment>
@@ -219,6 +251,8 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
     // Where the shape's middle is from the camera, and how deep it is: the shading's front and back.
     mat.uniforms.uMidZ.value = group.position.z - camera.position.z; mat.uniforms.uRad.value = sc * 1.05
     mat.uniforms.uOpacity.value += (opacityT - mat.uniforms.uOpacity.value) * Math.min(1, dt * 3)
+    const see = mat.uniforms.uOpacity.value < 0.995
+    if (see !== mat.transparent) { mat.transparent = see; mat.needsUpdate = true }
     renderer.render(scene, camera)
   }
   raf = requestAnimationFrame(frame)
