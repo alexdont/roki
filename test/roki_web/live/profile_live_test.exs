@@ -53,7 +53,7 @@ defmodule RokiWeb.ProfileLiveTest do
     refute has_element?(view, "button", "Mostly anime.")
     view |> element("button", "Edit profile") |> render_click()
     assert has_element?(view, "#profile-form")
-    assert has_element?(view, "#profile-form a", "Change picture")
+    assert has_element?(view, ".pb-editpanel a", "Change picture")
     refute has_element?(view, "#profile-form input[name='profile[public]']")
 
     view |> form("#profile-form", profile: %{bio: "Mostly anime, some films."}) |> render_submit()
