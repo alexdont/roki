@@ -384,6 +384,7 @@
   .labshape { position: fixed; left: 128px; bottom: 16px; z-index: 90; display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: #111; box-shadow: 0 6px 20px rgb(0 0 0 / .25); }
   .labshape button { border: 0; background: none; color: #fff; font: 600 13px Outfit; height: 30px; min-width: 30px; padding: 0 9px; border-radius: 999px; cursor: pointer; opacity: .65; }
   .labshape button[aria-pressed="true"] { background: var(--acc); opacity: 1; }
+  .labshape .stylebtn { opacity: 1; border-left: 1px solid rgb(255 255 255 / .2); border-radius: 0 999px 999px 0; margin-left: 4px; font-size: 12px; }
   @media (max-width: 700px) { .labshape { bottom: 70px; } .labshape button span { display: none; } }
   /* On a phone the month bar fills the foot of the screen: the lab's button sits above it. */
   @media (max-width: 700px) { .opts-btn { bottom: 70px; } .opts { bottom: 118px; } }
@@ -476,7 +477,7 @@
 
 <script type="module">
   import { mountNameFx, NAME_FX } from "/lab/name-fx.js?v=7"
-  import { mountPosterShape, SHAPES } from "/lab/poster-shape.js?v=9"
+  import { mountPosterShape, SHAPES } from "/lab/poster-shape.js?v=11"
   // The header: its markup from the live page; it floats over the top like on the profile, crossing to
   // the frosted bar once the page scrolls (what polish.js does on the site).
   // In a shadow root with the site's stylesheet: the site's classes (.hero, .card…) and the lab's own
@@ -1054,9 +1055,10 @@
     ["wall", "Watched wall", [["masonry", "Masonry"], ["film", "Filmstrips"], ["contact", "Contact sheet"]]],
     ["motion", "Motion", [["calm", "Calm"], ["alive", "Alive"], ["wild", "Wild"]]],
     ["shape", "Poster shape", [...SHAPES, ["off", "Off"]]],
+    ["shapestyle", "Shape style", [["facing", "Facing (v2)"], ["wrapped", "Wrapped"]]],
   ]
   // alex's pick (2026-12-01; the name: dithered pixels on glass, 12-01): the default, and the first preset.
-  const YOURS = { table: "mesh", cards: "glass", name: "serif", hero: "scatter", fav: "mix", wall: "masonry", motion: "alive", namefx: "dither", nameground: "glass", shape: "sphere" }
+  const YOURS = { table: "mesh", cards: "glass", name: "serif", hero: "scatter", fav: "mix", wall: "masonry", motion: "alive", namefx: "dither", nameground: "glass", shape: "sphere", shapestyle: "facing" }
   const PRESETS = {
     "Yours": YOURS,
     "Light table": { table: "light", cards: "clean", name: "bold", hero: "scatter", fav: "fan", wall: "masonry", motion: "alive" },
@@ -1192,8 +1194,8 @@
   // eases to the middle of the screen as the page comes to Recently watched; each wall tile, coming
   // into view, takes its poster out of the shape — it flies from there to its place. The wall's end
   // leaves nothing to take: the shape is gone.
-  const shapeCv = document.getElementById("shape")
-  let shape = null, shapeOn = false
+  let shapeCv = document.getElementById("shape")
+  let shape = null, shapeOn = false, shapeStyle = null, shapeTaken = null
   const awaiting = new Set()
   // The owner's chooser (in Edit profile): one shape, or Mix.
   const ICON = { sphere: "●", heart: "♥", ring: "◯", star: "★", cycle: "✦" }
@@ -1201,15 +1203,32 @@
   shapeRow.innerHTML = SHAPES.map(([v, l]) => `<button type="button" data-shape="${v}">${ICON[v]} ${l}</button>`).join("") + `<button type="button" data-shape="off">Off</button>`
   shapeRow.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; picked.shape = b.dataset.shape; apply() })
   const labShape = document.getElementById("labShape")
-  labShape.innerHTML = [...SHAPES, ["off", "Off"]].map(([v, l]) => `<button type="button" data-shape="${v}" title="${l}">${ICON[v] || "⊘"}<span> ${l}</span></button>`).join("")
-  labShape.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; picked.shape = b.dataset.shape; apply() })
+  labShape.innerHTML = [...SHAPES, ["off", "Off"]].map(([v, l]) => `<button type="button" data-shape="${v}" title="${l}">${ICON[v] || "⊘"}<span> ${l}</span></button>`).join("") + `<button type="button" data-style="1" class="stylebtn"></button>`
+  labShape.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return
+    if (b.dataset.style) picked.shapestyle = (document.documentElement.dataset.shapestyle || "facing") === "facing" ? "wrapped" : "facing"
+    else picked.shape = b.dataset.shape
+    apply()
+  })
   function syncShape() {
-    for (const b of labShape.children) b.setAttribute("aria-pressed", String(b.dataset.shape === (document.documentElement.dataset.shape || "sphere")))
+    for (const b of labShape.querySelectorAll("[data-shape]")) b.setAttribute("aria-pressed", String(b.dataset.shape === (document.documentElement.dataset.shape || "sphere")))
+    labShape.querySelector(".stylebtn").textContent = (document.documentElement.dataset.shapestyle || "facing") === "facing" ? "v2 facing" : "v1 wrapped"
     for (const b of shapeRow.children) b.setAttribute("aria-pressed", String(b.dataset.shape === (document.documentElement.dataset.shape || "sphere")))
     const want = document.documentElement.dataset.shape || "sphere"
     if (want === "off") { shapeOn = false; for (const t of awaiting) t.classList.remove("await"); awaiting.clear(); return }
-    if (!shape) shape = mountPosterShape(shapeCv, { items: SHAPE_ITEMS.map((t) => ({ poster: (t.poster || "").replace("https://image.tmdb.org/t/p/w342", "/img/w92") })), shape: want })
-    else shape.setShape(want)
+    // The style is how the shape is built: a change of it builds it again (the posters taken off stay off).
+    const style = document.documentElement.dataset.shapestyle || "facing"
+    if (shape && shapeStyle !== style) {
+      const fresh = document.createElement("canvas"); fresh.id = "shape"; fresh.setAttribute("aria-hidden", "true"); shapeCv.replaceWith(fresh); shapeCv = fresh
+      const taken = [...document.querySelectorAll(".wall .grid > a[data-landed]")].map((a) => +a.dataset.si)
+      shape.destroy(); shape = null; shapeTaken = taken
+    }
+    if (!shape) {
+      shape = mountPosterShape(shapeCv, { items: SHAPE_ITEMS.map((t) => ({ poster: (t.poster || "").replace("https://image.tmdb.org/t/p/w342", "/img/w92") })), shape: want, mode: style })
+      shapeStyle = style
+      for (const i of shapeTaken || []) shape.pull(i)
+      placeShape()
+    } else shape.setShape(want)
     if (!shapeOn) { shapeOn = true; awaitTiles([...document.querySelectorAll(".wall .grid > a[data-si]")]) }
   }
   // A tile whose poster is still in the shape waits for it.

@@ -138,7 +138,69 @@ function layout(name, n) {
   return V
 }
 
-export function mountPosterShape(cv, { items, shape = "sphere" }) {
+// ── v2 "facing": every poster turned to the viewer, smaller where the surface turns away ────────────
+// A centre, an outward normal and a size per poster, spread evenly over the solid.
+function facingLayout(name, n) {
+  const C = new Float32Array(n * 3), N = new Float32Array(n * 3), W = new Float32Array(n)
+  const put = (t, c, nn, w) => { C.set([c.x, c.y, c.z], t * 3); N.set([nn.x, nn.y, nn.z], t * 3); W[t] = w }
+  if (name === "sphere") {
+    const ga = Math.PI * (3 - Math.sqrt(5)), w = Math.sqrt(4 * Math.PI / n / 1.5) * 1.32
+    for (let t = 0; t < n; t++) { const y = 1 - (t + 0.5) / n * 2, r = Math.sqrt(1 - y * y), a = t * ga, p = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r); put(t, p, p, w) }
+  } else if (name === "ring") {
+    const R = 0.78, r = 0.3, rows = Math.max(3, Math.round(Math.sqrt(n / 3.2))), lens = Array.from({ length: rows }, (_, j) => R + r * Math.cos((j + 0.5) / rows * Math.PI * 2))
+    const tot = lens.reduce((a, b) => a + b, 0), counts = lens.map((l) => Math.max(3, Math.round(n * l / tot))); fix(counts, n)
+    const w = Math.sqrt(4 * Math.PI * Math.PI * R * r / n / 1.5) * 1.32
+    let t = 0
+    counts.forEach((c, j) => { for (let i = 0; i < c && t < n; i++, t++) {
+      const u = (i + 0.5 + (j % 2) * 0.5) / c * Math.PI * 2, v = (j + 0.5) / rows * Math.PI * 2
+      const out = new THREE.Vector3(Math.cos(u) * Math.cos(v), Math.sin(u) * Math.cos(v), Math.sin(v))
+      put(t, new THREE.Vector3(Math.cos(u) * R, Math.sin(u) * R, 0).addScaledVector(out, r), out, w)
+    } })
+  } else {
+    // The heart and the star as puffed solids: the faces as an even grid (front and back), and the
+    // rim — the curved side where they meet — as bands of posters running round the outline, so the
+    // sides are covered as well as the faces. Each point on the surface, its normal from the slope.
+    const S = SURF[name], inside = (x, y) => Math.hypot(x, y) <= S.R(Math.atan2(y, x))
+    const rrOf = (x, y) => Math.hypot(x, y) / Math.max(0.05, S.R(Math.atan2(y, x)))
+    const lift = (x, y) => S.thick * Math.sqrt(Math.max(0, 1 - Math.min(1, rrOf(x, y)) ** 2.2))
+    const FACE = 0.86   // the faces' grid stops here (of the way to the outline); the rim bands take over
+    // The outline at a given share of the way out, as a polyline with its length.
+    const outline = (rr) => { const P = []; let L = 0; for (let i = 0; i <= 720; i++) { const a = i / 720 * Math.PI * 2, r = S.R(a) * rr, p = [Math.cos(a) * r, Math.sin(a) * r]; if (P.length) L += Math.hypot(p[0] - P.at(-1)[0], p[1] - P.at(-1)[1]); P.push(p) } return { P, L } }
+    // The rim's levels: heights on the side (as a share of the thickness) and how far out each is.
+    const LEVELS = [0.82, 0.5, 0.16, -0.16, -0.5, -0.82].map((zf) => ({ zf, rr: Math.pow(1 - zf * zf, 1 / 2.2) }))
+    const plan = (g) => {
+      const face = []
+      for (let y = -1.3, row = 0; y <= 1.3; y += g * 1.3, row++) for (let x = -1.3 + (row % 2) * g / 2; x <= 1.3; x += g) if (inside(x, y) && rrOf(x, y) < FACE) face.push([x, y])
+      const rim = []
+      LEVELS.forEach(({ zf, rr }, li) => {
+        const { P, L } = outline(Math.min(0.995, rr)), count = Math.max(8, Math.round(L / g)), step = L / count
+        let acc = 0, want = (li % 2) * step / 2, i = 1
+        for (let c = 0; c < count; c++) {
+          while (i < P.length && acc + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]) < want) { acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); i++ }
+          if (i >= P.length) break
+          rim.push([P[i][0], P[i][1], zf]); want += step
+        }
+      })
+      return { face, rim }
+    }
+    let lo = 0.01, hi = 0.5, best = plan(0.2)
+    for (let k = 0; k < 26; k++) { const g = (lo + hi) / 2, got = plan(g); if (got.face.length * 2 + got.rim.length >= n) { lo = g; best = got } else hi = g }
+    const g = lo, e = 0.004, pts = []
+    for (const [x, y] of best.face) { pts.push([x, y, 1]); pts.push([x, y, -1]) }
+    for (const [x, y, zf] of best.rim) pts.push([x, y, zf, true])
+    for (let t = 0; t < n; t++) {
+      const [x, y, zs, rim] = pts[t % pts.length]
+      const z = rim ? S.thick * zs : lift(x, y) * zs
+      const dx = (lift(x + e, y) - lift(x - e, y)) / (2 * e), dy = (lift(x, y + e) - lift(x, y - e)) / (2 * e)
+      const side = rim ? Math.sign(zs) || 1 : zs
+      const nn = rim ? new THREE.Vector3(x, y, 0).normalize().multiplyScalar(1).add(new THREE.Vector3(0, 0, zs * 0.9)).normalize() : new THREE.Vector3(-dx * side, -dy * side, side).normalize()
+      put(t, new THREE.Vector3(x, y, z), nn, g * 1.2)
+    }
+  }
+  return { C, N, W }
+}
+
+export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" }) {
   const n = items.length
   const renderer = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, powerPreference: "low-power" })
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75)); renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -196,7 +258,34 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
   let cur = get(curName).slice(), from = null, to = null, morphT = 1
   const alive = new Uint8Array(n).fill(1), gone = new Float32Array(n)
   let left = n, opacityT = 1
-  function go(name) { from = cur.slice(); to = get(name); morphT = 0; curName = name }
+  const facing = mode === "facing"
+  const fcache = {}, fget = (name) => (fcache[name] ||= facingLayout(name, n))
+  let F = facing ? (() => { const L = fget(curName); return { C: L.C.slice(), N: L.N.slice(), W: L.W.slice() } })() : null, Ffrom = null, Fto = null
+  function go(name) {
+    if (facing) { Ffrom = { C: F.C.slice(), N: F.N.slice(), W: F.W.slice() }; Fto = fget(name) } else { from = cur.slice(); to = get(name) }
+    morphT = 0; curName = name
+  }
+  // v2: the posters as flat cards square to the screen, at their surface points, each sized by how much
+  // the surface there faces the viewer (full in the middle, down to a quarter at the rim), so the
+  // outline stays crisp.
+  const camL = new THREE.Vector3(), rgtL = new THREE.Vector3(), upL = new THREE.Vector3(), inv = new THREE.Matrix4(), tv = new THREE.Vector3()
+  function billboards() {
+    group.updateMatrixWorld(); inv.copy(group.matrixWorld).invert()
+    camL.copy(camera.position).applyMatrix4(inv)
+    rgtL.set(1, 0, 0).transformDirection(camera.matrixWorld).transformDirection(inv)
+    upL.set(0, 1, 0).transformDirection(camera.matrixWorld).transformDirection(inv)
+    for (let t = 0; t < n; t++) {
+      const cx = F.C[t * 3], cy = F.C[t * 3 + 1], cz = F.C[t * 3 + 2]
+      tv.set(camL.x - cx, camL.y - cy, camL.z - cz).normalize()
+      const f = F.N[t * 3] * tv.x + F.N[t * 3 + 1] * tv.y + F.N[t * 3 + 2] * tv.z
+      const k = Math.min(1, Math.max(0, (f + 0.05) / 0.9)), sz = 0.26 + 0.74 * k * k * (3 - 2 * k)
+      const w = F.W[t] * sz * 0.5, h = w * 1.5, o = t * VP * 3
+      for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) {
+        const sx = (a / K) * 2 - 1, sy = (b / K) * 2 - 1, j = o + (b * (K + 1) + a) * 3
+        cur[j] = cx + rgtL.x * w * sx + upL.x * h * sy; cur[j + 1] = cy + rgtL.y * w * sx + upL.y * h * sy; cur[j + 2] = cz + rgtL.z * w * sx + upL.z * h * sy
+      }
+    }
+  }
   const center = (t, arr) => {
     let x = 0, y = 0, z = 0; const o = t * VP * 3
     for (let i = 0; i < VP; i++) { x += arr[o + i * 3]; y += arr[o + i * 3 + 1]; z += arr[o + i * 3 + 2] }
@@ -212,6 +301,7 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
     }
     geo.attributes.position.needsUpdate = true
   }
+  if (facing) billboards()
   write()
 
   let centerF = 0.36, centerT = 0.36, visH = 1, visW = 1
@@ -232,7 +322,14 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
     if (dirty) { tex.needsUpdate = true; dirty = false }
     if (cycling && now - t0 > 10000 + cycleAt) { cycleAt = now - t0; const names = ["sphere", "heart", "ring", "star"]; go(names[(names.indexOf(curName) + 1) % names.length]) }
     let changed = false
-    if (morphT < 1) {
+    if (facing && morphT < 1) {
+      morphT = Math.min(1, morphT + dt / 2.2)
+      for (let t = 0; t < n; t++) {
+        const d = (t / n) * 0.45, k = ease(Math.min(1, Math.max(0, (morphT - d) / (1 - 0.45))))
+        for (let c = 0; c < 3; c++) { F.C[t * 3 + c] = Ffrom.C[t * 3 + c] + (Fto.C[t * 3 + c] - Ffrom.C[t * 3 + c]) * k; F.N[t * 3 + c] = Ffrom.N[t * 3 + c] + (Fto.N[t * 3 + c] - Ffrom.N[t * 3 + c]) * k }
+        F.W[t] = Ffrom.W[t] + (Fto.W[t] - Ffrom.W[t]) * k
+      }
+    } else if (morphT < 1) {
       morphT = Math.min(1, morphT + dt / 2.2)
       // A wave across the posters: each a little later than the one before, so it reassembles.
       for (let t = 0; t < n; t++) {
@@ -242,12 +339,12 @@ export function mountPosterShape(cv, { items, shape = "sphere" }) {
       changed = true
     }
     for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 7); changed = true }
-    if (changed) write()
     group.rotation.y += dt * 0.22; group.rotation.x = Math.sin(now / 5200) * 0.16
     centerF += (centerT - centerF) * Math.min(1, dt * 4)
-    const sc = Math.min(visH * 0.3, visW * 0.38)
-    group.scale.setScalar(sc)
+    group.scale.setScalar(Math.min(visH * 0.3, visW * 0.38))
     group.position.set(0, (0.5 - centerF) * visH, 0)
+    if (facing) { billboards(); write() } else if (changed) write()
+    const sc = Math.min(visH * 0.3, visW * 0.38)
     // Where the shape's middle is from the camera, and how deep it is: the shading's front and back.
     mat.uniforms.uMidZ.value = group.position.z - camera.position.z; mat.uniforms.uRad.value = sc * 1.05
     mat.uniforms.uOpacity.value += (opacityT - mat.uniforms.uOpacity.value) * Math.min(1, dt * 3)
