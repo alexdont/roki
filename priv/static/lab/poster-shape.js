@@ -278,7 +278,9 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
       const cx = F.C[t * 3], cy = F.C[t * 3 + 1], cz = F.C[t * 3 + 2]
       tv.set(camL.x - cx, camL.y - cy, camL.z - cz).normalize()
       const f = F.N[t * 3] * tv.x + F.N[t * 3 + 1] * tv.y + F.N[t * 3 + 2] * tv.z
-      const k = Math.min(1, Math.max(0, (f + 0.05) / 0.9)), sz = 0.26 + 0.74 * k * k * (3 - 2 * k)
+      // Big in the body of the shape, fine at its outline (alex: the outline drawn by small pieces, the
+      // middle by large readable posters): 1.35× where it faces the viewer, down to 0.14× at the edge.
+      const k = Math.min(1, Math.max(0, (f - 0.08) / 0.84)), sz = 0.14 + 1.21 * Math.pow(k * k * (3 - 2 * k), 1.35)
       const w = F.W[t] * sz * 0.5, h = w * 1.5, o = t * VP * 3
       for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) {
         const sx = (a / K) * 2 - 1, sy = (b / K) * 2 - 1, j = o + (b * (K + 1) + a) * 3
@@ -339,7 +341,8 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
       changed = true
     }
     for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 7); changed = true }
-    group.rotation.y += dt * 0.22; group.rotation.x = Math.sin(now / 5200) * 0.16
+    // Slow: a turn about every 70 seconds.
+    group.rotation.y += dt * 0.09; group.rotation.x = Math.sin(now / 9000) * 0.12
     centerF += (centerT - centerF) * Math.min(1, dt * 4)
     group.scale.setScalar(Math.min(visH * 0.3, visW * 0.38))
     group.position.set(0, (0.5 - centerF) * visH, 0)
