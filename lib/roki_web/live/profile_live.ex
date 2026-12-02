@@ -149,6 +149,22 @@ defmodule RokiWeb.ProfileLive do
     end
   end
 
+  # A choice of how the page looks (the mesh, the name's effect and ground): saved at once, shown at once.
+  # (`choice`, not `value`: LiveView fills `value` from the button's own, empty, value.)
+  def handle_event(
+        "look_set",
+        %{"key" => key, "choice" => value},
+        %{assigns: %{owner?: true, uuid: uuid}} = socket
+      ) do
+    case Profile.set_look(uuid, key, value) do
+      {:ok, profile} ->
+        {:noreply, socket |> assign(profile: profile) |> push_event("pb:look", profile.look)}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   # The watched wall and the poster shape ask for the history a page at a time.
   def handle_event(
         "wall_page",
@@ -578,6 +594,9 @@ defmodule RokiWeb.ProfileLive do
         phx-hook="ProfileBoard"
         data-name={@username}
         data-shape={@profile.shape}
+        data-mesh={@profile.look["mesh"]}
+        data-namefx={@profile.look["namefx"]}
+        data-nameground={@profile.look["nameground"]}
         data-decor={Jason.encode!(assigns[:decor] || [])}
         data-avgs={Jason.encode!(kind_avgs(@rating_counts))}
         data-hours={@stats && @stats[:hours]}
@@ -637,31 +656,6 @@ defmodule RokiWeb.ProfileLive do
                 />
                 <.link navigate={"/u/#{@username}/watched"} class="pb-pill">See everything watched →</.link>
                 <.link :if={@owner?} navigate={"/u/#{@username}/stats"} class="pb-pill">Stats →</.link>
-              </div>
-              <%!-- The owner's choice of the shape behind the page (while editing). --%>
-              <div :if={@owner? and @editing?} class="pb-card pb-shapepick">
-                <div class="pb-mono">Background shape</div>
-                <div class="pb-row">
-                  <button
-                    :for={
-                      {v, label} <- [
-                        {"sphere", "● Sphere"},
-                        {"heart", "♥ Heart"},
-                        {"ring", "◯ Ring"},
-                        {"star", "★ Star"},
-                        {"cycle", "✦ Mix"},
-                        {"off", "Off"}
-                      ]
-                    }
-                    type="button"
-                    phx-click="shape_set"
-                    phx-value-shape={v}
-                    aria-pressed={to_string(@profile.shape == v)}
-                  >
-                    {label}
-                  </button>
-                </div>
-                <small>Made of what you watched, behind your profile. Everyone visiting sees the one you pick.</small>
               </div>
             </div>
 
@@ -1383,72 +1377,169 @@ defmodule RokiWeb.ProfileLive do
   # The owner's panel: the picture (PhoenixKit's own page changes it), the banner, the words.
   defp edit_panel(assigns) do
     ~H"""
-    <form
-      id="profile-form"
-      phx-submit="save"
-      phx-change="validate"
-      class="card space-y-4 bg-base-200 p-5"
-    >
-      <h2 class="text-lg font-semibold">Edit profile</h2>
-
-      <div class="flex flex-wrap items-center gap-4">
-        <.user_avatar user={@user} size="lg" />
-        <div class="space-y-1">
-          <span class="font-medium">Profile picture</span>
-          <p class="text-sm text-base-content/60">
-            Changed on your account page, which also has your name and password.
-          </p>
-        </div>
-        <a href={PhoenixKit.Utils.Routes.user_settings_path()} class="btn btn-sm sm:ml-auto">Change picture</a>
+    <section class="pb-card pb-editpanel" aria-label="Edit profile">
+      <div class="pb-ep-head">
+        <h2>Edit profile</h2>
+        <span class="pb-sp"></span>
+        <button type="button" phx-click="cancel" class="pb-pill pb-dark">
+          <.icon name="hero-check-micro" class="h-4 w-4" /> Done
+        </button>
       </div>
 
-      <label class="form-control w-full">
-        <span class="label-text mb-1 font-medium">About you</span>
-        <textarea
-          name="profile[bio]"
-          rows="3"
-          maxlength="600"
-          class="textarea textarea-bordered w-full"
-          placeholder="A few words, a favourite quote, what you are into…"
-        >{@profile.bio}</textarea>
-      </label>
+      <%!-- Saved as they are picked: how the page looks. --%>
+      <div class="pb-ep-grid">
+        <div class="pb-ep-sec">
+          <div class="pb-mono">Page background</div>
+          <div class="pb-ep-row">
+            <button
+              :for={m <- Profile.look_options()["mesh"]}
+              type="button"
+              phx-click="look_set"
+              phx-value-key="mesh"
+              phx-value-choice={m}
+              class={"pb-swatch pb-mesh-#{m}"}
+              aria-pressed={to_string(@profile.look["mesh"] == m)}
+            >
+              <span></span>{String.capitalize(m)}
+            </button>
+          </div>
+        </div>
 
-      <div class="space-y-2">
-        <span class="font-medium">Banner</span>
-        <p class="text-sm text-base-content/60">
-          A wide picture, 3:1 or so. It is resized to 1800 px across; anything up to 12 MB.
-        </p>
-        <div :if={@banner} class="flex items-center gap-3">
-          <img src={@banner} alt="" class="h-16 w-48 rounded object-cover" />
-          <button type="button" phx-click="remove_banner" class="btn btn-sm btn-ghost text-error">Remove</button>
+        <div class="pb-ep-sec">
+          <div class="pb-mono">Your name</div>
+          <div class="pb-ep-row">
+            <button
+              :for={
+                {v, label} <- [
+                  {"dither", "Pixels"},
+                  {"none", "Plain"},
+                  {"smear", "Colour smear"},
+                  {"dots", "Dot matrix"},
+                  {"halftone", "Halftone"},
+                  {"stripes", "Stripes"},
+                  {"ascii", "ASCII"},
+                  {"glitch", "Glitch"},
+                  {"morse", "Morse"}
+                ]
+              }
+              type="button"
+              phx-click="look_set"
+              phx-value-key="namefx"
+              phx-value-choice={v}
+              class="pb-chip"
+              aria-pressed={to_string(@profile.look["namefx"] == v)}
+            >
+              {label}
+            </button>
+          </div>
+          <div :if={@profile.look["namefx"] != "none"} class="pb-ep-row pb-ep-sub">
+            <span class="pb-ep-label">Behind it</span>
+            <button
+              :for={
+                {v, label} <- [{"glass", "Glass"}, {"own", "Its own colour"}, {"page", "Nothing"}]
+              }
+              type="button"
+              phx-click="look_set"
+              phx-value-key="nameground"
+              phx-value-choice={v}
+              class="pb-chip"
+              aria-pressed={to_string(@profile.look["nameground"] == v)}
+            >
+              {label}
+            </button>
+          </div>
         </div>
-        <.live_file_input
-          upload={@uploads.banner}
-          class="file-input file-input-bordered file-input-sm w-full max-w-md"
-        />
-        <div :for={entry <- @uploads.banner.entries} class="text-sm">
-          <span>{entry.client_name}</span>
-          <progress
-            class="progress progress-primary ml-2 inline-block w-40 align-middle"
-            value={entry.progress}
-            max="100"
-          ></progress>
-          <p :for={err <- upload_errors(@uploads.banner, entry)} class="text-error">
-            {upload_error(err)}
-          </p>
+
+        <div class="pb-ep-sec">
+          <div class="pb-mono">Background shape</div>
+          <div class="pb-ep-row">
+            <button
+              :for={
+                {v, label} <- [
+                  {"sphere", "● Sphere"},
+                  {"heart", "♥ Heart"},
+                  {"ring", "◯ Ring"},
+                  {"star", "★ Star"},
+                  {"cycle", "✦ Mix"},
+                  {"off", "Off"}
+                ]
+              }
+              type="button"
+              phx-click="shape_set"
+              phx-value-shape={v}
+              class="pb-chip"
+              aria-pressed={to_string(@profile.shape == v)}
+            >
+              {label}
+            </button>
+          </div>
+          <small>Made of what you watched, behind your profile.</small>
         </div>
-        <p :for={err <- upload_errors(@uploads.banner)} class="text-sm text-error">
-          {upload_error(err)}
-        </p>
+
+        <div class="pb-ep-sec">
+          <div class="pb-mono">Profile picture</div>
+          <div class="pb-ep-row pb-ep-pic">
+            <.user_avatar user={@user} size="lg" />
+            <div>
+              <p>Changed on your account page, with your name and password.</p>
+              <a href={PhoenixKit.Utils.Routes.user_settings_path()} class="pb-pill">Change picture →</a>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <p :if={@error} class="alert alert-error text-sm">{@error}</p>
+      <%!-- Saved with the button: the words and the banner. --%>
+      <form id="profile-form" phx-submit="save" phx-change="validate" class="pb-ep-form">
+        <label class="pb-ep-sec">
+          <span class="pb-mono">About you</span>
+          <textarea
+            name="profile[bio]"
+            rows="3"
+            maxlength="600"
+            placeholder="A few words, a favourite quote, what you are into…"
+          >{@profile.bio}</textarea>
+        </label>
 
-      <div class="flex gap-2">
-        <button type="submit" class="btn btn-primary btn-sm">Save</button>
-        <button type="button" phx-click="cancel" class="btn btn-ghost btn-sm">Cancel</button>
-      </div>
-    </form>
+        <div class="pb-ep-sec">
+          <div class="pb-mono">Banner</div>
+          <div class="pb-ep-banner">
+            <div class="pb-ep-bannerpic">
+              <img :if={@banner} src={@banner} alt="" />
+              <span :if={!@banner}>No banner yet</span>
+            </div>
+            <div class="pb-ep-bannerctl">
+              <label class="pb-pill">
+                <.icon name="hero-photo-micro" class="h-4 w-4" />
+                {if @banner, do: "Replace", else: "Choose a picture"}
+                <.live_file_input upload={@uploads.banner} class="pb-hidden-file" />
+              </label>
+              <button
+                :if={@banner}
+                type="button"
+                phx-click="remove_banner"
+                class="pb-pill pb-ep-remove"
+              >
+                Remove
+              </button>
+              <small>A wide picture; resized to 1800 px across, up to 12 MB.</small>
+            </div>
+          </div>
+          <div :for={entry <- @uploads.banner.entries} class="pb-ep-upload">
+            <span>{entry.client_name}</span>
+            <progress value={entry.progress} max="100"></progress>
+            <p :for={err <- upload_errors(@uploads.banner, entry)} class="pb-err">
+              {upload_error(err)}
+            </p>
+          </div>
+          <p :for={err <- upload_errors(@uploads.banner)} class="pb-err">{upload_error(err)}</p>
+        </div>
+
+        <p :if={@error} class="pb-err">{@error}</p>
+        <div class="pb-ep-actions">
+          <button type="submit" class="pb-pill pb-dark">Save words and banner</button>
+        </div>
+      </form>
+    </section>
     """
   end
 

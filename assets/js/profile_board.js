@@ -26,6 +26,13 @@ export const ProfileBoard = {
     this.drawFavs()
     this.startWall()
     this.handleEvent("pb:shape", ({ shape }) => this.setShape(shape))
+    // The owner's look, applied as it is picked (the server sends it back saved).
+    this.handleEvent("pb:look", (look) => {
+      const fx = look.namefx, ground = look.nameground
+      this.showFx?.(fx)
+      this.nameFx?.set({ fx: fx === "none" ? null : fx, ground, ink: this.ink() })
+      requestAnimationFrame(() => this.nameSize?.())
+    })
     this.alive2()
     this.decorSig = null; this.drawDecor()
     this.veilSetup()
@@ -251,17 +258,20 @@ export const ProfileBoard = {
     const cv = this.el.querySelector("#pb-namefx"), h1 = this.el.querySelector(".pb-name")
     if (!cv) return
     const name = this.el.dataset.name || h1?.textContent.trim() || ""
-    this.el.dataset.drawn = "1"
+    // Drawn (the canvas shown, the plain name for screen readers only) unless the owner chose the plain name.
+    const showFx = (fx) => { if (fx === "none") delete this.el.dataset.drawn; else this.el.dataset.drawn = "1" }
+    this.showFx = showFx
+    const fx = this.el.dataset.namefx || "dither", ground = this.el.dataset.nameground || "glass"
+    showFx(fx)
     const size = () => {
       const H = cv.getBoundingClientRect().height || 140, m = document.createElement("canvas").getContext("2d")
       m.font = `italic 400 ${H * 0.82}px "Instrument Serif", serif`
       cv.style.width = `min(100%, ${Math.ceil(m.measureText(name).width / 0.9 + H * 0.42)}px)`
     }
     // Measured in the serif itself: asked for first (a canvas measuring text does not load a font).
+    this.nameSize = size
     size(); document.fonts?.load('italic 400 100px "Instrument Serif"').then(size, () => {})
-    this.nameFx = mountNameFx(cv, { name, fx: "dither", ground: "glass", serif: true, ink: this.ink() })
-    // The plain name stays for screen readers (and a page without script); the pixels are the picture.
-    this.el.dataset.drawn = "1"
+    this.nameFx = mountNameFx(cv, { name, fx: fx === "none" ? null : fx, ground, serif: true, ink: this.ink() })
     // The theme switch changes the ink.
     const mo = new MutationObserver(() => this.nameFx?.set({ ink: this.ink() }))
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })

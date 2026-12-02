@@ -1924,3 +1924,49 @@ body.showcase-open { overflow: hidden; }
 .pb-oneover { margin: 10px 0 12px; font-size: 14px; }
 .pb-vclose { position: absolute; right: -8px; top: -12px; z-index: 2; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #111; color: #fff; font-size: 20px; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { #board .pb-live { transform: none; } }
+
+/* ── the profile's look, the owner's choices ── */
+#board[data-mesh="sunset"] { --pb-mesh: radial-gradient(at 12% 8%, #ffb199 0, transparent 40%), radial-gradient(at 88% 14%, #ffcf8b 0, transparent 42%), radial-gradient(at 70% 70%, #f7a1c4 0, transparent 40%), radial-gradient(at 18% 80%, #c9a7ff 0, transparent 38%), #fbefe9; }
+#board[data-mesh="ocean"] { --pb-mesh: radial-gradient(at 12% 8%, #a7e3ff 0, transparent 40%), radial-gradient(at 88% 14%, #b8c7ff 0, transparent 42%), radial-gradient(at 70% 70%, #9ff0e0 0, transparent 40%), radial-gradient(at 18% 80%, #d6f1ff 0, transparent 38%), #eef6fb; }
+#board[data-mesh="forest"] { --pb-mesh: radial-gradient(at 12% 8%, #c8ecb5 0, transparent 40%), radial-gradient(at 88% 14%, #e8f0a8 0, transparent 42%), radial-gradient(at 70% 70%, #a8dcc2 0, transparent 40%), radial-gradient(at 18% 80%, #d9e7c6 0, transparent 38%), #f1f5ec; }
+#board[data-mesh="mono"] { --pb-mesh: radial-gradient(at 12% 8%, #e6e6e9 0, transparent 40%), radial-gradient(at 88% 14%, #d4d4d8 0, transparent 42%), radial-gradient(at 70% 70%, #ececef 0, transparent 40%), radial-gradient(at 18% 80%, #dcdce0 0, transparent 38%), #f4f4f5; }
+[data-theme="dark"] #board[data-mesh="sunset"] { --pb-mesh: radial-gradient(at 12% 8%, #6a2a1c 0, transparent 40%), radial-gradient(at 88% 14%, #6b4a12 0, transparent 42%), radial-gradient(at 70% 72%, #5c1f3e 0, transparent 40%), radial-gradient(at 18% 82%, #3a2566 0, transparent 38%), #140d0f; }
+[data-theme="dark"] #board[data-mesh="ocean"] { --pb-mesh: radial-gradient(at 12% 8%, #12405a 0, transparent 40%), radial-gradient(at 88% 14%, #1f2c66 0, transparent 42%), radial-gradient(at 70% 72%, #0f4a44 0, transparent 40%), radial-gradient(at 18% 82%, #163448 0, transparent 38%), #0a1016; }
+[data-theme="dark"] #board[data-mesh="forest"] { --pb-mesh: radial-gradient(at 12% 8%, #24452a 0, transparent 40%), radial-gradient(at 88% 14%, #3d4512 0, transparent 42%), radial-gradient(at 70% 72%, #1d4536 0, transparent 40%), radial-gradient(at 18% 82%, #2e3a22 0, transparent 38%), #0c120d; }
+[data-theme="dark"] #board[data-mesh="mono"] { --pb-mesh: radial-gradient(at 12% 8%, #2a2a2e 0, transparent 40%), radial-gradient(at 88% 14%, #202024 0, transparent 42%), radial-gradient(at 70% 72%, #303034 0, transparent 40%), radial-gradient(at 18% 82%, #26262a 0, transparent 38%), #0e0e10; }
+/* The name's ground: glass is the card; its own colour and "nothing" drop the card. */
+#board[data-nameground="own"] .pb-namefx, #board[data-nameground="page"] .pb-namefx { background: none; border: 0; box-shadow: none; }
+#board[data-nameground="own"] .pb-namefx { box-shadow: var(--pb-shadow); }
+
+/* The edit panel, in the board's look. */
+.pb-editpanel { padding: 20px 22px 22px; margin-top: 18px; }
+.pb-ep-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.pb-ep-head h2 { margin: 0; font: 800 24px Outfit, sans-serif; letter-spacing: -.02em; }
+.pb-ep-grid { display: grid; gap: 18px 28px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .pb-ep-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.pb-ep-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pb-ep-sec small, .pb-ep-sec p { color: var(--pb-dim); font-size: 12.5px; margin: 0; }
+.pb-ep-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pb-ep-sub { margin-top: 2px; } .pb-ep-label { font-size: 12.5px; color: var(--pb-dim); margin-right: 4px; }
+.pb-chip, .pb-swatch { border: 1px solid var(--pb-line); background: color-mix(in oklab, var(--pb-card) 70%, transparent); color: var(--pb-ink); font: 600 13px Outfit, sans-serif; padding: 7px 12px; border-radius: 999px; cursor: pointer; }
+.pb-chip[aria-pressed="true"], .pb-swatch[aria-pressed="true"] { background: var(--pb-ink); color: #f4f0f8; border-color: var(--pb-ink); }
+[data-theme="dark"] #board .pb-chip[aria-pressed="true"], [data-theme="dark"] #board .pb-swatch[aria-pressed="true"] { color: #100e16; }
+.pb-swatch { display: inline-flex; align-items: center; gap: 8px; padding-left: 6px; }
+.pb-swatch span { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .1); }
+.pb-mesh-pastel span { background: conic-gradient(#ffc9de, #bfe0ff, #fff0b3, #cdf5dd, #ffc9de); }
+.pb-mesh-sunset span { background: conic-gradient(#ffb199, #ffcf8b, #f7a1c4, #c9a7ff, #ffb199); }
+.pb-mesh-ocean span { background: conic-gradient(#a7e3ff, #b8c7ff, #9ff0e0, #d6f1ff, #a7e3ff); }
+.pb-mesh-forest span { background: conic-gradient(#c8ecb5, #e8f0a8, #a8dcc2, #d9e7c6, #c8ecb5); }
+.pb-mesh-mono span { background: conic-gradient(#e6e6e9, #c4c4c8, #ececef, #d4d4d8, #e6e6e9); }
+.pb-ep-pic { gap: 14px; align-items: center; flex-wrap: nowrap; } .pb-ep-pic p { margin-bottom: 6px; }
+.pb-ep-form { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--pb-line); display: grid; gap: 18px; }
+.pb-ep-form textarea { width: 100%; border: 1px solid var(--pb-line); background: color-mix(in oklab, var(--pb-card) 80%, transparent); color: var(--pb-ink); border-radius: 16px; padding: 10px 14px; font: 15px/1.45 Outfit, system-ui, sans-serif; resize: vertical; }
+.pb-ep-banner { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.pb-ep-bannerpic { width: 260px; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; display: grid; place-items: center; color: var(--pb-dim); font-size: 13px; background: color-mix(in oklab, var(--pb-ink) 8%, transparent); box-shadow: var(--pb-shadow); }
+.pb-ep-bannerpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pb-ep-bannerctl { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.pb-hidden-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.pb-ep-bannerctl label.pb-pill { position: relative; cursor: pointer; }
+.pb-ep-remove { color: #dc2626; }
+.pb-ep-upload { display: flex; gap: 10px; align-items: center; font-size: 13px; } .pb-ep-upload progress { width: 160px; }
+.pb-ep-actions { display: flex; gap: 8px; }

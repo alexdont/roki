@@ -25,7 +25,8 @@ defmodule Roki.Profile do
     show_ratings: true,
     ratings_synced_at: nil,
     ranked: [],
-    shape: "sphere"
+    shape: "sphere",
+    look: %{}
   }
 
   # ── who ───────────────────────────────────────────────────────────
@@ -43,10 +44,10 @@ defmodule Roki.Profile do
     {:ok, bin} = Ecto.UUID.dump(uuid)
 
     case Repo.query!(
-           "select bio, banner, public, show_history, show_ratings, ratings_synced_at, ranked, shape from roki_profiles where user_uuid = $1",
+           "select bio, banner, public, show_history, show_ratings, ratings_synced_at, ranked, shape, look from roki_profiles where user_uuid = $1",
            [bin]
          ) do
-      %{rows: [[bio, banner, _public, _history, _ratings, synced, ranked, shape]]} ->
+      %{rows: [[bio, banner, _public, _history, _ratings, synced, ranked, shape, look]]} ->
         %{
           user_uuid: uuid,
           bio: bio || "",
@@ -56,7 +57,8 @@ defmodule Roki.Profile do
           show_ratings: true,
           ratings_synced_at: synced,
           ranked: ranked || [],
-          shape: if(shape in @shapes, do: shape, else: "sphere")
+          shape: if(shape in @shapes, do: shape, else: "sphere"),
+          look: look(look || %{})
         }
 
       _ ->
@@ -121,6 +123,43 @@ defmodule Roki.Profile do
   end
 
   def set_shape(_uuid, _shape), do: {:error, :unknown_shape}
+
+  # How the page looks: each choice and what it may be (the first is the default).
+  @look %{
+    "mesh" => ~w(pastel sunset ocean forest mono),
+    "namefx" => ~w(dither none smear dots morse halftone stripes ascii glitch),
+    "nameground" => ~w(glass own page)
+  }
+
+  @doc "The choices a profile's look is made of, each with its allowed values (the first the default)."
+  def look_options, do: @look
+
+  @doc "A stored look with every key present and every value allowed."
+  def look(stored) when is_map(stored),
+    do:
+      Map.new(@look, fn {k, [default | _] = allowed} ->
+        {k, if(stored[k] in allowed, do: stored[k], else: default)}
+      end)
+
+  @doc "One choice of the look. `{:ok, profile}` or `{:error, :unknown}`."
+  def set_look(uuid, key, value) when is_binary(uuid) do
+    if value in Map.get(@look, key, []) do
+      {:ok, bin} = Ecto.UUID.dump(uuid)
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      Repo.query!(
+        """
+        insert into roki_profiles (user_uuid, look, inserted_at, updated_at) values ($1, jsonb_build_object($2::text, $3::text), $4, $4)
+        on conflict (user_uuid) do update set look = coalesce(roki_profiles.look, '{}'::jsonb) || jsonb_build_object($2::text, $3::text), updated_at = excluded.updated_at
+        """,
+        [bin, key, value, now]
+      )
+
+      {:ok, get(uuid)}
+    else
+      {:error, :unknown}
+    end
+  end
 
   defp bool(true), do: true
   defp bool("true"), do: true

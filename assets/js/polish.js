@@ -32,7 +32,7 @@ export function keep(from, to) {
   // server sends and REMOVES every other `data-*`: so any re-render of the page (a track arriving, the
   // address updating) wiped `data-peek`, and Peek was off until it was switched off and on again.
   // The profile's showcase: the view this device chose and whether its 3D is drawn (ProfileShowcase).
-  if (from.id === "board" && from.dataset.drawn) to.dataset.drawn = from.dataset.drawn
+  if (from.id === "board") { if (from.dataset.drawn) to.dataset.drawn = from.dataset.drawn; else delete to.dataset.drawn }
   // The board's living pieces: their lean, throw, tilt and flip live in the style and a class the
   // hook sets; a patch keeps them.
   if (from.classList && from.classList.contains("pb-live")) {
