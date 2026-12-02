@@ -460,8 +460,6 @@
   #page { position: relative; z-index: 1; }
   /* A wall tile whose poster is still in the shape waits, unseen, for it. */
   .wall .grid > a.await { visibility: hidden; }
-  .flyer { position: absolute; z-index: 65; pointer-events: none; border-radius: 10px; overflow: hidden; box-shadow: 0 14px 30px -10px rgb(0 0 0 / .35); will-change: transform; }
-  .flyer img { width: 100%; height: 100%; object-fit: cover; display: block; }
   /* ════ frosted, not blurred: nothing behind is re-blurred as the page moves ════
      The look of etched glass — a pale sheen, a fine grain, a bright hairline edge — painted once.
      (Live backdrop blur redrew under every card on every frame of a scroll and of the turning shape.) */
@@ -1291,35 +1289,33 @@
     if (queue.length) requestAnimationFrame(flights); else flightsOn = false
   }
   const land = (el) => { el.classList.remove("await"); el.dataset.landed = "1"; awaiting.delete(el) }
+  // The tile itself flies (not a copy): its journey is laid on top of its own transform (`composite:
+  // "add"`), so at the end there is nothing to swap — it is simply where it is, tilt, drift and all,
+  // wherever the page has scrolled meanwhile. (A copy aimed at where the tile was when it set off,
+  // landed a little off, and the swap to the real tile jumped.)
   function fly(el) {
     const from = shape && shapeOn ? shape.pull(+el.dataset.si) : null
-    const r = el.getBoundingClientRect(), img = el.querySelector("img")
-    const ok = (v) => Number.isFinite(v)
-    if (!from || !img || r.width < 4 || ![from.x, from.y, from.w].every(ok)) return land(el)
-    const f = document.createElement("div"); f.className = "flyer"
-    f.style.cssText = `left:${r.left + scrollX}px;top:${r.top + scrollY}px;width:${r.width}px;height:${r.height}px`
-    f.innerHTML = `<img src="${img.currentSrc || img.src}" alt="">`
-    document.body.appendChild(f); flying++
-    // However it ends (finished, cancelled, refused), the tile lands and the slot frees.
+    const r = el.getBoundingClientRect()
+    if (!from || r.width < 4 || ![from.x, from.y, from.w].every(Number.isFinite)) return land(el)
+    flying++
     let done = false
-    const finish = () => { if (done) return; done = true; flying--; land(el); f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 }).onfinish = () => f.remove() }
+    const finish = () => { if (done) return; done = true; flying--; el.style.zIndex = ""; land(el) }
+    el.classList.remove("await"); el.classList.add("in")
+    el.style.zIndex = "40"; el.style.position = "relative"
     try {
-      // Out of the shape — from the very spot the poster held in it, at the size it had there — down
-      // in a swing below where it belongs, and up into its place from underneath.
       const sx = from.x - (r.left + r.width / 2), sy = from.y - (r.top + r.height / 2), sc = Math.min(1, Math.max(0.06, from.w / r.width))
-      const below = Math.max(r.height * 0.9, Math.min(innerHeight - r.top, 260)), side = (Math.random() - 0.5) * 60, spin = (Math.random() - 0.5) * 24
-      const a = f.animate([
-        { transform: `translate(${sx}px, ${sy}px) scale(${sc}) rotate(${spin}deg)`, opacity: 1, easing: "cubic-bezier(.4,0,.6,1)" },
-        { transform: `translate(${sx * 0.35 + side}px, ${below}px) scale(${(sc + 1) / 2}) rotate(${spin * 0.5}deg)`, opacity: 1, offset: 0.5, easing: "cubic-bezier(.2,.8,.25,1)" },
-        { transform: `translate(0px, -8px) scale(1.02)`, offset: 0.86 },
-        { transform: "none", opacity: 1 },
-      ], { duration: 1150 + Math.random() * 250 })
+      const below = Math.max(r.height * 0.8, Math.min(innerHeight - r.top, 240)), side = (Math.random() - 0.5) * 50
+      // Out of the shape and down (easing in and out), then up into place on one long, soft ease-out:
+      // no overshoot, no settle.
+      const a = el.animate([
+        { transform: `translate(${sx}px, ${sy}px) scale(${sc})`, easing: "cubic-bezier(.45,.05,.55,.95)" },
+        { transform: `translate(${sx * 0.3 + side}px, ${below}px) scale(${(sc + 1) / 2})`, offset: 0.46, easing: "cubic-bezier(.16,.7,.24,1)" },
+        { transform: "translate(0px, 0px) scale(1)" },
+      ], { duration: 1300 + Math.random() * 250, composite: "add" })
       a.onfinish = finish; a.oncancel = finish
     } catch { finish() }
-    setTimeout(finish, 1600)   // and never longer than this
+    setTimeout(finish, 2200)
   }
-  // Where it sits: the upper two thirds at the top of the page, the middle by the time the wall is
-  // half way up the screen; gone once the wall has ended and everything has flown.
   // Measured with the layout (LAYOUT), used on every scroll.
   const SM = { wallTop: 0, endTop: 0, across: 0.5, width: null }
   function measureShape() {
