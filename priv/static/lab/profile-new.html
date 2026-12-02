@@ -1284,7 +1284,7 @@
       // Scrolled past already: no flight to a place nobody is looking at.
       const r = el.getBoundingClientRect()
       if (r.bottom < 0 || r.top > innerHeight) { land(el); continue }
-      fly(el); nextAt = now + 24
+      fly(el); nextAt = now + 16
     }
     if (queue.length) requestAnimationFrame(flights); else flightsOn = false
   }
@@ -1311,10 +1311,10 @@
         { transform: `translate(${sx}px, ${sy}px) scale(${sc})`, easing: "cubic-bezier(.45,.05,.55,.95)" },
         { transform: `translate(${sx * 0.3 + side}px, ${below}px) scale(${(sc + 1) / 2})`, offset: 0.46, easing: "cubic-bezier(.16,.7,.24,1)" },
         { transform: "translate(0px, 0px) scale(1)" },
-      ], { duration: 760 + Math.random() * 140, composite: "add" })
+      ], { duration: 480 + Math.random() * 90, composite: "add" })
       a.onfinish = finish; a.oncancel = finish
     } catch { finish() }
-    setTimeout(finish, 1400)
+    setTimeout(finish, 1000)
   }
   // Measured with the layout (LAYOUT), used on every scroll.
   const SM = { wallTop: 0, endTop: 0, across: 0.5, width: null }
