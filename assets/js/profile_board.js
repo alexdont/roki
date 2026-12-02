@@ -50,9 +50,10 @@ export const ProfileBoard = {
     const size = () => {
       const H = cv.getBoundingClientRect().height || 140, m = document.createElement("canvas").getContext("2d")
       m.font = `italic 400 ${H * 0.82}px "Instrument Serif", serif`
-      cv.style.width = `min(100%, ${Math.ceil(m.measureText(name).width / 0.9 + H * 0.35)}px)`
+      cv.style.width = `min(100%, ${Math.ceil(m.measureText(name).width / 0.9 + H * 0.42)}px)`
     }
-    size(); document.fonts?.ready.then(size)
+    // Measured in the serif itself: asked for first (a canvas measuring text does not load a font).
+    size(); document.fonts?.load('italic 400 100px "Instrument Serif"').then(size, () => {})
     this.nameFx = mountNameFx(cv, { name, fx: "dither", ground: "glass", serif: true, ink: this.ink() })
     // The plain name stays for screen readers (and a page without script); the pixels are the picture.
     this.el.dataset.drawn = "1"
@@ -136,7 +137,7 @@ export const ProfileBoard = {
       if (this.monthsBox.querySelector(`[data-m="${this.shown}"]`)) continue
       this.monthsBox.insertAdjacentHTML("beforeend", `<div class="pb-month" data-m="${this.shown}">${esc(label)} <span class="pb-mono">${list.length}</span></div>
         <div class="pb-grid">${list.map((t) => `<a href="${esc(t.href)}" data-phx-link="redirect" data-phx-link-state="push" data-si="${t.si}" style="--tilt:${((rnd() * 2 - 1) * 2).toFixed(2)}deg">
-          <img src="${esc(t.poster)}" alt="${esc(t.title)}" loading="lazy" decoding="async" width="342" height="513" style="width:100%;height:auto;aspect-ratio:2/3;object-fit:cover">${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : ""}</a>`).join("")}</div>`)
+          ${(() => { const wide = t.scene && rnd() < 0.3; return `<img src="${esc(wide ? t.scene : t.poster)}" alt="${esc(t.title)}" loading="lazy" decoding="async" width="${wide ? 500 : 342}" height="${wide ? 281 : 513}" style="width:100%;height:auto;aspect-ratio:${wide ? "16/9" : "2/3"};object-fit:cover">` })()}${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : ""}</a>`).join("")}</div>`)
       this.awaitTiles([...this.monthsBox.lastElementChild.children])
     }
     const loaded = this.months.slice(0, this.shown).reduce((n, [, l]) => n + l.length, 0)

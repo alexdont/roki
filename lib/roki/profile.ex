@@ -730,7 +730,7 @@ defmodule Roki.Profile do
 
     %{rows: rows} =
       Repo.query!(
-        "select w.type, w.id, w.tmdb_type, w.tmdb_id, w.season, w.title, w.anime, w.at, w.dated, w.status, w.note, t.genres, t.data->'countries' from roki_watched w left join roki_titles t on t.type = w.tmdb_type and t.id = w.tmdb_id where w.user_uuid = $1 order by w.dated desc, w.at desc",
+        "select w.type, w.id, w.tmdb_type, w.tmdb_id, w.season, w.title, w.anime, w.at, w.dated, w.status, w.note, t.genres, t.data->'countries', t.data->>'backdrop' from roki_watched w left join roki_titles t on t.type = w.tmdb_type and t.id = w.tmdb_id where w.user_uuid = $1 order by w.dated desc, w.at desc",
         [bin]
       )
 
@@ -748,7 +748,8 @@ defmodule Roki.Profile do
                           status,
                           note,
                           genres,
-                          countries
+                          countries,
+                          backdrop
                         ] ->
         %{
           key: "#{type}:#{id}",
@@ -766,7 +767,9 @@ defmodule Roki.Profile do
           # TMDB's genre ids, once read (`Roki.Genres`); nil until then.
           genres: genres,
           # Where it was made, as ISO codes (`Roki.Countries`); [] when the stored title has none.
-          countries: country_codes(countries)
+          countries: country_codes(countries),
+          # A scene from it (the profile's wall mixes a few in among the posters); nil when unknown.
+          backdrop: backdrop
         }
       end)
 

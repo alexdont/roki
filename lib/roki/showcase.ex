@@ -59,6 +59,8 @@ defmodule Roki.Showcase do
           thumb: Roki.Images.local(Regex.replace(~r"/w\d+/", i.poster, "/w92/")),
           at: i.at,
           score: Map.get(scores || %{}, {i.type, i.id}),
+          scene:
+            i[:backdrop] && Roki.Images.local(Regex.replace(~r"/w\d+/", i[:backdrop], "/w500/")),
           href: "/title/#{i.type}/#{i.id}"
         }
       end)
