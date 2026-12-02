@@ -351,7 +351,7 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
       }
       changed = true
     }
-    for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 7); changed = true }
+    for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 4); changed = true }
     // A poster whose picture has come grows into its place (a third of a second).
     for (let t = 0; t < n; t++) if (ready[t] && appear[t] < 1) { appear[t] = Math.min(1, appear[t] + dt * 3); changed = true }
     // Slow: a turn about every 70 seconds — held still while the page scrolls (`pause`), picking up

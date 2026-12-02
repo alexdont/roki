@@ -495,7 +495,7 @@
 
 <script type="module">
   import { mountNameFx, NAME_FX } from "/lab/name-fx.js?v=7"
-  import { mountPosterShape, SHAPES } from "/lab/poster-shape.js?v=18"
+  import { mountPosterShape, SHAPES } from "/lab/poster-shape.js?v=19"
   // The header: its markup from the live page; it floats over the top like on the profile, crossing to
   // the frosted bar once the page scrolls (what polish.js does on the site).
   // In a shadow root with the site's stylesheet: the site's classes (.hero, .card…) and the lab's own
@@ -1304,14 +1304,16 @@
     let done = false
     const finish = () => { if (done) return; done = true; flying--; land(el); f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160 }).onfinish = () => f.remove() }
     try {
-      // Up from below the bottom of the screen, under where it lands (a little to one side), rising and
-      // settling into its place — the shape gives it up as it goes.
-      const dx = (Math.random() - 0.5) * 90, dy = innerHeight - r.top + r.height * 0.35 + Math.random() * 60, spin = (Math.random() - 0.5) * 16
+      // Out of the shape — from the very spot the poster held in it, at the size it had there — down
+      // in a swing below where it belongs, and up into its place from underneath.
+      const sx = from.x - (r.left + r.width / 2), sy = from.y - (r.top + r.height / 2), sc = Math.min(1, Math.max(0.06, from.w / r.width))
+      const below = Math.max(r.height * 0.9, Math.min(innerHeight - r.top, 260)), side = (Math.random() - 0.5) * 60, spin = (Math.random() - 0.5) * 24
       const a = f.animate([
-        { transform: `translate(${dx}px, ${dy}px) scale(.82) rotate(${spin}deg)`, opacity: 0 },
-        { transform: `translate(${dx * 0.3}px, ${-10}px) scale(1.03) rotate(${spin * 0.2}deg)`, opacity: 1, offset: 0.72 },
+        { transform: `translate(${sx}px, ${sy}px) scale(${sc}) rotate(${spin}deg)`, opacity: 1, easing: "cubic-bezier(.4,0,.6,1)" },
+        { transform: `translate(${sx * 0.35 + side}px, ${below}px) scale(${(sc + 1) / 2}) rotate(${spin * 0.5}deg)`, opacity: 1, offset: 0.5, easing: "cubic-bezier(.2,.8,.25,1)" },
+        { transform: `translate(0px, -8px) scale(1.02)`, offset: 0.86 },
         { transform: "none", opacity: 1 },
-      ], { duration: 720 + Math.random() * 180, easing: "cubic-bezier(.2,.75,.25,1)" })
+      ], { duration: 1150 + Math.random() * 250 })
       a.onfinish = finish; a.oncancel = finish
     } catch { finish() }
     setTimeout(finish, 1600)   // and never longer than this
