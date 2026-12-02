@@ -814,7 +814,7 @@ defmodule Roki.Watch do
       end)
 
     if watched? do
-      scrobble(uuid, [ctx])
+      scrobble(uuid, [ctx], Enum.map(fresh, &elem(&1, 0)))
       add_marked_time(uuid, title, fresh)
       # One film or episode marked on its own (after an external player, say) is a finish.
       Roki.Activity.record(uuid, ctx, "finished")
@@ -852,7 +852,7 @@ defmodule Roki.Watch do
       end)
 
     if watched? do
-      scrobble(uuid, ctxs)
+      scrobble(uuid, ctxs, Enum.map(fresh, &elem(&1, 0)))
       add_marked_time(uuid, title, fresh)
     else
       for {s, e} <- pairs,
@@ -1072,7 +1072,7 @@ defmodule Roki.Watch do
           end
         end)
 
-      date_finished_seasons(uuid, ctxs)
+      date_finished_seasons(uuid, fresh || ctxs)
       # laev's copy of the list moved: the stats, the profile and the other devices hear of it.
       if changed?, do: library_changed(uuid)
     end)
