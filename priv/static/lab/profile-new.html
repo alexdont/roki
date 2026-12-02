@@ -479,6 +479,16 @@
   /* The chrome (pills, bars, menus): solid enough to read without a blur behind it. */
   .seg, .scrub, .opts, .pop, .stack, .rchip, .shapepick { background-color: color-mix(in oklab, var(--card) 90%, transparent); }
   /* ════ a phone ════ */
+  /* The hero's column centred while it sits above the cards (not glued to the left edge). */
+  @media (max-width: 899px) {
+    .me { display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .me .face { rotate: 0deg; flex: none; width: 156px; height: 156px; aspect-ratio: auto; }
+    .me .namefx { margin-inline: auto; }
+    .me .bio { rotate: 0deg; }
+    .me .acts { justify-content: center; }
+    .me .shapepick { text-align: left; }
+    .me .friends-wrap .pop { left: 50%; translate: -50% 0; }
+  }
   @media (max-width: 700px) {
     /* The lab's own controls out of the way: Options and ◐ under the header at the right (the shape
        choices are in Options), so the foot of the screen is the month bar's. */
@@ -1161,6 +1171,8 @@
   // A look in the address (#look=table:cork,cards:polaroid,…) wins: that is how a look is shared.
   const fromHash = new URLSearchParams(location.hash.slice(1)).get("look")
   if (fromHash) picked = Object.fromEntries(fromHash.split(",").map((kv) => kv.split(":")).filter(([k, v]) => k && v))
+  // Looks saved before Mix + stacks became the shelf (2026-12-01) carried "fan": onto the new shelf, once.
+  if (!picked.v2) { picked.fav = "mix"; picked.v2 = "1" }
   const panel = document.getElementById("opts"), btn = document.getElementById("optsBtn")
   function apply(save = true) {
     const root = document.documentElement
@@ -1170,7 +1182,7 @@
     for (const b of panel.querySelectorAll("[data-key]")) b.setAttribute("aria-pressed", String(root.dataset[b.dataset.key] === b.dataset.val))
     if (save) try { localStorage.setItem(KEY, JSON.stringify(picked)) } catch {}
     // The look, written into the address: copy the link and the same look opens anywhere.
-    const look = OPTS.map(([key]) => `${key}:${root.dataset[key]}`).join(",")
+    const look = OPTS.map(([key]) => `${key}:${root.dataset[key]}`).join(",") + ",v2:1"
     history.replaceState(null, "", `#look=${look}`)
     const sum = panel.querySelector("#lookline"); if (sum) sum.textContent = OPTS.map(([key, , ch]) => ch.find(([v]) => v === root.dataset[key])?.[1]).join(" · ")
     hand.dispatchEvent(new Event("scroll"))
