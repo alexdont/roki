@@ -1867,11 +1867,12 @@ body.showcase-open { overflow: hidden; }
 
 /* The watched wall: masonry by month; a tile waits, unseen, for its poster to fly out of the shape. */
 .pb-month { position: relative; z-index: 3; font: 800 22px Outfit, sans-serif; letter-spacing: -.02em; margin: 30px 4px 16px; }
-.pb-grid { columns: 2 140px; column-gap: 8px; }
-@media (min-width: 700px) { .pb-grid { columns: 5 150px; } }
-@media (max-width: 700px) { .pb-grid { columns: 3 96px; column-gap: 6px; } .pb-month { font-size: 19px; margin: 22px 2px 10px; } }
-.pb-grid > a { display: block; position: relative; break-inside: avoid; margin-bottom: 8px; border-radius: 10px; overflow: hidden; background: color-mix(in oklab, var(--pb-ink) 10%, transparent); box-shadow: var(--pb-shadow); rotate: var(--tilt); }
-@media (max-width: 700px) { .pb-grid > a { margin-bottom: 6px; border-radius: 8px; rotate: calc(var(--tilt) * .35); } }
+/* Every tile is a poster of one shape: a grid that fills in rows (columns filled top to bottom, so
+   a tile hidden or late shifted a whole column and left a gap in a month's first row). */
+.pb-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 700px) { .pb-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } .pb-month { font-size: 19px; margin: 22px 2px 10px; } }
+.pb-grid > a { display: block; position: relative; margin: 0; border-radius: 10px; overflow: hidden; background: color-mix(in oklab, var(--pb-ink) 10%, transparent); box-shadow: var(--pb-shadow); rotate: var(--tilt); }
+@media (max-width: 700px) { .pb-grid > a { border-radius: 8px; rotate: calc(var(--tilt) * .35); } }
 .pb-grid img { display: block; }
 .pb-grid > a.pb-await { visibility: hidden; }
 .pb-sc { position: absolute; right: 6px; top: 6px; background: var(--pb-note); color: var(--pb-note-ink); font: 800 11px Outfit, sans-serif; border-radius: 6px; padding: 1px 6px; }
