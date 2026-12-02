@@ -1460,6 +1460,7 @@ defmodule RokiWeb.ProfileLive do
                   {"heart", "♥ Heart"},
                   {"ring", "◯ Ring"},
                   {"star", "★ Star"},
+                  {"smiley", "☺ Smiley"},
                   {"cycle", "✦ Mix"},
                   {"off", "Off"}
                 ]

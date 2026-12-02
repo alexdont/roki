@@ -445,7 +445,7 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   history a page at a time (`wall_page` → `Roki.Showcase.history_page/4`; `thumb` is a 92px copy).
   Tiles carry their 2:3 shape before their picture comes, so the columns never rebalance.
 - **The poster shape** behind the page: the newest 360 watched posters as a sphere, heart, ring, star
-  or Mix — the owner's choice (`roki_profiles.shape`, `Profile.set_shape/2`, Edit profile →
+  smiley (its eyes and grin washed yellow: `hole` in SURF, `aDim`) or Mix — the owner's choice (`roki_profiles.shape`, `Profile.set_shape/2`, Edit profile →
   Background shape, `shape_set`; off for fewer than 40, without WebGL or with reduced motion).
   `/vendor/poster-shape.js` (three.js; built from `assets/js/profile3d/poster_shape.js` with
   `npm run build:shape`), loaded only here. Posters face the viewer, large in the body and small at
@@ -453,8 +453,9 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   It is drawn once in the middle of its canvas and **the canvas is moved and scaled** by a critically
   damped spring from the scroll (no redraw to move it): in the gap between the name's column and the
   banner on a wide screen, to the middle at full size by the wall. Each wall tile coming into view
-  takes its poster out of the shape (it lights up and pops), and the tile itself flies — its journey
-  added to its own transform (`composite: "add"`), so it ends exactly in place with nothing to swap.
+  takes its poster out of the shape (it lights up and pops), and the tile itself flies straight to its
+  slot *under* the tiles already landed (`.pb-flying` a layer down) — its journey added to its own
+  transform (`composite: "add"`), so it ends exactly in place with nothing to swap.
 - **Alive** (from the lab): the cluster leans towards the pointer; cards tip in 3D with a glare; a
   card, the name, a note or a floating thing can be picked up and thrown (it springs home; by a
   finger only the small ones); numbers count up and posters are dealt in as they come into view;

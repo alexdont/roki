@@ -467,28 +467,28 @@ export const ProfileBoard = {
   },
   land(el) { el.classList.remove("pb-await"); this.awaiting.delete(el) },
   landAll() { for (const el of [...(this.awaiting || [])]) this.land(el) },
-  // The tile itself flies (its journey added to its own transform, so it ends exactly in place): out of
-  // the shape at its spot, a beat's pop, down and up into its place.
+  // The tile itself goes (its journey added to its own transform, so it ends exactly in place): out of
+  // its spot in the shape, straight to its slot, *under* the tiles already on the wall — it slips
+  // behind its neighbours and comes out in its own empty place, never crossing over them.
   fly(el) {
     const from = this.shape ? this.shape.pull(+el.dataset.si) : null, r = el.getBoundingClientRect()
     if (!from || r.width < 4 || ![from.x, from.y, from.w].every(Number.isFinite)) return this.land(el)
     this.flying++
     let done = false
-    const finish = () => { if (done) return; done = true; this.flying--; el.style.zIndex = ""; this.land(el) }
-    el.classList.remove("pb-await"); el.style.zIndex = "40"
+    const finish = () => { if (done) return; done = true; this.flying--; el.classList.remove("pb-flying"); this.land(el) }
+    el.classList.remove("pb-await"); el.classList.add("pb-flying")
     try {
       const sx = from.x - (r.left + r.width / 2), sy = from.y - (r.top + r.height / 2), sc = Math.min(1, Math.max(0.06, from.w / r.width))
-      const below = Math.max(r.height * 0.8, Math.min(innerHeight - r.top, 240)), side = (Math.random() - 0.5) * 50
       const a = el.animate([
-        { transform: `translate(${sx}px, ${sy}px) scale(${sc})`, opacity: 0.4, easing: "cubic-bezier(.3,1.4,.6,1)" },
-        { transform: `translate(${sx}px, ${sy - r.height * sc * 0.6}px) scale(${Math.min(1, sc * 2.1)})`, opacity: 1, offset: 0.24, easing: "cubic-bezier(.45,.05,.55,.95)" },
-        { transform: `translate(${sx * 0.3 + side}px, ${below}px) scale(${(sc + 1) / 2})`, offset: 0.6, easing: "cubic-bezier(.16,.7,.24,1)" },
+        { transform: `translate(${sx}px, ${sy}px) scale(${sc})`, opacity: 0.6 },
+        { transform: `translate(${sx * 0.92}px, ${sy * 0.92}px) scale(${Math.min(1, sc * 1.6)})`, opacity: 1, offset: 0.18 },
         { transform: "translate(0px, 0px) scale(1)", opacity: 1 },
-      ], { duration: 300 + Math.random() * 40, composite: "add" })
+      ], { duration: 460 + Math.random() * 60, easing: "cubic-bezier(.3,.7,.2,1)", composite: "add" })
       a.onfinish = finish; a.oncancel = finish
     } catch { finish() }
-    setTimeout(finish, 700)
+    setTimeout(finish, 900)
   },
+
 }
 
 // A row that drifts to its end, rests, drifts back, rests; a hover, a touch or a swipe holds it.

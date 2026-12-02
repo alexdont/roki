@@ -13,7 +13,7 @@ defmodule Roki.Profile do
   alias Roki.{Repo, TTLCache}
 
   @bio_max 600
-  @shapes ~w(sphere heart ring star cycle off)
+  @shapes ~w(sphere heart ring star smiley cycle off)
   @history_ttl_s 5 * 60
   @ratings_every_s 3600
 
