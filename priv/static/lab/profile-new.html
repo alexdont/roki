@@ -606,8 +606,10 @@
 
   // A strip that drifts to the left by itself (the row scrolls right), looping over a doubled set;
   // a hover, a touch or a swipe holds it, and it starts again a moment after.
-  function drifter(strip, { speed = 22, loop = true, onEnd } = {}) {
-    let held = false, rest = 0, last = performance.now(), alive = true, acc = 0
+  // `bounce`: to the end, a rest, back to the start, a rest — each poster once (a loop needed the row
+  // twice over, and a shelf of ten showed every poster twice).
+  function drifter(strip, { speed = 22, loop = true, bounce = false, onEnd } = {}) {
+    let held = false, rest = 0, last = performance.now(), alive = true, acc = 0, dir = 1, pauseTill = 0
     const hold = () => { rest = performance.now() + 2600 }
     strip.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") held = true })
     strip.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") { held = false; hold() } })
@@ -617,10 +619,11 @@
       if (!alive) return
       const dt = Math.min(0.05, (now - last) / 1000); last = now
       const calm = document.documentElement.dataset.motion === "calm"
-      if (seen && !held && now > rest && !calm) {
+      if (seen && !held && now > rest && !calm && now > pauseTill) {
         acc += speed * dt; const step = Math.floor(acc); acc -= step
-        if (step) strip.scrollLeft += step
+        if (step) strip.scrollLeft += step * dir
         const max = strip.scrollWidth - strip.clientWidth
+        if (bounce && max > 0 && ((dir > 0 && strip.scrollLeft >= max - 1) || (dir < 0 && strip.scrollLeft <= 0))) { dir = -dir; pauseTill = now + 1800 }
         if (loop && strip.scrollLeft >= strip.scrollWidth / 2) strip.scrollLeft -= strip.scrollWidth / 2
         if (!loop && strip.scrollLeft >= max - 1) { onEnd?.(); }
       }
@@ -649,11 +652,11 @@
       const show = (k) => {
         const items = sets[k] || sets.mix, row = items.map(([t, kk, i]) => fp(t, kk, i)).join("")
         track.classList.remove("in"); void track.offsetWidth
-        track.innerHTML = row + row; strip.scrollLeft = 0; track.classList.add("in")
+        track.innerHTML = row; strip.scrollLeft = 0; track.classList.add("in")
         for (const b of favnew.querySelectorAll(".stack")) b.setAttribute("aria-selected", String(b.dataset.kind === k))
         favnew.querySelector(".stacks").classList.toggle("picked", k !== "mix")
       }
-      const d = drifter(strip, { speed: 26 }); drifting.push(d)
+      const d = drifter(strip, { speed: 26, loop: false, bounce: true }); drifting.push(d)
       favnew.querySelector(".stacks").addEventListener("click", (e) => {
         const b = e.target.closest(".stack"); if (!b) return
         // The kind on show again goes back to the mix.
