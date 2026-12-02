@@ -227,23 +227,23 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   })
 
   // The mesh: every poster a (K+1)² grid of vertices, its picture spread over it.
-  const pos = new Float32Array(n * VP * 3), uv = new Float32Array(n * VP * 2), idx = []
+  const pos = new Float32Array(n * VP * 3), uv = new Float32Array(n * VP * 2), glowA = new Float32Array(n * VP), idx = []
   for (let t = 0; t < n; t++) {
     const u0 = (t % COLS) / COLS, top = 1 - Math.floor(t / COLS) / ROWS, cu = 1 / COLS, cr = 1 / ROWS
     for (let b = 0; b <= K; b++) for (let a = 0; a <= K; a++) uv.set([u0 + cu * (a / K), top - cr + cr * (b / K)], (t * VP + b * (K + 1) + a) * 2)
     for (let b = 0; b < K; b++) for (let a = 0; a < K; a++) { const o = t * VP + b * (K + 1) + a; idx.push(o, o + 1, o + K + 2, o, o + K + 2, o + K + 1) }
   }
   const geo = new THREE.BufferGeometry()
-  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx)
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); geo.setAttribute("aGlow", new THREE.BufferAttribute(glowA, 1)); geo.setIndex(idx)
   const mat = new THREE.ShaderMaterial({
     // Drawn solid (the far side hidden behind the near, not showing through it); see-through only while
     // it fades away at the end.
     uniforms: { map: { value: tex }, uOpacity: { value: 1 }, uMidZ: { value: -6 }, uRad: { value: 1 } }, transparent: false, depthWrite: true, side: THREE.DoubleSide,
-    vertexShader: `varying vec2 vUv; varying vec3 vView; void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    vertexShader: `attribute float aGlow; varying vec2 vUv; varying vec3 vView; varying float vGlow; void main() { vUv = uv; vGlow = aGlow; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = mv.xyz; gl_Position = projectionMatrix * mv; }`,
     // Lit softly from the upper left by the surface's own facing (from the view-space derivatives).
     // Darker than the pictures themselves (bright posters on the pale mesh were jarring), and darker
     // the further back: the near side at ~60%, the far side down to ~15%, so the back recedes.
-    fragmentShader: `uniform sampler2D map; uniform float uOpacity; uniform float uMidZ; uniform float uRad; varying vec2 vUv; varying vec3 vView;
+    fragmentShader: `uniform sampler2D map; uniform float uOpacity; uniform float uMidZ; uniform float uRad; varying vec2 vUv; varying vec3 vView; varying float vGlow;
       void main() {
         vec3 nrm = normalize(cross(dFdx(vView), dFdy(vView)));
         float lit = 0.78 + 0.3 * abs(dot(nrm, normalize(vec3(-0.45, 0.6, 0.65))));
@@ -251,7 +251,9 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
         float back = clamp((uMidZ - vView.z) / (2.0 * uRad) + 0.5, 0.0, 1.0);
         float shade = mix(0.55, 0.03, smoothstep(0.02, 0.62, back));
         vec4 c = texture2D(map, vUv);
-        gl_FragColor = vec4(c.rgb * lit * shade, uOpacity);
+        // A poster being taken out lights up (full brightness, a warm edge of Roki orange) as it leaves.
+        vec3 col = mix(c.rgb * lit * shade, c.rgb * 1.1 + vec3(0.16, 0.07, 0.0), vGlow);
+        gl_FragColor = vec4(col, uOpacity);
         #include <colorspace_fragment>
       }`,
   })
@@ -302,10 +304,17 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   function write() {
     pos.set(cur)
     for (let t = 0; t < n; t++) {
-      if (!gone[t] && appear[t] >= 1) continue
-      const a = appear[t], c = center(t, cur), k = (1 - gone[t]) * a * a * (3 - 2 * a), o = t * VP * 3
-      for (let i = 0; i < VP; i++) for (let d = 0; d < 3; d++) pos[o + i * 3 + d] = c[d] + (cur[o + i * 3 + d] - c[d]) * k
+      const g = gone[t], glow = g > 0 && g < 1 ? Math.sin(Math.min(1, g * 1.6) * Math.PI) : 0
+      for (let i = 0; i < VP; i++) glowA[t * VP + i] = glow
+      if (!g && appear[t] >= 1) continue
+      // Leaving: it swells a little and is pushed out from the surface first, then shrinks away.
+      const a = appear[t], c = center(t, cur), grow = 1 + 0.45 * Math.sin(Math.min(1, g * 1.4) * Math.PI)
+      const k = (1 - Math.pow(g, 3)) * grow * a * a * (3 - 2 * a), o = t * VP * 3
+      const len = Math.hypot(c[0], c[1], c[2]) || 1, push = 0.28 * Math.sin(Math.min(1, g) * Math.PI / 2)
+      const off = [c[0] / len * push, c[1] / len * push, c[2] / len * push]
+      for (let i = 0; i < VP; i++) for (let d = 0; d < 3; d++) pos[o + i * 3 + d] = c[d] + off[d] + (cur[o + i * 3 + d] - c[d]) * k
     }
+    geo.attributes.aGlow.needsUpdate = true
     geo.attributes.position.needsUpdate = true
   }
   if (facing) billboards()
@@ -351,7 +360,7 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
       }
       changed = true
     }
-    for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 4); changed = true }
+    for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 1.7); changed = true }
     // A poster whose picture has come grows into its place (a third of a second).
     for (let t = 0; t < n; t++) if (ready[t] && appear[t] < 1) { appear[t] = Math.min(1, appear[t] + dt * 3); changed = true }
     // Slow: a turn about every 70 seconds — held still while the page scrolls (`pause`), picking up

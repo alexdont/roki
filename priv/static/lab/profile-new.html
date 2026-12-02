@@ -493,7 +493,7 @@
 
 <script type="module">
   import { mountNameFx, NAME_FX } from "/lab/name-fx.js?v=7"
-  import { mountPosterShape, SHAPES } from "/lab/poster-shape.js?v=19"
+  import { mountPosterShape, SHAPES } from "/lab/poster-shape.js?v=20"
   // The header: its markup from the live page; it floats over the top like on the profile, crossing to
   // the frosted bar once the page scrolls (what polish.js does on the site).
   // In a shadow root with the site's stylesheet: the site's classes (.hero, .card…) and the lab's own
@@ -1305,16 +1305,18 @@
     try {
       const sx = from.x - (r.left + r.width / 2), sy = from.y - (r.top + r.height / 2), sc = Math.min(1, Math.max(0.06, from.w / r.width))
       const below = Math.max(r.height * 0.8, Math.min(innerHeight - r.top, 240)), side = (Math.random() - 0.5) * 50
-      // Out of the shape and down (easing in and out), then up into place on one long, soft ease-out:
-      // no overshoot, no settle.
+      // It pops out of the shape at its own spot (a beat, growing), then swings down and up into its
+      // place on one soft ease-out.
+      const popY = sy - r.height * sc * 0.6
       const a = el.animate([
-        { transform: `translate(${sx}px, ${sy}px) scale(${sc})`, easing: "cubic-bezier(.45,.05,.55,.95)" },
-        { transform: `translate(${sx * 0.3 + side}px, ${below}px) scale(${(sc + 1) / 2})`, offset: 0.46, easing: "cubic-bezier(.16,.7,.24,1)" },
-        { transform: "translate(0px, 0px) scale(1)" },
-      ], { duration: 480 + Math.random() * 90, composite: "add" })
+        { transform: `translate(${sx}px, ${sy}px) scale(${sc})`, opacity: 0.4, easing: "cubic-bezier(.3,1.4,.6,1)" },
+        { transform: `translate(${sx}px, ${popY}px) scale(${Math.min(1, sc * 2.1)})`, opacity: 1, offset: 0.24, easing: "cubic-bezier(.45,.05,.55,.95)" },
+        { transform: `translate(${sx * 0.3 + side}px, ${below}px) scale(${(sc + 1) / 2})`, offset: 0.6, easing: "cubic-bezier(.16,.7,.24,1)" },
+        { transform: "translate(0px, 0px) scale(1)", opacity: 1 },
+      ], { duration: 700 + Math.random() * 100, composite: "add" })
       a.onfinish = finish; a.oncancel = finish
     } catch { finish() }
-    setTimeout(finish, 1000)
+    setTimeout(finish, 1300)
   }
   // Measured with the layout (LAYOUT), used on every scroll.
   const SM = { wallTop: 0, endTop: 0, across: 0.5, width: null }
