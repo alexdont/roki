@@ -369,12 +369,10 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
     // Rocking, not spinning: about 40° each way and back (≈26s a swing), so a flat figure (the heart,
     // the star) is never seen side-on; a little nod up and down with it.
     group.rotation.y = Math.sin(turn * 0.24) * 0.7; group.rotation.x = Math.sin(turn * 0.17 + 1) * 0.1
-    centerF += (centerT - centerF) * Math.min(1, dt * 4)
-    xF += (xT - xF) * Math.min(1, dt * 4)
-    maxPx = maxPxT === Infinity ? Infinity : (maxPx === Infinity ? maxPxT : maxPx + (maxPxT - maxPx) * Math.min(1, dt * 4))
-    const cw = cv.getBoundingClientRect().width || 1, fitW = maxPx === Infinity ? Infinity : (maxPx / cw) * visW / 2.15
-    group.scale.setScalar(Math.min(visH * 0.3, visW * 0.38, fitW))
-    group.position.set((xF - 0.5) * visW, (0.5 - centerF) * visH, 0)
+    // Always in the middle of its canvas at its full size: where it stands on the page and how big it
+    // looks are the canvas's own transform, moved by the page (a glide with no redraw of the scene).
+    group.scale.setScalar(Math.min(visH * 0.3, visW * 0.38))
+    group.position.set(0, 0, 0)
     if (facing) { billboards(); write() } else if (changed) write()
     const sc = group.scale.x
     // Where the shape's middle is from the camera, and how deep it is: the shading's front and back.
