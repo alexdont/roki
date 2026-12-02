@@ -340,7 +340,15 @@
   .favpanel .strip { margin: 0; padding: 22px 22px 18px; }
   .favpanel .track.in { animation: slidein .55s cubic-bezier(.2,.8,.2,1); }
   .stacks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 14px; padding-top: 12px; border-top: 1px solid color-mix(in oklab, var(--ink) 7%, transparent); }
-  @media (max-width: 720px) { .stacks { display: flex; overflow-x: auto; scrollbar-width: none; } .stacks .stack { flex: none; } }
+  /* A phone: the four side by side, each its deck over its name — no scrolling sideways. */
+  @media (max-width: 720px) {
+    .stacks { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 8px; }
+    .stacks .stack { flex-direction: column; gap: 4px; padding: 6px 2px 4px !important; text-align: center; min-width: 0; }
+    .stacks .deck { width: 44px !important; height: 50px !important; }
+    .stacks .deck .dp { left: 7px; width: 30px !important; }
+    .stacks .sl b { justify-content: center; font-size: 12.5px !important; }
+    .stacks .sl small { display: none; }
+  }
   /* Chosen: the others step back, the chosen one's deck fans and its name carries a dot in its colour. */
   .stack { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 6px; border-radius: 16px; border: 0; background: none; cursor: pointer; text-align: left; color: var(--card-ink, var(--ink)); transition: opacity .3s; }
   .stacks.picked .stack:not([aria-selected="true"]) { opacity: .45; }
@@ -527,7 +535,7 @@
 
 <script type="module">
   import { mountNameFx, NAME_FX } from "/lab/name-fx.js?v=7"
-  import { mountPosterShape, SHAPES } from "/lab/poster-shape.js?v=20"
+  import { mountPosterShape, SHAPES } from "/lab/poster-shape.js?v=21"
   // The header: its markup from the live page; it floats over the top like on the profile, crossing to
   // the frosted bar once the page scrolls (what polish.js does on the site).
   // In a shadow root with the site's stylesheet: the site's classes (.hero, .card…) and the lab's own

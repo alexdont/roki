@@ -363,11 +363,12 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
     for (let t = 0; t < n; t++) if (!alive[t] && gone[t] < 1) { gone[t] = Math.min(1, gone[t] + dt * 1.7); changed = true }
     // A poster whose picture has come grows into its place (a third of a second).
     for (let t = 0; t < n; t++) if (ready[t] && appear[t] < 1) { appear[t] = Math.min(1, appear[t] + dt * 3); changed = true }
-    // Slow: a turn about every 70 seconds — held still while the page scrolls (`pause`), picking up
-    // smoothly after (spin eases back in).
+    // Held still while the page scrolls if asked (`pause`), picking up smoothly after.
     spin += ((paused ? 0 : 1) - spin) * Math.min(1, dt * (paused ? 12 : 2))
     turn += dt * spin
-    group.rotation.y = turn * 0.09; group.rotation.x = Math.sin(turn / 9) * 0.12
+    // Rocking, not spinning: about 40° each way and back (≈26s a swing), so a flat figure (the heart,
+    // the star) is never seen side-on; a little nod up and down with it.
+    group.rotation.y = Math.sin(turn * 0.24) * 0.7; group.rotation.x = Math.sin(turn * 0.17 + 1) * 0.1
     centerF += (centerT - centerF) * Math.min(1, dt * 4)
     xF += (xT - xF) * Math.min(1, dt * 4)
     maxPx = maxPxT === Infinity ? Infinity : (maxPx === Infinity ? maxPxT : maxPx + (maxPxT - maxPx) * Math.min(1, dt * 4))
