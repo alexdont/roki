@@ -41,10 +41,14 @@ defmodule Roki.Showcase do
   for the wall, `thumb` a 92px copy for the shape.
   """
   def history_page(uuid, scores, offset, limit) when is_binary(uuid) do
+    # The same list the watch history page shows, in its order: everything watched (finished, caught
+    # up, in progress, on hold; anime too), a show listed again on the day of each season dated —
+    # only what has a poster to show.
     all =
       uuid
-      |> Profile.history()
-      |> Enum.filter(&(&1.type in ["movie", "tv"] and is_integer(&1.id) and is_binary(&1.poster)))
+      |> Profile.history_all()
+      |> Profile.by_season(Profile.season_notes(uuid), false)
+      |> Enum.filter(&is_binary(&1.poster))
 
     items =
       all
@@ -61,12 +65,22 @@ defmodule Roki.Showcase do
           score: Map.get(scores || %{}, {i.type, i.id}),
           scene:
             i[:backdrop] && Roki.Images.local(Regex.replace(~r"/w\d+/", i[:backdrop], "/w500/")),
-          href: "/title/#{i.type}/#{i.id}"
+          href: href(i)
         }
       end)
 
     %{items: items, total: length(all)}
   end
+
+  defp href(%{type: type, id: id} = i) when type in ["movie", "tv", "anime"] and is_integer(id) do
+    type = if type == "movie", do: "movie", else: "tv"
+
+    if is_integer(i[:season_no] || i[:season]),
+      do: "/title/#{type}/#{id}?s=#{i[:season_no] || i[:season]}",
+      else: "/title/#{type}/#{id}"
+  end
+
+  defp href(_), do: nil
 
   @doc """
   What floats between the profile's sections: this person's own titles — favourites first (what they
