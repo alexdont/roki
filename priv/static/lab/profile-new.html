@@ -1362,9 +1362,8 @@
   new ResizeObserver(remeasure).observe(document.getElementById("page"))
   addEventListener("resize", remeasure); document.fonts?.ready.then(remeasure); addEventListener("load", remeasure)
   addEventListener("scroll", placeShape, { passive: true })
-  // The shape holds still while the page scrolls and turns again a moment after it stops.
-  let stillT = 0
-  addEventListener("scroll", () => { shape?.pause(true); clearTimeout(stillT); stillT = setTimeout(() => shape?.pause(false), 220) }, { passive: true })
+  // The shape keeps turning while the page scrolls (it was held still while the cards' live blur
+  // made every frame costly; the blur is gone). `shape.pause` stays for a device that needs it.
   remeasure()
 
   // ── the opened view ──
