@@ -178,7 +178,10 @@ function facingLayout(name, n) {
         for (let c = 0; c < count; c++) {
           while (i < P.length && acc + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]) < want) { acc += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); i++ }
           if (i >= P.length) break
-          rim.push([P[i][0], P[i][1], zf]); want += step
+          // The outline's own outward direction here (square to its edge), not the direction from the
+          // middle: on a star's point those differ, and the sides of the point were taken as facing out.
+          const tx = P[i][0] - P[i - 1][0], ty = P[i][1] - P[i - 1][1], tl = Math.hypot(tx, ty) || 1
+          rim.push([P[i][0], P[i][1], zf, ty / tl, -tx / tl]); want += step
         }
       })
       return { face, rim }
@@ -187,13 +190,14 @@ function facingLayout(name, n) {
     for (let k = 0; k < 26; k++) { const g = (lo + hi) / 2, got = plan(g); if (got.face.length * 2 + got.rim.length >= n) { lo = g; best = got } else hi = g }
     const g = lo, e = 0.004, pts = []
     for (const [x, y] of best.face) { pts.push([x, y, 1]); pts.push([x, y, -1]) }
-    for (const [x, y, zf] of best.rim) pts.push([x, y, zf, true])
+    for (const [x, y, zf, ox, oy] of best.rim) pts.push([x, y, zf, true, ox, oy])
     for (let t = 0; t < n; t++) {
-      const [x, y, zs, rim] = pts[t % pts.length]
+      const [x, y, zs, rim, ox, oy] = pts[t % pts.length]
       const z = rim ? S.thick * zs : lift(x, y) * zs
       const dx = (lift(x + e, y) - lift(x - e, y)) / (2 * e), dy = (lift(x, y + e) - lift(x, y - e)) / (2 * e)
       const side = rim ? Math.sign(zs) || 1 : zs
-      const nn = rim ? new THREE.Vector3(x, y, 0).normalize().multiplyScalar(1).add(new THREE.Vector3(0, 0, zs * 0.9)).normalize() : new THREE.Vector3(-dx * side, -dy * side, side).normalize()
+      // A rim poster leans from the outline's outward direction towards the face it is nearest.
+      const nn = rim ? new THREE.Vector3(ox, oy, 0).multiplyScalar(Math.sqrt(1 - zs * zs)).add(new THREE.Vector3(0, 0, zs)).normalize() : new THREE.Vector3(-dx * side, -dy * side, side).normalize()
       put(t, new THREE.Vector3(x, y, z), nn, g * 1.2)
     }
   }
