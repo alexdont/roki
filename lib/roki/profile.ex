@@ -844,7 +844,8 @@ defmodule Roki.Profile do
     else
       Enum.map(items, fn
         %{dated?: false, type: type, id: id} = i when is_map_key(latest, {type, id}) ->
-          %{i | at: latest[{type, id}], dated?: true}
+          # Marked as borrowed: the per-season listings must not list the show again on that day.
+          Map.merge(i, %{at: latest[{type, id}], dated?: true, season_date?: true})
 
         i ->
           i
@@ -992,7 +993,12 @@ defmodule Roki.Profile do
             })
           end
 
-        if length(dated) < seasons_watched(item), do: listings ++ [item], else: listings
+        # The seasons watched beyond the dated ones keep the show's own listing — when the show has
+        # a date of its own. One borrowed from its newest dated season (`date_from_seasons/2`) would
+        # put the show again beside that season, on the same day (Slow Horses: S5 dated, S1–4 not).
+        if length(dated) < seasons_watched(item) and !item[:season_date?],
+          do: listings ++ [item],
+          else: listings
       end
     end)
   end

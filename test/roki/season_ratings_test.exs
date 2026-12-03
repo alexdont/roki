@@ -120,6 +120,14 @@ defmodule Roki.SeasonRatingsTest do
       assert Enum.count(list, &is_nil(&1[:season_no])) == 1
     end
 
+    test "a show dated only by its seasons is not listed again beside them" do
+      # Slow Horses: five seasons of six watched, only the fifth dated; the show's own date is the
+      # fifth's, borrowed — a second listing would be the same show on the same day.
+      show = show(%{note: "5/6 seasons watched", at: 1_788_000_000, season_date?: true})
+      notes = %{"tv:7" => [%{season: 5, at: 1_788_000_000, score: nil}]}
+      assert [%{season_no: 5}] = Profile.by_season([show], notes)
+    end
+
     test "the listings keep the newest-first order, months in sequence" do
       newer = show(%{key: "tv:8", id: 8, title: "Newer", at: 1_792_000_000})
       older = show(%{key: "tv:9", id: 9, title: "Older", at: 1_600_000_000})
