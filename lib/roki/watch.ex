@@ -874,6 +874,10 @@ defmodule Roki.Watch do
 
   # A season with no episode left marked was not watched after all: the day kept for it goes too,
   # or the watch history goes on listing it (Hijack S2: dated by a rating's marks, then unmarked).
+  # (Not for anime: its episodes are marked under MyAnimeList entries, never under the show, so
+  # the show's own marks would always read as none and every season's date would go.)
+  defp undate_unwatched_seasons(_uuid, %{anime?: true}, _seasons), do: :ok
+
   defp undate_unwatched_seasons(uuid, title, seasons) do
     left =
       Roki.Laev.run(uuid, fn -> Map.get(Laev.Position.episode_marks(), {"tv", title.id}, %{}) end)
