@@ -697,23 +697,28 @@ defmodule RokiWeb.ProfileLive do
               <div class="pb-card pb-hours">
                 <div class="pb-mono">hours watched</div>
                 <b data-count>{stat(@stats, :hours)}</b>
-                <span :if={@stats && @stats[:hours]}>{thousands(round(@stats[:hours] / 24))} days of it</span>
+                <%!-- Always there, blank until the hours come: the card keeps its height (no shift). --%>
+                <span>{if @stats && @stats[:hours], do: "#{thousands(round(@stats[:hours] / 24))} days of it", else: raw("&nbsp;")}</span>
               </div>
               <div class="pb-card pb-titles">
                 <div class="pb-mono">titles</div>
                 <b data-count>{if @watched, do: thousands(@watched), else: "…"}</b>
-                <div :if={@kinds} class="pb-mix">
-                  <i style={"flex:#{@kinds[:films] || 0};background:#ff6a13"}></i>
-                  <i style={"flex:#{@kinds[:shows] || 0};background:#3b82f6"}></i>
-                  <i style={"flex:#{@kinds[:anime] || 0};background:#d946ef"}></i>
+                <%!-- The bar and its line are there from the first paint, empty until the counts come. --%>
+                <div class="pb-mix">
+                  <i :if={@kinds} style={"flex:#{@kinds[:films] || 0};background:#ff6a13"}></i>
+                  <i :if={@kinds} style={"flex:#{@kinds[:shows] || 0};background:#3b82f6"}></i>
+                  <i :if={@kinds} style={"flex:#{@kinds[:anime] || 0};background:#d946ef"}></i>
                 </div>
+                <p :if={!@kinds}>&nbsp;</p>
                 <p :if={@kinds}>
                   <i style="background:#ff6a13"></i>{thousands(@kinds[:films] || 0)} films <i style="background:#3b82f6"></i>{thousands(
                     @kinds[:shows] || 0
                   )} shows <i style="background:#d946ef"></i>{thousands(@kinds[:anime] || 0)} anime
                 </p>
               </div>
-              <div :if={stat(@stats, :episodes) != "…"} class="pb-note pb-eps">
+              <%!-- Its place is kept from the first paint (invisible until the number comes): the
+                   row it makes would otherwise push the whole cluster when the stats arrive. --%>
+              <div class={["pb-note pb-eps", stat(@stats, :episodes) == "…" && "pb-wait"]}>
                 <div class="pb-mono">episodes</div>
                 <b data-count>{stat(@stats, :episodes)}</b>
               </div>

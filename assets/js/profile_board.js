@@ -182,7 +182,14 @@ export const ProfileBoard = {
     for (const img of layer.querySelectorAll(".pb-logo img")) img.complete && img.naturalWidth ? judgeLogo(img) : img.addEventListener("load", () => judgeLogo(img), { once: true })
     this.liveScan()
     const place = () => this.placeDecor()
-    place(); requestAnimationFrame(place)
+    // Placed once the page has settled — its logos in, the favourites and the first months drawn —
+    // and hidden until then, so a piece is never seen moving. After that a piece only moves when
+    // something has come to sit on it.
+    layer.classList.add("pb-settling")
+    const pending = [...layer.querySelectorAll("img")].map((im) => im.complete ? null : new Promise((ok) => { im.addEventListener("load", ok, { once: true }); im.addEventListener("error", ok, { once: true }) })).filter(Boolean)
+    Promise.race([Promise.all(pending), new Promise((ok) => setTimeout(ok, 2500))])
+      .then(() => new Promise((ok) => setTimeout(ok, 700)))
+      .then(() => { if (!this.alive) return; place(); requestAnimationFrame(() => layer.classList.remove("pb-settling")) })
     if (!this.decorRO) {
       let t = 0; this.decorRO = new ResizeObserver(() => { clearTimeout(t); t = setTimeout(place, 150) }); this.decorRO.observe(this.el)
       this.cleanups.push(() => this.decorRO.disconnect())
@@ -202,7 +209,19 @@ export const ProfileBoard = {
     const taken = [], pad = 16
     const clear = (r) => [...content, ...taken].every((c) => r.right + pad < c.left || r.left - pad > c.right || r.bottom + pad < c.top || r.top - pad > c.bottom)
     let bi = 0
+    // A piece already placed stays where it is while nothing has come to sit on it: the page grows
+    // as the wall loads, and placing every piece afresh made them jump about.
+    const kept = []
     for (const el of layer.children) {
+      if (!el.dataset.placed || el.style.display === "none") continue
+      // Its box as it was placed (left/top in the layer, its own size) — not as drawn: the tilt and
+      // the lean make the drawn box bigger, and every piece then looked as if something sat on it.
+      const x = parseFloat(el.style.left) || 0, y = parseFloat(el.style.top) || 0
+      const r = { left: base.left + x, top: base.top + y, right: base.left + x + el.offsetWidth, bottom: base.top + y + el.offsetHeight }
+      if (clear(r)) { taken.push(r); kept.push(el) } else delete el.dataset.placed
+    }
+    for (const el of layer.children) {
+      if (kept.includes(el)) continue
       el.style.display = ""
       const w = el.offsetWidth, h = el.offsetHeight
       let ok = false
@@ -210,7 +229,7 @@ export const ProfileBoard = {
         const [y0, y1] = bands[(bi + t) % bands.length]
         for (let y = y1 - h; y >= y0 && !ok; y -= 14) for (const fx of [0.02, 0.98, 0.15, 0.85, 0.3, 0.7, 0.45, 0.55]) {
           const x = fx * Math.max(0, W - w), r = { left: base.left + x, right: base.left + x + w, top: base.top + y, bottom: base.top + y + h }
-          if (clear(r)) { el.style.left = `${x}px`; el.style.top = `${y}px`; taken.push(r); ok = true; bi = (bi + t + 1) % bands.length; break }
+          if (clear(r)) { el.style.left = `${x}px`; el.style.top = `${y}px`; el.dataset.placed = "1"; taken.push(r); ok = true; bi = (bi + t + 1) % bands.length; break }
         }
       }
       if (!ok) el.style.display = "none"

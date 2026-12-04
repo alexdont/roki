@@ -1737,7 +1737,8 @@ body.showcase-open { overflow: hidden; }
 .pb-face::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(#ff6a13, #d946ef, #3b82f6, #22c55e, #f2e25a, #ff6a13); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); opacity: .85; animation: pb-spin 14s linear infinite; }
 @keyframes pb-spin { to { rotate: 1turn; } }
 .pb-face .avatar, .pb-face .avatar > div, .pb-face img { width: 100% !important; height: 100% !important; border-radius: 50%; display: block; object-fit: cover; }
-.pb-name { margin: 14px 0 0; font: italic 400 clamp(64px, 12vw, 120px)/.86 "Instrument Serif", serif; }
+/* The plain name takes the drawn name's box, so the canvas replacing it moves nothing. */
+.pb-name { margin: -10px 0 4px; height: clamp(104px, 13vw, 160px); display: flex; align-items: center; font: italic 400 clamp(64px, 12vw, 120px)/.86 "Instrument Serif", serif; }
 .pb-namefx { display: block; height: clamp(104px, 13vw, 160px); width: min(100%, 520px); margin: -10px 0 4px; rotate: -1.5deg; border-radius: 18px; }
 .pb-since { margin-top: 10px; color: var(--pb-dim); font: 15px/1.45 Outfit, system-ui, sans-serif; }
 .pb-bio { display: inline-block; margin-top: 18px; padding: 12px 16px; max-width: 340px; rotate: -1.5deg; font: 15px/1.45 Outfit, system-ui, sans-serif; white-space: pre-line; text-align: left; }
@@ -1760,12 +1761,16 @@ body.showcase-open { overflow: hidden; }
 @media (min-width: 900px) { #board:not([data-shape="off"]) .pb-banner { justify-self: end; width: 70%; } }
 .pb-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pb-hours { grid-column: 1; grid-row: 2; justify-self: start; margin-top: -70px; width: 200px; padding: 16px 18px; rotate: -5deg; z-index: 3; }
+/* One height whatever it says (it turns over to other ways of saying the hours): no shift. */
+.pb-hours { min-height: 142px; }
+@media (max-width: 520px) { .pb-hours { min-height: 126px; } }
 .pb-hours b { display: block; font: 900 58px/.9 Outfit, sans-serif; letter-spacing: -.05em; }
 .pb-hours span { color: var(--pb-dim); font-size: 13px; }
 .pb-titles { grid-column: 2; grid-row: 2; justify-self: end; margin-top: -40px; width: min(230px, 100%); padding: 16px 18px; rotate: 4deg; z-index: 3; }
 .pb-titles b { font: 800 34px/1 Outfit, sans-serif; letter-spacing: -.03em; }
 .pb-mix { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; margin: 10px 0 8px; }
-.pb-titles p { margin: 0; font-size: 12.5px; color: var(--pb-dim); }
+.pb-titles p { margin: 0; font-size: 12.5px; line-height: 1.5; min-height: 3em; color: var(--pb-dim); }
+#board .pb-wait { visibility: hidden; }
 .pb-titles p i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 4px 1px 6px; }
 .pb-eps { grid-column: 1; grid-row: 3; justify-self: end; margin: 8px 6% 0 0; width: 160px; padding: 12px 14px; rotate: 6deg; z-index: 4; }
 .pb-eps b { display: block; font: 800 30px/1 Outfit, sans-serif; } .pb-eps .pb-mono { color: #1a1a1099; }
@@ -1774,7 +1779,7 @@ body.showcase-open { overflow: hidden; }
 @media (max-width: 899px) {
   .pb-me { display: flex; flex-direction: column; align-items: center; text-align: center; }
   .pb-face { rotate: 0deg; width: 156px; height: 156px; flex: none; }
-  .pb-namefx { margin-inline: auto; } .pb-bio { rotate: 0deg; } .pb-acts { justify-content: center; }
+  .pb-namefx { margin-inline: auto; } .pb-name { justify-content: center; } .pb-bio { rotate: 0deg; } .pb-acts { justify-content: center; }
   .pb-shapepick { text-align: left; }
 }
 @media (max-width: 520px) { .pb-hours { width: 170px; } .pb-hours b { font-size: 48px; } .pb-avg { width: 88px; height: 88px; } .pb-avg b { font-size: 36px; } }
@@ -1905,7 +1910,10 @@ body.showcase-open { overflow: hidden; }
 #pb-loose { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: clip; }
 .pb-wrap > :not(#pb-loose) { position: relative; z-index: 1; }
 #pb-loose > * { position: absolute; pointer-events: auto; rotate: var(--r, 0deg); text-decoration: none; }
-.pb-logo { width: 150px; } .pb-logo img { width: 100%; display: block; filter: drop-shadow(0 12px 14px rgb(0 0 0 / .3)); }
+/* A logo's box is its final size before its picture comes (placed by its box, it must not grow). */
+.pb-logo { width: 150px; height: 60px; } .pb-logo img { width: 100%; height: 100%; object-fit: contain; object-position: center; display: block; filter: drop-shadow(0 12px 14px rgb(0 0 0 / .3)); }
+#pb-loose > * { transition: opacity .5s ease; }
+#pb-loose.pb-settling > * { opacity: 0; }
 .pb-logo.pb-pale img { filter: drop-shadow(0 0 1px rgb(0 0 0 / .85)) drop-shadow(0 0 3px rgb(0 0 0 / .45)) drop-shadow(0 12px 14px rgb(0 0 0 / .3)); }
 [data-theme="dark"] .pb-logo.pb-darkl img { filter: drop-shadow(0 0 1px rgb(255 255 255 / .8)) drop-shadow(0 0 6px rgb(255 255 255 / .25)) drop-shadow(0 12px 14px rgb(0 0 0 / .5)); }
 .pb-logo:hover img { animation: pb-wiggle .5s ease-in-out; }
@@ -1913,7 +1921,7 @@ body.showcase-open { overflow: hidden; }
 .pb-scene { width: 220px; } .pb-shot { aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; box-shadow: var(--pb-shadow); }
 .pb-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pb-tag { position: absolute; right: -10px; bottom: 12px; }
-@media (max-width: 899px) { .pb-scene { width: 150px; } .pb-logo { width: 110px; } }
+@media (max-width: 899px) { .pb-scene { width: 150px; } .pb-logo { width: 110px; height: 44px; } }
 
 /* The poster preview (the peek lab's B): the scene across the top, the poster overlapping it, the
    owner's side first. The tile's own poster, blurred, fills the top at once; the scene fades over it. */
