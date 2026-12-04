@@ -47,7 +47,7 @@ defmodule Roki.Showcase do
     all =
       uuid
       |> Profile.history_all()
-      |> Profile.by_season(Profile.season_notes(uuid), false)
+      |> Profile.by_season(Profile.season_notes(uuid), scores != nil)
       |> Enum.filter(&is_binary(&1.poster))
 
     items =
@@ -62,7 +62,14 @@ defmodule Roki.Showcase do
           poster: Roki.Images.local(i.poster),
           thumb: Roki.Images.local(Regex.replace(~r"/w\d+/", i.poster, "/w92/")),
           at: i.at,
-          score: Map.get(scores || %{}, {i.type, i.id}),
+          # A season listed on its own day carries its number (the wall marks it "S3", so three
+          # posters of one show read as seasons, not duplicates) and its own rating where it has one.
+          season: i[:season_no],
+          score:
+            if(is_number(i[:season_score]),
+              do: i.season_score,
+              else: Map.get(scores || %{}, {i.type, i.id})
+            ),
           scene:
             i[:backdrop] && Roki.Images.local(Regex.replace(~r"/w\d+/", i[:backdrop], "/w500/")),
           href: href(i)
