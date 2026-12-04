@@ -112,6 +112,23 @@ defmodule Roki.SpentTest do
     assert Spent.total(entries) == 10_000
   end
 
+  test "the undated rest has no day when a dated season is what the last activity was" do
+    # Slow Horses: the earlier seasons marked long ago, the newest season dated today — the
+    # show's last activity is that season's, so the rest counts in All time and in no window.
+    entries = Spent.watched(show(10_000), %{}, %{{"tv", 110_316, 2} => @now})
+
+    rest = Enum.find(entries, &(&1.title == "Alice in Borderland"))
+    assert rest.at == nil
+    assert Spent.within(entries, 7, @now) |> Enum.map(& &1.title) == ["Alice in Borderland · S2"]
+    assert Spent.total(entries) == 10_000
+
+    # A date the owner gave the show itself still places the rest.
+    entries =
+      Spent.watched(show(10_000), %{{"tv", 110_316} => @long_ago}, %{{"tv", 110_316, 2} => @now})
+
+    assert Enum.find(entries, &(&1.title == "Alice in Borderland")).at == @long_ago
+  end
+
   test "dating every season leaves nothing on the title" do
     entries =
       Spent.watched(show(10_000), %{}, %{

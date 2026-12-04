@@ -132,14 +132,14 @@ defmodule Roki.Spent do
     Enum.flat_map(titles, fn t ->
       key = {t.type, t.id}
       at = Map.get(dates, key, t.last_seen)
-      split(t, at, seasons[key], season_dates)
+      split(t, at, seasons[key], season_dates, Map.get(dates, key))
     end)
   end
 
   def watched(_, _dates, _season_dates), do: []
 
   # A show with no season dated, or nothing to divide by, is one entry as it always was.
-  defp split(t, at, counts, season_dates) do
+  defp split(t, at, counts, season_dates, own_date) do
     counts = counts || %{}
 
     dated =
@@ -163,14 +163,25 @@ defmodule Roki.Spent do
       [entry(t, t.title, t.seconds, t.off, at, t[:skipped])]
     else
       # Whatever the division left over stays with the title, so the show still adds up to
-      # laev's own figure however its seasons are dated.
+      # laev's own figure however its seasons are dated. It is the seasons with no date, and it
+      # takes the title's last activity only when that activity is theirs: a season dated as
+      # late as the last activity (within two days) is what the activity was, so the rest has
+      # no day of its own (Slow Horses: S1–4 marked in October, S6 dated today — the rest counts
+      # in All time, in no window, instead of putting 24 old hours in this week). Seasons dated
+      # long before it (Alice in Borderland: S1 in 2021, S2 being watched) leave the rest on it.
+      explained? =
+        is_integer(at) and
+          Enum.any?(dated, fn {_s, _info, w} -> is_integer(w) and w >= at - 2 * 86_400 end)
+
+      rest_at = own_date || if(explained?, do: nil, else: at)
+
       rest =
         entry(
           t,
           t.title,
           t.seconds - Enum.sum(Enum.map(parts, & &1.seconds)),
           t.off - Enum.sum(Enum.map(parts, & &1.off)),
-          at,
+          rest_at,
           t[:skipped]
         )
 
