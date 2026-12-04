@@ -232,9 +232,9 @@ export const ProfileBoard = {
       if (e.target === veil || e.target.closest(".pb-vclose")) return close()
       if (e.target.closest(".pk-prev")) return step(-1)
       if (e.target.closest(".pk-next")) return step(1)
-      const m = e.target.closest(".pk-more"); if (m) { m.previousElementSibling.classList.toggle("open"); m.textContent = m.textContent === "More" ? "Less" : "More"; return }
+      const m = e.target.closest(".pk-more"); if (m) { m.previousElementSibling.classList.toggle("open"); m.textContent = m.textContent === "More" ? "Less" : "More"; this.peekFit(); return }
       const sv = e.target.closest("[data-pk-save]")
-      if (sv) { e.preventDefault(); this.pushEvent("peek_save", { type: sv.dataset.type, id: +sv.dataset.id }, (r) => { if (r && "saved" in r) { sv.classList.toggle("on", r.saved); sv.textContent = r.saved ? "✓ Saved" : "＋ Save for later" } }); return }
+      if (sv) { e.preventDefault(); this.pushEvent("peek_save", { type: sv.dataset.type, id: +sv.dataset.id }, (r) => { if (r && "saved" in r) { sv.classList.toggle("on", r.saved); sv.textContent = r.saved ? "✓ On your watchlist" : "＋ Watchlist"; sv.title = r.saved ? "Take it off your watchlist" : "Add it to your watchlist, to watch later" } }); return }
       if (e.target.closest(".pk-acts a")) { veil.hidden = true; veil.classList.remove("on") }
     })
     const onKey = (e) => {
@@ -293,7 +293,8 @@ export const ProfileBoard = {
       const q = (s) => veil.querySelector(s)
       // The scene and the logo fade in over what is there once they have come.
       if (d.backdrop) { const im = new Image(); im.onload = () => { if (this.peekAt === a) { q(".pk-bd").style.backgroundImage = `url('${d.backdrop}')`; q(".pk-bd").classList.add("in") } }; im.src = d.backdrop }
-      if (d.logo) { const lg = q(".pk-logo"); lg.onload = () => { lg.classList.add("in"); q(".pk-head h3")?.classList.add("pk-sr") }; lg.src = d.logo }
+      // (The logo takes the written title's place, so the text column shortens: the poster is fitted again.)
+      if (d.logo) { const lg = q(".pk-logo"); lg.onload = () => { if (this.peekAt !== a) return; lg.classList.add("in"); q(".pk-head h3")?.classList.add("pk-sr"); this.peekFit() }; lg.src = d.logo }
       const rt = d.minutes ? (d.minutes >= 60 ? `${Math.floor(d.minutes / 60)}h${d.minutes % 60 ? " " + (d.minutes % 60) + "m" : ""}` : `${d.minutes}m`) : null
       const facts = [d.year && `<b>${d.year}</b>`, m?.[1] === "movie" ? rt : d.seasons && `${d.seasons} season${d.seasons > 1 ? "s" : ""}${d.episodes ? ` · ${d.episodes} episodes` : ""}`,
         (d.genres || []).slice(0, 3).join(", "), d.vote && `<span class="pk-tmdb" title="TMDB">★ ${Number(d.vote).toFixed(1)}</span>`].filter(Boolean)
@@ -307,6 +308,7 @@ export const ProfileBoard = {
       if (d.cast?.length) ppl.push(`With <b>${esc(d.cast.slice(0, 4).join(", "))}</b>`)
       const where = m?.[1] === "tv" ? d.networks : d.studios; if (where?.length) ppl.push(esc(where.join(", ")))
       q(".pk-people").innerHTML = ppl.join(" · ")
+      requestAnimationFrame(() => this.peekFit())
       if (d.you) {
         const y = d.you, out = []
         if (y.score) out.push(`<span class="pk-chip pk-me">You ★ ${y.score}</span>`)
@@ -315,12 +317,34 @@ export const ProfileBoard = {
         else out.push(`<span class="pk-chip pk-muted">You haven't watched it</span>`)
         for (const f of y.friends || []) out.push(`<span class="pk-chip">👥 ${esc(f)}</span>`)
         q(".pk-you").innerHTML = `<span class="pk-label">You</span>${out.join("")}`; q(".pk-you").hidden = false
-        if (y.linked && m && !y.status) q(".pk-acts").insertAdjacentHTML("beforeend", `<button type="button" class="pk-btn${y.saved ? " on" : ""}" data-pk-save data-type="${m[1]}" data-id="${m[2]}">${y.saved ? "✓ Saved" : "＋ Save for later"}</button>`)
+        // Another Roki user: a + to put it on their own watchlist, for later (not for what they have seen).
+        if (y.linked && m && !y.status) q(".pk-acts").insertAdjacentHTML("beforeend", `<button type="button" class="pk-btn pk-add${y.saved ? " on" : ""}" data-pk-save data-type="${m[1]}" data-id="${m[2]}" title="${y.saved ? "Take it off your watchlist" : "Add it to your watchlist, to watch later"}">${y.saved ? "✓ On your watchlist" : "＋ Watchlist"}</button>`)
       }
     }
     if (m) this.pushEvent("item_details", { type: m[1], id: +m[2], season }, (d) => draw(d || {}))
     else if (href.startsWith("/manga/")) this.pushEvent("item_details", { type: "manga", href }, (d) => draw(d || {}))
     else draw({})
+  },
+
+  // On a wide screen the poster grows down to the foot of the text beside it, so there is no empty
+  // strip under it (the text column is often taller than a 160 px poster): between 160 and 260 px
+  // wide. A phone runs the text under the poster instead.
+  peekFit() {
+    const po = this.el.querySelector("#pb-veil .pk-poster"), body = this.el.querySelector("#pb-veil .pk-body"), logo = this.el.querySelector("#pb-veil .pk-logo")
+    if (!po || !body) return
+    po.style.width = ""; body.style.paddingLeft = ""; if (logo) logo.style.left = ""
+    if (matchMedia("(max-width: 700px)").matches) return
+    // Grown or shrunk (the text rewraps as its column narrows) until the two ends meet; and never
+    // past the text, or it would sit on the line under it.
+    const set = (w) => { po.style.width = w + "px"; body.style.paddingLeft = (w + 50) + "px"; if (logo) logo.style.left = (w + 50) + "px" }
+    const gap = () => body.getBoundingClientRect().bottom - 14 - po.getBoundingClientRect().bottom
+    let w = po.getBoundingClientRect().width
+    for (let i = 0; i < 6; i++) {
+      const g = gap(); if (Math.abs(g) < 4) break
+      const next = Math.max(160, Math.min(260, w + g * 2 / 3)); if (Math.abs(next - w) < 1) break
+      w = next; set(w)
+    }
+    while (gap() < -2 && w > 160) { w = Math.max(160, w - 4); set(w) }
   },
 
   // The owner's line: their rating, the season, where they are with it, the day, the hours, ♥.
