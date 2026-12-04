@@ -739,6 +739,7 @@ defmodule RokiWeb.ProfileLive do
         data-name={@username}
         data-shape={@profile.shape}
         data-signed={to_string(@viewer != nil)}
+        data-editing={to_string(@owner? and @editing?)}
         data-mesh={@profile.look["mesh"]}
         data-namefx={@profile.look["namefx"]}
         data-nameground={@profile.look["nameground"]}

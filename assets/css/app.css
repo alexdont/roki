@@ -2002,6 +2002,23 @@ body.showcase-open { overflow: hidden; }
 
 /* The edit panel, in the board's look. */
 .pb-editpanel { padding: 20px 22px 22px; margin-top: 18px; }
+/* Editing: the panel is a column on the right and the page narrows beside it, so every change is
+   seen as it is made. On a phone, a sheet over the lower part of the screen. */
+#board[data-editing="true"] .pb-wrap > .pb-editpanel { position: fixed; z-index: 75; margin: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 22px; }
+/* Solid while it is a column or a sheet: the page moving under it showed through the frosting. */
+#board[data-editing="true"] .pb-wrap > .pb-editpanel { background: var(--pb-card); }
+#board[data-editing="true"] .pb-wrap > .pb-editpanel::before, #board[data-editing="true"] .pb-wrap > .pb-editpanel::after { opacity: .35; }
+/* The panel has its own Done: the corner button steps aside while it is open. */
+#board[data-editing="true"] .pb-wrap > .pb-editbtn { display: none; }
+@media (min-width: 1024px) {
+  #board[data-editing="true"] .pb-wrap { margin-right: 456px; transition: margin-right .25s ease; }
+  #board[data-editing="true"] .pb-wrap > .pb-editpanel { top: 72px; right: 16px; bottom: 16px; width: 424px; }
+  #board[data-editing="true"] .pb-ep-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1023px) {
+  #board[data-editing="true"] .pb-wrap > .pb-editpanel { left: 8px; right: 8px; bottom: 8px; max-height: 62svh; box-shadow: 0 -18px 50px -12px rgb(0 0 0 / .45); }
+  #board[data-editing="true"] .pb-wrap { padding-bottom: 64svh; }
+}
 .pb-ep-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .pb-ep-head h2 { margin: 0; font: 800 24px Outfit, sans-serif; letter-spacing: -.02em; }
 .pb-ep-grid { display: grid; gap: 18px 28px; grid-template-columns: minmax(0, 1fr); }
