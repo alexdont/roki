@@ -1761,11 +1761,10 @@ body.showcase-open { overflow: hidden; }
 @media (min-width: 900px) { #board:not([data-shape="off"]) .pb-banner { justify-self: end; width: 70%; } }
 .pb-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pb-hours { grid-column: 1; grid-row: 2; justify-self: start; margin-top: -70px; width: 200px; padding: 16px 18px; rotate: -5deg; z-index: 3; }
-/* One height whatever it says (it turns over to other ways of saying the hours): no shift. */
-.pb-hours { min-height: 142px; }
-@media (max-width: 520px) { .pb-hours { min-height: 126px; } }
-.pb-hours b { display: block; font: 900 58px/.9 Outfit, sans-serif; letter-spacing: -.05em; }
-.pb-hours span { color: var(--pb-dim); font-size: 13px; }
+.pb-hours b { display: block; font: 900 64px/.9 Outfit, sans-serif; letter-spacing: -.05em; margin-top: 2px; }
+.pb-hours span { display: block; color: var(--pb-dim); font-size: 13px; line-height: 1.2; margin-top: 6px; }
+/* The space under the last line matches the space over the first. */
+#board .pb-hours { padding-bottom: 13px; }
 .pb-titles { grid-column: 2; grid-row: 2; justify-self: end; margin-top: -40px; width: min(230px, 100%); padding: 16px 18px; rotate: 4deg; z-index: 3; }
 .pb-titles b { font: 800 34px/1 Outfit, sans-serif; letter-spacing: -.03em; }
 .pb-mix { display: flex; height: 6px; border-radius: 3px; overflow: hidden; gap: 2px; margin: 10px 0 8px; }
