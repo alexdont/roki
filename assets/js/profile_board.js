@@ -273,6 +273,8 @@ export const ProfileBoard = {
     const pic = img?.currentSrc || img?.src || a.querySelector(".pb-shot img")?.src || ""
     const season = item?.season || null
     const name = this.el.dataset.name || ""
+    // Signed out: no Play and no way to the title page — neither opens without an account.
+    const signed = this.el.dataset.signed === "true"
     veil.innerHTML = `<div class="pb-pk" role="dialog" aria-label="${esc(title)}">
       <div class="pk-hero"><div class="pk-ph" style="background-image:url('${esc(pic)}')"></div><div class="pk-bd"></div><img class="pk-logo" alt=""></div>
       <button type="button" class="pb-vclose" aria-label="Close">×</button>
@@ -281,7 +283,7 @@ export const ProfileBoard = {
         <div class="pk-who"><span class="pk-av">${esc((name[0] || "?").toUpperCase())}</span>${season ? `<span class="pk-chip pk-season">Season ${season}</span>` : ""}${item?.score ? `<span class="pk-chip pk-star">★ ${item.score}</span>` : ""}</div>
         <p class="pk-over"></p></div>
       <div class="pk-wide"><div class="pk-people"></div><div class="pk-you" hidden></div>
-        <div class="pk-acts">${m ? `<a class="pk-btn pk-play" href="${m[1] === "movie" ? `/sources/movie/${m[2]}?auto=1` : `/title/tv/${m[2]}/episodes${season ? `?s=${season}` : ""}`}" data-phx-link="redirect" data-phx-link-state="push">▶ Play</a>` : ""}<a class="pk-btn pk-dark" href="${esc(href)}" data-phx-link="redirect" data-phx-link-state="push">Open on Roki →</a></div></div>
+        <div class="pk-acts">${!signed ? "" : m ? `<a class="pk-btn pk-play" href="${m[1] === "movie" ? `/sources/movie/${m[2]}?auto=1` : `/title/tv/${m[2]}/episodes${season ? `?s=${season}` : ""}`}" data-phx-link="redirect" data-phx-link-state="push">▶ Play</a>` : ""}${signed ? `<a class="pk-btn pk-dark" href="${esc(href)}" data-phx-link="redirect" data-phx-link-state="push">Open on Roki →</a>` : ""}</div></div>
     </div>${list.length > 1 ? `<button type="button" class="pk-nav pk-prev" aria-label="Previous">‹</button><button type="button" class="pk-nav pk-next" aria-label="Next">›</button>` : ""}`
     veil.hidden = false
     requestAnimationFrame(() => veil.classList.add("on"))

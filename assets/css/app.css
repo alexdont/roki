@@ -1954,6 +1954,7 @@ body.showcase-open { overflow: hidden; }
 .pk-you { border-top: 1px dashed var(--pb-line); padding-top: 10px; }
 .pk-label { font: 500 10.5px ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; color: var(--pb-dim); margin-right: 2px; }
 .pk-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.pk-acts:empty { display: none; }
 .pk-btn { display: inline-flex; align-items: center; gap: 6px; border: 0; cursor: pointer; text-decoration: none; padding: 10px 16px; border-radius: 999px; font: 700 14px Outfit, sans-serif; background: color-mix(in oklab, var(--pb-ink) 8%, transparent); color: var(--pb-ink); }
 .pk-btn.on { color: #2563eb; }
 .pk-play { background: #f97316; color: #fff; }

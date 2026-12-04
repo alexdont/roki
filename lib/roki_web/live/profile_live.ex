@@ -620,6 +620,7 @@ defmodule RokiWeb.ProfileLive do
         phx-hook="ProfileBoard"
         data-name={@username}
         data-shape={@profile.shape}
+        data-signed={to_string(@viewer != nil)}
         data-mesh={@profile.look["mesh"]}
         data-namefx={@profile.look["namefx"]}
         data-nameground={@profile.look["nameground"]}
