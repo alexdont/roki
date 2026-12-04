@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Peek lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* The profile board's tokens (assets/css/app.css #board), so the lab looks like the live page. */
+:root {
+  --ink: #111214; --dim: rgb(17 18 20 / .55); --line: rgb(0 0 0 / .08);
+  --card: #ffffff; --note: #f2e25a; --note-ink: #1a1a10; --pill: #ffffffee; --accent: #f97316; --you: #2563eb;
+  --shadow: 0 1px 2px rgb(0 0 0 / .07), 0 10px 24px -8px rgb(0 0 0 / .2), 0 30px 54px -26px rgb(0 0 0 / .28);
+  --mesh: radial-gradient(at 12% 8%, #ffc9de 0, transparent 38%), radial-gradient(at 88% 14%, #bfe0ff 0, transparent 40%), radial-gradient(at 70% 70%, #fff0b3 0, transparent 40%), radial-gradient(at 18% 80%, #cdf5dd 0, transparent 38%), #f4f0f8;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+}
+:root[data-theme="dark"] {
+  --ink: #f2eff8; --dim: rgb(242 239 248 / .58); --line: rgb(255 255 255 / .09);
+  --card: #2a2632; --pill: #2a2633ee; --you: #60a5fa;
+  --shadow: 0 0 0 1px rgb(255 255 255 / .05), 0 14px 30px -8px rgb(0 0 0 / .75), 0 30px 60px -26px rgb(0 0 0 / .8);
+  --mesh: radial-gradient(at 12% 8%, #5a2244 0, transparent 40%), radial-gradient(at 88% 14%, #1f3d66 0, transparent 42%), radial-gradient(at 70% 72%, #4d3f12 0, transparent 40%), radial-gradient(at 18% 82%, #173f2c 0, transparent 38%), #100e16;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: Outfit, system-ui, sans-serif; color: var(--ink); background: #f4f0f8; min-height: 100svh; }
+:root[data-theme="dark"] body { background: #100e16; }
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--mesh); }
+button { font: inherit; color: inherit; }
+.mono { font: 500 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+
+/* ── the lab's own controls ── */
+.lab { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 16px;
+  background: color-mix(in oklab, var(--card) 82%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(10px); }
+.lab h1 { font: 800 18px Outfit; margin: 0 6px 0 0; letter-spacing: -.02em; }
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; background: color-mix(in oklab, var(--ink) 7%, transparent); }
+.seg button { border: 0; background: none; padding: 6px 12px; border-radius: 999px; cursor: pointer; font-weight: 600; font-size: 13px; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--card); }
+.lab .hint { font-size: 12.5px; color: var(--dim); }
+.lab .sp { flex: 1; }
+
+/* ── the stand-in wall ── */
+main { max-width: 1240px; margin: 0 auto; padding: 22px 16px 80px; }
+.phone main { max-width: 390px; }
+h2.sec { font: 800 26px Outfit; letter-spacing: -.02em; margin: 26px 2px 12px; }
+.grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.phone .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 700px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; } }
+.tile { position: relative; display: block; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); cursor: pointer; aspect-ratio: 2 / 3; background: color-mix(in oklab, var(--ink) 8%, transparent); border: 0; padding: 0; }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile .sc { position: absolute; right: 6px; top: 6px; background: var(--note); color: var(--note-ink); font: 800 11px Outfit; border-radius: 6px; padding: 1px 6px; }
+.tile .ss { position: absolute; left: 7px; bottom: 7px; background: rgb(16 14 22 / .85); color: #fff; font: 800 13px/1.5 Outfit; border-radius: 7px; padding: 1px 8px; }
+.tile .fv { position: absolute; left: 7px; top: 6px; color: #ff4d6d; font-size: 15px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
+.tile:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* ── shared bits of the peek ── */
+.veil { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px;
+  background: rgb(10 8 14 / .42); opacity: 0; transition: opacity .18s ease; }
+.veil.on { opacity: 1; }
+.veil[hidden] { display: none; }
+.pk-close { position: absolute; right: 12px; top: 12px; z-index: 3; width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgb(0 0 0 / .45); color: #fff; font-size: 20px; line-height: 1; display: grid; place-items: center; }
+.pk-nav { position: fixed; top: 50%; translate: 0 -50%; z-index: 21; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
+  background: color-mix(in oklab, var(--card) 88%, transparent); box-shadow: var(--shadow); font-size: 20px; display: grid; place-items: center; }
+.pk-nav.prev { left: 16px; } .pk-nav.next { right: 16px; }
+.phone .pk-nav, .pk-nav[hidden] { display: none; }
+.pk-count { position: fixed; bottom: 14px; left: 50%; translate: -50% 0; z-index: 21; font: 500 11px var(--mono); letter-spacing: .1em; color: #fff; opacity: .8; }
+
+/* The owner's line: the reason anyone tapped. */
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font: 700 12.5px Outfit;
+  background: color-mix(in oklab, var(--ink) 7%, transparent); white-space: nowrap; }
+.chip.star { background: var(--note); color: var(--note-ink); font-size: 14px; }
+.chip.season { background: rgb(16 14 22 / .88); color: #fff; }
+.chip.fav { color: #e11d48; background: color-mix(in oklab, #e11d48 12%, transparent); }
+.chip.you { color: var(--you); background: color-mix(in oklab, var(--you) 12%, transparent); }
+.chip.muted { color: var(--dim); font-weight: 600; }
+.avatar { width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, #f97316, #db2777); color: #fff; font: 800 11px Outfit; display: grid; place-items: center; flex: none; }
+.facts { font-size: 13.5px; color: var(--dim); }
+.facts b { color: var(--ink); font-weight: 700; }
+.tmdb { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 800; }
+.over { font-size: 14.5px; line-height: 1.5; margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.over.open { -webkit-line-clamp: unset; }
+.more { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--accent); font-weight: 700; font-size: 13px; cursor: pointer; }
+.people { font-size: 13px; color: var(--dim); }
+.people b { color: var(--ink); font-weight: 600; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 0; cursor: pointer; text-decoration: none; padding: 10px 16px; border-radius: 999px; font: 700 14px Outfit;
+  background: color-mix(in oklab, var(--ink) 8%, transparent); color: var(--ink); }
+.btn.play { background: var(--accent); color: #fff; }
+.btn.dark { background: var(--ink); color: var(--card); }
+.btn.saved { color: var(--you); }
+.youbox { border-top: 1px dashed var(--line); padding-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.label { font: 500 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); margin-right: 2px; }
+.sample { font: 500 9.5px var(--mono); color: var(--dim); opacity: .7; margin-left: auto; }
+
+/* ── A: poster beside a card ── */
+.vA { position: relative; display: flex; align-items: stretch; gap: 0; max-width: 860px; width: 100%; }
+.vA .poster { flex: none; width: min(300px, 36vw); aspect-ratio: 2 / 3; border-radius: 22px; overflow: hidden; box-shadow: var(--shadow); z-index: 2; align-self: center; }
+.vA .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vA .card { position: relative; flex: 1; margin-left: -26px; padding: 26px 26px 22px 50px; border-radius: 24px; background: var(--card); box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 12px; min-height: 400px; overflow: hidden; }
+.vA .card .bd { position: absolute; inset: 0; z-index: 0; background-size: cover; background-position: center; opacity: 0; transition: opacity .5s ease; filter: blur(18px) saturate(1.2); transform: scale(1.15); }
+.vA .card .bd.in { opacity: .2; }
+:root[data-theme="dark"] .vA .card .bd.in { opacity: .3; }
+.vA .card > *:not(.bd) { position: relative; z-index: 1; }
+.vA .card > button.pk-close, .vC .top > button.pk-close { position: absolute; z-index: 3; }
+.vA .card > .pk-close { background: color-mix(in oklab, var(--ink) 12%, transparent); color: var(--ink); }
+/* A on a phone: the poster on top, the card under it, the whole thing scrolling in the veil. */
+@media (max-width: 700px) {
+  .veil:not(.sheet) { place-items: start center; overflow-y: auto; padding: 16px 12px 40px; }
+  .vA { flex-direction: column; align-items: center; }
+  .vA .poster { width: 52vw; border-radius: 18px; }
+  .vA .card { margin: -48px 0 0; padding: 60px 18px 18px; min-height: 0; width: 100%; }
+  .vA h3 { font-size: 25px; }
+  .pk-nav, .pk-count { display: none; }
+}
+.phone .veil:not(.sheet) { place-items: start center; overflow-y: auto; padding: 16px 12px 40px; }
+.phone .vA { flex-direction: column; align-items: center; max-width: 366px; }
+.phone .vA .poster { width: 200px; border-radius: 18px; }
+.phone .vA .card { margin: -48px 0 0; padding: 60px 18px 18px; min-height: 0; width: 100%; }
+.phone .vA h3 { font-size: 25px; }
+.phone .pk-count { display: none; }
+.veil.sheet .pk-count { display: none; }
+.vA h3 { margin: 0; font: 800 30px/1.05 Outfit; letter-spacing: -.02em; }
+.vA .tag { margin: -6px 0 0; font: italic 400 19px "Instrument Serif", serif; color: var(--dim); }
+.vA .acts { margin-top: auto; }
+
+/* ── B: the cinematic card ── */
+.vB { position: relative; width: min(820px, 100%); border-radius: 26px; overflow: hidden; background: var(--card); box-shadow: var(--shadow); }
+.vB .hero { position: relative; aspect-ratio: 16 / 7.2; background: #111; overflow: hidden; }
+/* The tile's poster, blown up and blurred, is there at once; the scene fades in over it. Same box, nothing jumps. */
+.vB .hero .ph { position: absolute; inset: -30px; background-size: cover; background-position: center; filter: blur(26px) saturate(1.3) brightness(.8); }
+.vB .hero .bd { position: absolute; inset: 0; background-size: cover; background-position: center 30%; opacity: 0; transition: opacity .55s ease; }
+.vB .hero .bd.in { opacity: 1; }
+.vB .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--card) 0%, color-mix(in oklab, var(--card) 60%, transparent) 22%, transparent 60%); }
+.vB .hero .logo { position: absolute; left: 210px; bottom: 26px; z-index: 2; max-width: 46%; max-height: 74px; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 2px 8px rgb(0 0 0 / .45)); opacity: 0; transition: opacity .4s; }
+.vB .hero .logo.in { opacity: 1; }
+.vB .poster { position: absolute; left: 26px; top: calc(min(820px, 100vw - 40px) * 7.2 / 16 - 150px); width: 160px; aspect-ratio: 2 / 3; border-radius: 16px; overflow: hidden; z-index: 3; box-shadow: 0 18px 40px -10px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .15); }
+.vB .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vB .body { padding: 10px 26px 24px 210px; display: flex; flex-direction: column; gap: 11px; min-height: 150px; }
+.vB h3 { margin: 0; font: 800 28px/1.05 Outfit; letter-spacing: -.02em; }
+.vB h3.hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.vB .wide { padding: 0 26px 24px; display: flex; flex-direction: column; gap: 11px; }
+@media (max-width: 700px) { .vB .poster { width: 110px; left: 16px; top: calc((100vw - 40px) * 7.2 / 16 - 90px); } .vB .body { padding: 8px 16px 16px 140px; } .vB .wide { padding: 0 16px 18px; } .vB h3 { font-size: 22px; } .vB .hero .logo { left: 140px; max-height: 48px; } }
+.phone .vB .poster { width: 110px; left: 16px; top: calc(350px * 7.2 / 16 - 90px); } .phone .vB .body { padding: 8px 16px 16px 140px; } .phone .vB .wide { padding: 0 16px 18px; } .phone .vB h3 { font-size: 22px; } .phone .vB .hero .logo { left: 140px; max-height: 48px; }
+
+/* ── C: the sheet (bottom on a phone, a drawer on the right on a desktop) ── */
+.veil.sheet { place-items: end stretch; padding: 0; }
+.vC { position: fixed; right: 0; top: 0; bottom: 0; width: min(440px, 100%); background: var(--card); box-shadow: -20px 0 60px -20px rgb(0 0 0 / .45);
+  display: flex; flex-direction: column; overflow: hidden; transform: translateX(30px); transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+.veil.on .vC { transform: none; }
+.vC .top { position: relative; padding: 18px 18px 14px; display: flex; gap: 14px; align-items: flex-end; overflow: hidden; }
+.vC .top .bd { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; transition: opacity .5s; }
+.vC .top .bd.in { opacity: .9; }
+.vC .top::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--card) 8%, color-mix(in oklab, var(--card) 35%, transparent) 60%, color-mix(in oklab, var(--card) 10%, transparent)); }
+.vC .top > *:not(.bd) { position: relative; z-index: 1; }
+.vC .poster { flex: none; width: 96px; aspect-ratio: 2 / 3; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); margin-top: 60px; }
+.vC .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vC h3 { margin: 0 0 6px; font: 800 22px/1.1 Outfit; letter-spacing: -.02em; }
+.vC .scroll { flex: 1; overflow: auto; padding: 4px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
+.vC .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.vC .stat { border-radius: 14px; padding: 10px 12px; background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.vC .stat b { display: block; font: 800 20px Outfit; }
+.vC .stat span { font: 500 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.vC .foot { padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); display: flex; gap: 8px; }
+.vC .foot .btn { flex: 1; justify-content: center; }
+.vC .grab { display: none; }
+@media (max-width: 700px) { .vC { top: auto; width: 100%; max-height: 88svh; border-radius: 22px 22px 0 0; transform: translateY(40px); } .vC .grab { display: block; position: absolute; top: 7px; left: 50%; translate: -50% 0; z-index: 3; width: 40px; height: 5px; border-radius: 9px; background: rgb(255 255 255 / .7); } }
+.phone .vC { top: auto; left: 50%; right: auto; translate: -50% 0; width: 390px; max-height: 88svh; border-radius: 22px 22px 0 0; transform: translateY(40px); }
+.phone .vC .grab { display: block; position: absolute; top: 7px; left: 50%; translate: -50% 0; z-index: 3; width: 40px; height: 5px; border-radius: 9px; background: rgb(255 255 255 / .7); }
+.veil.on .vC { transform: none; }
+
+/* The poster grows out of the tile (A and B): a copy flown from the tile's box to the poster's. */
+.fly { position: fixed; z-index: 30; border-radius: 12px; overflow: hidden; pointer-events: none; box-shadow: var(--shadow); }
+.fly img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (prefers-reduced-motion: reduce) { .veil, .vC, .bd { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="lab">
+  <h1>Peek lab</h1>
+  <div class="seg" id="variant" role="group" aria-label="Variant">
+    <button data-v="A" aria-pressed="true">A · Poster + card</button>
+    <button data-v="B" aria-pressed="false">B · Cinematic</button>
+    <button data-v="C" aria-pressed="false">C · Sheet</button>
+  </div>
+  <div class="seg" id="viewer" role="group" aria-label="Who is looking">
+    <button data-w="owner" aria-pressed="true">alex's own page</button>
+    <button data-w="visitor" aria-pressed="false">A visitor</button>
+  </div>
+  <div class="seg" id="width" role="group" aria-label="Width">
+    <button data-p="desk" aria-pressed="true">Desktop</button>
+    <button data-p="phone" aria-pressed="false">Phone</button>
+  </div>
+  <div class="seg" id="theme" role="group" aria-label="Theme">
+    <button data-t="light" aria-pressed="true">Light</button>
+    <button data-t="dark" aria-pressed="false">Dark</button>
+  </div>
+  <span class="sp"></span>
+  <span class="hint">Tap a poster · ← → to step · Esc closes · swipe on a phone</span>
+</div>
+
+<main>
+  <h2 class="sec">Favorites</h2>
+  <div class="grid" id="favs"></div>
+  <h2 class="sec">Recently watched</h2>
+  <div class="grid" id="wall"></div>
+</main>
+
+<div class="veil" id="veil" hidden></div>
+<button class="pk-nav prev" id="prev" aria-label="Previous" hidden>‹</button>
+<button class="pk-nav next" id="next" aria-label="Next" hidden>›</button>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s)
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
+const S = { v: "A", w: "owner", list: [], i: -1 }
+let DATA = { items: [], favorites: [] }
+
+// ── what the peek says ───────────────────────────────────────────────────────────────────────
+const STATUS = { finished: "Finished", up_to_date: "Caught up", progress: "In progress", on_hold: "On hold" }
+const day = (t) => t ? new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : null
+const hrs = (h) => h == null ? null : h < 1 ? `${Math.round(h * 60)} min` : `${h % 1 ? h.toFixed(1) : h} h`
+const runtime = (m) => m ? (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? (m % 60) + "m" : ""}`.trim() : `${m}m`) : null
+
+// The owner's relation to the title — first, because it is their page.
+function ownerChips(t) {
+  const c = []
+  if (t.score) c.push(`<span class="chip star" title="alex's rating">★ ${t.score}</span>`)
+  if (t.season) c.push(`<span class="chip season">Season ${t.season}</span>`)
+  const st = STATUS[t.status]; const note = t.note && t.type === "tv" && !t.season ? t.note.replace(" watched", "") : null
+  if (st) c.push(`<span class="chip">${st}${note ? " · " + esc(note) : ""}</span>`)
+  if (t.dated && t.at) c.push(`<span class="chip">Watched ${day(t.at)}</span>`)
+  else if (t.status) c.push(`<span class="chip muted">No date</span>`)
+  if (t.hours) c.push(`<span class="chip" title="Time alex spent on it">⏱ ${hrs(t.hours)}</span>`)
+  if (t.favorite) c.push(`<span class="chip fav">♥ Favorite</span>`)
+  return c.join("")
+}
+
+// The visitor's own relation (sample answers in the lab, made up per title — the live page asks the server).
+function visitorChips(t) {
+  const h = (t.id * 2654435761) % 1000, out = []
+  if (h < 300) out.push(`<span class="chip you">You ★ ${(5 + (h % 10) / 2).toFixed(1)}</span>`)
+  else if (h < 550) out.push(`<span class="chip you">On your watchlist</span>`)
+  else out.push(`<span class="chip muted">You haven't watched it</span>`)
+  if (h % 3 === 0) out.push(`<span class="chip">👥 2 friends watched · loved it</span>`)
+  else if (h % 3 === 1) out.push(`<span class="chip">👥 Mari watched · about her usual</span>`)
+  return `<div class="youbox"><span class="label">You</span>${out.join("")}<span class="sample">sample</span></div>`
+}
+
+function facts(t) {
+  const d = t.details || {}
+  const bits = [d.year && `<b>${d.year}</b>`,
+    t.type === "movie" ? runtime(d.minutes) : d.seasons && `${d.seasons} season${d.seasons > 1 ? "s" : ""}${d.episodes ? ` · ${d.episodes} episodes` : ""}`,
+    (d.genres || []).slice(0, 3).join(", "),
+    d.vote && `<span class="tmdb" title="TMDB">★ ${Number(d.vote).toFixed(1)}</span>`].filter(Boolean)
+  return `<div class="facts">${bits.join(" · ")}</div>`
+}
+function people(t) {
+  const d = t.details || {}, l = []
+  if (d.directors?.length) l.push(`${t.type === "movie" ? "Directed by" : "Created by"} <b>${esc(d.directors.join(", "))}</b>`)
+  if (d.cast?.length) l.push(`With <b>${esc(d.cast.slice(0, 4).join(", "))}</b>`)
+  const where = t.type === "tv" ? d.networks : d.studios
+  if (where?.length) l.push(esc(where.join(", ")))
+  return l.length ? `<div class="people">${l.join(" · ")}</div>` : ""
+}
+const overview = (t) => {
+  const o = (t.details || {}).overview || ""
+  return o ? `<p class="over">${esc(o)}</p>${o.length > 200 ? `<button class="more" type="button">More</button>` : ""}` : ""
+}
+function actions(t, big) {
+  const save = S.w === "visitor" ? `<button class="btn" data-save type="button">＋ Save for later</button>` : ""
+  return `<div class="acts"><a class="btn play" href="#">▶ Play</a><a class="btn dark" href="${esc(t.href)}">Open on Roki →</a>${save}</div>`
+}
+const title = (t) => esc(t.title) + (t.season && !/season/i.test(t.title) ? "" : "")
+
+// ── the three layouts ───────────────────────────────────────────────────────────────────────
+function viewA(t) {
+  return `<div class="vA">
+    <div class="poster" data-poster><img src="${esc(t.thumb || t.poster)}" data-sharp="${esc(t.poster)}" alt=""></div>
+    <div class="card"><div class="bd" data-bd></div>
+      <button class="pk-close" data-close aria-label="Close">×</button>
+      <div class="who"><span class="avatar">A</span><span class="mono">alex's</span>${ownerChips(t)}</div>
+      <div><h3>${title(t)}</h3></div>
+      ${t.details?.tagline ? `<p class="tag">${esc(t.details.tagline)}</p>` : ""}
+      ${facts(t)}${overview(t)}${people(t)}
+      ${S.w === "visitor" ? visitorChips(t) : ""}
+      ${actions(t)}
+    </div></div>`
+}
+function viewB(t) {
+  const d = t.details || {}
+  return `<div class="vB">
+    <div class="hero"><div class="ph" style="background-image:url('${esc(t.poster)}')"></div><div class="bd" data-bd></div>
+      ${d.logo ? `<img class="logo" data-logo alt="" src="${esc(d.logo)}">` : ""}</div>
+    <button class="pk-close" data-close aria-label="Close">×</button>
+    <div class="poster" data-poster><img src="${esc(t.thumb || t.poster)}" data-sharp="${esc(t.poster)}" alt=""></div>
+    <div class="body"><h3 class="${d.logo ? "hide" : ""}">${title(t)}</h3>${facts(t)}<div class="who"><span class="avatar">A</span>${ownerChips(t)}</div></div>
+    <div class="wide">${overview(t)}${people(t)}${S.w === "visitor" ? visitorChips(t) : ""}${actions(t)}</div>
+  </div>`
+}
+function viewC(t) {
+  const st = STATUS[t.status] || "—"
+  return `<div class="vC" role="dialog" aria-label="${esc(t.title)}">
+    <span class="grab"></span>
+    <div class="top"><div class="bd" data-bd></div><div class="poster" data-poster><img src="${esc(t.thumb || t.poster)}" data-sharp="${esc(t.poster)}" alt=""></div>
+      <div><h3>${title(t)}</h3>${facts(t)}</div><button class="pk-close" data-close aria-label="Close">×</button></div>
+    <div class="scroll">
+      <div class="who"><span class="avatar">A</span><span class="mono">alex</span>${t.favorite ? `<span class="chip fav">♥ Favorite</span>` : ""}${t.season ? `<span class="chip season">Season ${t.season}</span>` : ""}</div>
+      <div class="stats">
+        <div class="stat"><b>${t.score ? "★ " + t.score : "—"}</b><span>Rating</span></div>
+        <div class="stat"><b>${t.dated && t.at ? new Date(t.at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—"}</b><span>${t.dated && t.at ? new Date(t.at * 1000).getFullYear() : "Watched"}</span></div>
+        <div class="stat"><b>${t.hours ? hrs(t.hours) : "—"}</b><span>${st}</span></div>
+      </div>
+      ${S.w === "visitor" ? visitorChips(t) : ""}
+      ${overview(t)}${people(t)}
+    </div>
+    <div class="foot"><a class="btn play" href="#">▶ Play</a><a class="btn dark" href="${esc(t.href)}">Open →</a>${S.w === "visitor" ? `<button class="btn" data-save type="button">＋ Save</button>` : ""}</div>
+  </div>`
+}
+
+// ── opening, stepping, closing ──────────────────────────────────────────────────────────────
+const veil = $("#veil")
+function open(list, i, fromTile) {
+  S.list = list; S.i = i
+  const t = list[i]
+  veil.className = "veil" + (S.v === "C" ? " sheet" : "")
+  veil.innerHTML = (S.v === "A" ? viewA : S.v === "B" ? viewB : viewC)(t) + `<span class="pk-count">${i + 1} / ${list.length}</span>`
+  veil.hidden = false
+  requestAnimationFrame(() => veil.classList.add("on"))
+  $("#prev").hidden = $("#next").hidden = S.v === "C"
+  // The scene fades in over what is already there once it has come — the poster never changes shape.
+  const bd = t.details?.backdrop
+  if (bd) { const im = new Image(); im.onload = () => veil.querySelectorAll("[data-bd]").forEach((el) => { el.style.backgroundImage = `url('${bd}')`; el.classList.add("in") }); im.src = bd }
+  // The tile's own picture is there at once; the sharper copy replaces it when it has come (same shape).
+  veil.querySelectorAll("[data-sharp]").forEach((img) => { const s = new Image(); s.onload = () => { img.src = s.src }; s.src = img.dataset.sharp })
+  veil.querySelectorAll("[data-logo]").forEach((l) => l.complete ? l.classList.add("in") : (l.onload = () => l.classList.add("in")))
+  if (fromTile && S.v !== "C") flyIn(fromTile, veil.querySelector("[data-poster]"))
+}
+// The poster grows out of the tile: a copy flies from the tile's box to the poster's, then goes.
+function flyIn(tile, target) {
+  if (!target || matchMedia("(prefers-reduced-motion: reduce)").matches) return
+  const a = tile.getBoundingClientRect(), b = target.getBoundingClientRect()
+  const f = document.createElement("div"); f.className = "fly"; f.innerHTML = `<img src="${tile.querySelector("img").src}" alt="">`
+  Object.assign(f.style, { left: b.left + "px", top: b.top + "px", width: b.width + "px", height: b.height + "px" })
+  document.body.append(f); target.style.visibility = "hidden"
+  const k = a.width / b.width
+  f.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${k})`, transformOrigin: "0 0", borderRadius: "12px" },
+    { transform: "none", transformOrigin: "0 0", borderRadius: getComputedStyle(target).borderRadius }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" })
+    .onfinish = () => { target.style.visibility = ""; f.remove() }
+}
+function close() { veil.classList.remove("on"); $("#prev").hidden = $("#next").hidden = true; setTimeout(() => { veil.hidden = true; veil.innerHTML = "" }, 180) }
+function step(d) { if (veil.hidden || !S.list.length) return; open(S.list, (S.i + d + S.list.length) % S.list.length) }
+
+veil.addEventListener("click", (e) => {
+  if (e.target === veil || e.target.closest("[data-close]")) return close()
+  const m = e.target.closest(".more"); if (m) { m.previousElementSibling.classList.toggle("open"); m.textContent = m.textContent === "More" ? "Less" : "More" }
+  const s = e.target.closest("[data-save]"); if (s) { s.classList.toggle("saved"); s.textContent = s.classList.contains("saved") ? "✓ Saved" : "＋ Save for later" }
+  if (e.target.closest("a.btn")) e.preventDefault()
+})
+addEventListener("keydown", (e) => {
+  if (veil.hidden) return
+  if (e.key === "Escape") close(); if (e.key === "ArrowRight") step(1); if (e.key === "ArrowLeft") step(-1)
+})
+$("#prev").onclick = () => step(-1); $("#next").onclick = () => step(1)
+// A swipe sideways steps; down closes the sheet.
+let sx = 0, sy = 0
+veil.addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY }, { passive: true })
+veil.addEventListener("touchend", (e) => {
+  const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.4) step(dx < 0 ? 1 : -1)
+  else if (S.v === "C" && dy > 90 && Math.abs(dy) > Math.abs(dx)) close()
+})
+
+// ── the wall ──────────────────────────────────────────────────────────────────────────────────
+function tiles(box, list) {
+  box.innerHTML = list.map((t, i) => `<button class="tile" data-i="${i}" aria-label="${esc(t.title)}${t.season ? ", season " + t.season : ""}">
+    <img src="${esc(t.thumb || t.poster)}" alt="" loading="lazy">${t.score ? `<span class="sc">★ ${t.score}</span>` : ""}${t.season ? `<span class="ss">S${t.season}</span>` : ""}${t.favorite ? `<span class="fv">♥</span>` : ""}</button>`).join("")
+  box.onclick = (e) => { const b = e.target.closest(".tile"); if (b) open(list, +b.dataset.i, b) }
+}
+const seg = (id, key, fn) => $(id).addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return
+  $(id).querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); fn(b.dataset[key])
+  if (!veil.hidden) open(S.list, S.i)
+})
+seg("#variant", "v", (v) => { S.v = v; try { localStorage.setItem("peek:v", v) } catch {} })
+seg("#viewer", "w", (w) => { S.w = w })
+seg("#width", "p", (p) => document.body.classList.toggle("phone", p === "phone"))
+seg("#theme", "t", (t) => document.documentElement.dataset.theme = t)
+try { const v = localStorage.getItem("peek:v"); if (v) $(`#variant [data-v="${v}"]`).click() } catch {}
+
+fetch("peek-data.json").then((r) => r.json()).then((d) => { DATA = d; tiles($("#favs"), d.favorites || []); tiles($("#wall"), d.items) })
+</script>
+</body>
+</html>
