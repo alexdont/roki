@@ -540,6 +540,7 @@ defmodule RokiWeb.WatchedLive do
 
       {:noreply,
        socket
+       |> reloaded()
        |> assign(dating?: false, selected: MapSet.new(), date_error: nil, seasons: %{})
        |> assign(
          notice:
@@ -570,8 +571,8 @@ defmodule RokiWeb.WatchedLive do
 
       {:noreply,
        socket
+       |> reloaded()
        |> assign(
-         history: Profile.history_all(socket.assigns.uuid),
          dating?: false,
          selected: MapSet.new(),
          date_error: nil
@@ -593,8 +594,8 @@ defmodule RokiWeb.WatchedLive do
 
     {:noreply,
      socket
+     |> reloaded()
      |> assign(
-       history: Profile.history_all(socket.assigns.uuid),
        selected: MapSet.new(),
        dating?: false
      )
@@ -628,11 +629,11 @@ defmodule RokiWeb.WatchedLive do
 
   def handle_async(:air, _other, socket), do: {:noreply, assign(socket, :air, [])}
 
-  def handle_async(:aired, {:ok, {shows, count}}, %{assigns: %{uuid: uuid}} = socket) do
+  def handle_async(:aired, {:ok, {shows, count}}, socket) do
     {:noreply,
      socket
+     |> reloaded()
      |> assign(
-       history: Profile.history_all(uuid),
        dating?: false,
        selected: MapSet.new(),
        aired_busy?: false,
@@ -1882,4 +1883,10 @@ defmodule RokiWeb.WatchedLive do
     </div>
     """
   end
+
+  # After a date is set or a title removed: the list and the seasons' own days read again, so a
+  # title (or a season of a show — placed by `season_notes`) moves to its day at once.
+  defp reloaded(%{assigns: %{uuid: uuid}} = socket),
+    do:
+      assign(socket, history: Profile.history_all(uuid), season_notes: Profile.season_notes(uuid))
 end
