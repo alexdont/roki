@@ -754,6 +754,15 @@ defmodule RokiWeb.ProfileLive do
         <canvas id="pb-shape" phx-update="ignore" aria-hidden="true"></canvas>
         <div id="pb-veil" phx-update="ignore" hidden></div>
         <div class="pb-wrap">
+          <%!-- The owner's way in, in the corner: out of the row under the bio, where showing it (and
+                its label turning to "Done") moved what came after. --%>
+          <button :if={@owner?} type="button" phx-click="edit" class="pb-pill pb-dark pb-editbtn">
+            <.icon
+              name={if @editing?, do: "hero-check-micro", else: "hero-pencil-square-micro"}
+              class="h-4 w-4"
+            />
+            {if @editing?, do: "Done", else: "Edit profile"}
+          </button>
           <%!-- What floats between the sections (the hook places each in a free spot). --%>
           <div id="pb-loose" phx-update="ignore" aria-hidden="true"></div>
           <section class="pb-hero">
@@ -786,10 +795,6 @@ defmodule RokiWeb.ProfileLive do
                 <button type="submit" class="pb-pill pb-dark">Done</button>
               </form>
               <div class="pb-acts">
-                <button :if={@owner?} type="button" phx-click="edit" class="pb-pill pb-dark">
-                  <.icon name="hero-pencil-square-micro" class="h-4 w-4" />
-                  {if @editing?, do: "Done", else: "Edit profile"}
-                </button>
                 <.friend_bar
                   :if={@friends_on?}
                   username={@username}
