@@ -250,7 +250,22 @@ export function mountPosterShape(cv, { items, shape = "sphere", mode = "facing" 
   items.forEach((it, i) => {
     if (!it.poster) return
     const img = new Image(); img.decoding = "async"
-    img.onload = () => { ag.drawImage(img, (i % COLS) * CW, Math.floor(i / COLS) * CH, CW, CH); dirty = true; ready[i] = 1 }
+    img.onload = () => {
+      const x = (i % COLS) * CW, y = Math.floor(i / COLS) * CH
+      ag.drawImage(img, x, y, CW, CH)
+      // A season listed on its own carries its number, as on the wall: "S2" in the corner, so two
+      // posters of one show read as seasons, not the same thing twice.
+      const s = items[i] && items[i].season
+      if (s) {
+        const label = `S${s}`
+        ag.font = "800 14px Outfit, system-ui, sans-serif"
+        const w = Math.ceil(ag.measureText(label).width) + 10, h = 18, bx = x + 4, by = y + CH - h - 4
+        ag.fillStyle = "rgba(16, 14, 22, 0.85)"
+        ag.beginPath(); ag.roundRect ? ag.roundRect(bx, by, w, h, 5) : ag.rect(bx, by, w, h); ag.fill()
+        ag.fillStyle = "#fff"; ag.textBaseline = "middle"; ag.fillText(label, bx + 5, by + h / 2 + 1)
+      }
+      dirty = true; ready[i] = 1
+    }
     img.src = it.poster
   })
 

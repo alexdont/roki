@@ -830,6 +830,8 @@ defmodule Roki.Watch do
         season,
         episode
       )
+
+      if title.type == "tv", do: undate_unwatched_seasons(uuid, title, [season])
     end
 
     if title.type == "tv", do: follow_episodes(uuid, title, [ctx], watched?)
@@ -859,12 +861,31 @@ defmodule Roki.Watch do
     else
       for {s, e} <- pairs,
           do: Roki.Activity.retract(uuid, title.type, title.id, ["finished", "backdated"], s, e)
+
+      if title.type == "tv",
+        do: undate_unwatched_seasons(uuid, title, Enum.map(pairs, &elem(&1, 0)))
     end
 
     if title.type == "tv", do: follow_episodes(uuid, title, ctxs, watched?)
     if watched? and title.type == "tv", do: Roki.Link.mirror(uuid, title.id, pairs, opts)
 
     library_changed(uuid)
+  end
+
+  # A season with no episode left marked was not watched after all: the day kept for it goes too,
+  # or the watch history goes on listing it (Hijack S2: dated by a rating's marks, then unmarked).
+  defp undate_unwatched_seasons(uuid, title, seasons) do
+    left =
+      Roki.Laev.run(uuid, fn -> Map.get(Laev.Position.episode_marks(), {"tv", title.id}, %{}) end)
+
+    for s <- Enum.uniq(seasons),
+        is_integer(s),
+        Map.get(left, s, 0) == 0,
+        do: Roki.Profile.set_season_date(uuid, "tv", title.id, s, nil)
+
+    :ok
+  rescue
+    _ -> :ok
   end
 
   # ── marked time on the day ──────────────────────────────────────────

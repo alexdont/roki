@@ -172,8 +172,15 @@ defmodule RokiWeb.ProfileLive do
         %{assigns: %{uuid: uuid}} = socket
       )
       when is_integer(offset) and is_integer(limit) do
-    {:reply, Roki.Showcase.history_page(uuid, socket.assigns[:scores] || %{}, offset, limit),
-     socket}
+    # The owner's ratings, for every viewer. The first pages are asked for as the page opens —
+    # often before the async read of them is back — so they are read here when not yet loaded.
+    scores =
+      case socket.assigns[:scores] do
+        %{} = loaded when map_size(loaded) > 0 -> loaded
+        _ -> Profile.ratings(uuid)
+      end
+
+    {:reply, Roki.Showcase.history_page(uuid, scores, offset, limit), socket}
   end
 
   def handle_event("wall_page", _params, socket), do: {:reply, %{items: [], total: 0}, socket}

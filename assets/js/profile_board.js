@@ -387,7 +387,7 @@ export const ProfileBoard = {
     this.shapeOn = want !== "off" && gl() && !calm() && this.items.length >= 40
     const cv = this.el.querySelector("#pb-shape")
     if (!this.shapeOn || !cv) { this.landAll(); return }
-    const items = this.items.slice(0, 360).map((t) => ({ poster: t.thumb }))
+    const items = this.items.slice(0, 360).map((t) => ({ poster: t.thumb, season: t.season }))
     this.shapeCount = items.length
     import(/* @vite-ignore */ SHAPE_URL).then((m) => {
       if (!this.alive) return
