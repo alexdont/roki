@@ -1359,6 +1359,9 @@ defmodule Roki.Watch do
       {mal, local} = located
       name = Laev.Anime.title(mal) || t.title
 
+      # Dubs are often posted only under "<title> dub" / "dual audio": asked beside the search.
+      dubs = Task.async(fn -> dub_sources(name) end)
+
       {:ok, found, _scope} =
         Sources.anime_episode_search(name, local,
           anidb_id: Laev.AnimeMap.anidb(mal),
@@ -1373,8 +1376,11 @@ defmodule Roki.Watch do
             )
         )
 
+      dubbed = Task.yield(dubs, 8_000) || Task.shutdown(dubs, :brutal_kill)
+      dubbed = with({:ok, list} <- dubbed, do: list, else: (_ -> []))
+
       sources =
-        found
+        (found ++ dubbed)
         |> Enum.uniq_by(& &1.hash)
         |> Enum.filter(&anime_release_ok?(&1, t, season, episode == local && name))
 
@@ -1493,6 +1499,16 @@ defmodule Roki.Watch do
   end
 
   # A second spelling of the title: finding nothing is normal, not a failure.
+  # An anime's dubbed releases: what a search for its name with "dub" and "dual audio" finds.
+  defp dub_sources(name) do
+    ["#{name} dub", "#{name} dual audio"]
+    |> Task.async_stream(&extra_sources/1, timeout: 7_000, on_timeout: :kill_task)
+    |> Enum.flat_map(fn
+      {:ok, list} -> list
+      _ -> []
+    end)
+  end
+
   defp extra_sources(query) do
     case Sources.search(query, backend: :apibay, backend_timeout: 6_000) do
       {:ok, sources} -> sources
@@ -1563,8 +1579,9 @@ defmodule Roki.Watch do
     in_a_hurry? = Keyword.get(opts, :fast, false)
     english? = Laev.Config.lang() == "en" and Laev.Config.subs_lang() in [nil, "en"]
 
-    # A study session needs the real audio of every release, whatever the language.
-    if in_a_hurry? and english? and not Roki.Study.active?(),
+    # A study session needs the real audio of every release, whatever the language — and so does
+    # an anime played dubbed: its names do not say the language (`Roki.Laev.dub_wanted/2`).
+    if in_a_hurry? and english? and not Roki.Study.active?() and is_nil(Process.get(:roki_dub)),
       do: playable,
       else: Laev.Providers.attach_tracks(playable)
   end

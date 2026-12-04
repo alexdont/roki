@@ -40,6 +40,9 @@ defmodule Roki.Watch.Resolver do
   end
 
   defp do_run(parent, token, uuid, title, season, episode, force?, mode, quick?, heavy_ok?, caps) do
+    # An anime wanted dubbed: kept in this process for the ranking, the probing and the tracks.
+    dub = Roki.Laev.dub_wanted(uuid, title)
+    if dub, do: Process.put(:roki_dub, {dub, {parent, token}}), else: Process.delete(:roki_dub)
     key = key(title.type, title.id, season, episode)
     web = Roki.Laev.web_settings(uuid)
     hours = SourceCache.hours(web)
@@ -62,7 +65,8 @@ defmodule Roki.Watch.Resolver do
       quick: quick?,
       light: light?,
       cached: cached && length(cached[:playable] || []),
-      study: Roki.Study.current()[:lang]
+      study: Roki.Study.current()[:lang],
+      dub: dub
     )
 
     with :ok <- Watch.subscription(uuid),
@@ -176,7 +180,9 @@ defmodule Roki.Watch.Resolver do
     with false <- force?,
          %{} = source <- SourceCache.pack(uuid, key, hours),
          false <- source.hash in SourceCache.bad(uuid, key),
-         true <- Laev.Sources.resolution_at_most?(source.resolution, cap) do
+         true <- Laev.Sources.resolution_at_most?(source.resolution, cap),
+         # A dub wanted: the pack is reused only when its audio is known to have it.
+         true <- dub_ok?(source) do
       send(parent, {:status, token, "Checking the season you are already on…"})
 
       case probe_page(parent, token, uuid, ctx, [source], false, light?, caps) do
@@ -233,7 +239,10 @@ defmodule Roki.Watch.Resolver do
            Watch.sources(title, season, episode, uuid, force?),
          _ = Trace.log({parent, token}, "found", releases: length(found), query: query),
          sources =
-           Watch.with_library(uuid, query, found) |> in_study_order(uuid) |> prioritise(ctx),
+           Watch.with_library(uuid, query, found)
+           |> in_study_order(uuid)
+           |> prioritise(ctx)
+           |> dubs_first(),
          {:ok, sources} <- within_ceiling(uuid, sources, cap),
          {:ok, sources} <- Watch.within_size(sources, size_cap),
          {:ok, sources} <- only_light(sources, light?, caps),
@@ -401,15 +410,127 @@ defmodule Roki.Watch.Resolver do
         end
     )
 
-    cond do
-      ranked != [] ->
-        {:ok, ranked, rest}
+    case dub_verdict(ranked, rest, round) do
+      :keep_looking ->
+        Trace.log({parent, token}, "no dub yet", round: round, playable: length(ranked))
 
-      rest == [] ->
-        {:error, :none_playable}
+        send(parent, {:status, token, "Looking for a release in your language…"})
 
-      true ->
-        probe_until_playable(parent, token, uuid, ctx, rest, [], quick?, light?, caps, round + 1)
+        probe_until_playable(
+          parent,
+          token,
+          uuid,
+          ctx,
+          rest,
+          ranked,
+          quick?,
+          light?,
+          caps,
+          round + 1
+        )
+
+      ranked ->
+        cond do
+          ranked != [] ->
+            {:ok, ranked, rest}
+
+          rest == [] ->
+            {:error, :none_playable}
+
+          true ->
+            probe_until_playable(
+              parent,
+              token,
+              uuid,
+              ctx,
+              rest,
+              [],
+              quick?,
+              light?,
+              caps,
+              round + 1
+            )
+        end
+    end
+  end
+
+  # ── an anime wanted dubbed ─────────────────────────────────────────────────────────────────
+  # Its release names rarely say the language, and laev reads an untagged name as English, so a
+  # Japanese release passed for the dub. With `:roki_dub` set (`do_run/11`): releases whose names
+  # say dub / dual / multi / the language are checked first, the real audio tracks are always read,
+  # only a release whose audio is known to have the language starts — two more rounds are spent
+  # looking for one — and when none is found the original plays with a word to say so
+  # (`{:dub_missing, token, lang}` to the page).
+  @dub_rounds 3
+
+  defp dub, do: with({lang, _} <- Process.get(:roki_dub), do: lang)
+
+  @doc "What the page says when no dub was found: \"No English dub found — playing the original…\""
+  def dub_missing_text(lang) do
+    name = Direct.Lang.name(lang)
+
+    "No #{name} dub found for this one — playing the original audio with #{name} subtitles where there are any. Pick a release in the list to choose another."
+  end
+
+  defp dub_ok?(source), do: is_nil(dub()) or Laev.Sources.audio_in?(source, dub()) == true
+
+  @doc false
+  def dub_named?(name, lang) when is_binary(name) do
+    word =
+      case lang do
+        "en" -> "eng|english"
+        other -> Regex.escape(other)
+      end
+
+    Regex.match?(
+      ~r/\b(dub|dubbed|dual|dual[ ._-]?audio|multi[ ._-]?audio|multi|#{word})\b/i,
+      name
+    )
+  end
+
+  def dub_named?(_name, _lang), do: false
+
+  defp dubs_first(sources) do
+    case dub() do
+      nil ->
+        sources
+
+      lang ->
+        {named, rest} =
+          Enum.split_with(sources, fn s ->
+            Laev.Sources.audio_in?(s, lang) == true or
+              (Laev.Sources.audio_in?(s, lang) != false and dub_named?(s.name, lang))
+          end)
+
+        named ++ rest
+    end
+  end
+
+  # :keep_looking, or the playable list to go on with — the dubbed ones first.
+  defp dub_verdict(ranked, rest, round) do
+    case dub() do
+      nil ->
+        ranked
+
+      lang ->
+        {dubbed, other} =
+          Enum.split_with(ranked, fn {s, _} -> Laev.Sources.audio_in?(s, lang) == true end)
+
+        cond do
+          dubbed != [] ->
+            dubbed ++ other
+
+          rest != [] and round < @dub_rounds ->
+            :keep_looking
+
+          true ->
+            if ranked != [] do
+              {_lang, {parent, token}} = Process.get(:roki_dub)
+              send(parent, {:dub_missing, token, lang})
+            end
+
+            ranked
+        end
     end
   end
 

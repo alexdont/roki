@@ -785,6 +785,10 @@ defmodule RokiWeb.SourcesLive do
   end
 
   @impl true
+  # The anime was wanted dubbed and no release with that audio was found: the original plays.
+  def handle_info({:dub_missing, token, lang}, %{assigns: %{token: token}} = socket),
+    do: {:noreply, put_flash(socket, :info, Roki.Watch.Resolver.dub_missing_text(lang))}
+
   def handle_info({:status, token, text}, %{assigns: %{token: token}} = socket),
     do: {:noreply, assign(socket, status: text)}
 

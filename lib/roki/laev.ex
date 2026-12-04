@@ -890,6 +890,23 @@ defmodule Roki.Laev do
   def anime_audio(_uuid, _title), do: %{}
 
   @doc "The site-only settings, defaults filled in: `%{\"browser_max_resolution\" => \"1080p\"}`."
+  @doc """
+  The dub language wanted for this title, or nil: an anime, the account's `anime_audio` on its
+  language (the default), that language not Japanese, and no study session choosing instead. The
+  finding of a release then insists on the audio (see `Roki.Watch.Resolver`): a release's name
+  rarely says an anime's language, and an untagged one is nearly always the Japanese original.
+  """
+  def dub_wanted(uuid, %{anime?: true}) when is_binary(uuid) do
+    if web_settings(uuid)["anime_audio"] != "original" and not Roki.Study.active?() do
+      case run(uuid, fn -> Laev.Config.lang() end) do
+        lang when is_binary(lang) and lang not in ["", "ja"] -> lang
+        _ -> nil
+      end
+    end
+  end
+
+  def dub_wanted(_uuid, _title), do: nil
+
   def web_settings(uuid) do
     saved =
       with {:ok, body} <- File.read(web_path(uuid)),

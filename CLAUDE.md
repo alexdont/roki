@@ -728,6 +728,15 @@ Hex once published (the user publishes; Hex asks for a 2FA code).
 - A pack named with a range not starting at 1 ("(13-25)") is probed with the TMDB episode number; other releases with the MAL-local one (`numbered_as/2`).
 - A pick is rejected when its file names another episode/cour (`S02E01`, `- 13v2`) or a pack has no file for the episode (`confirm_episode/3`).
 - `SourceCache` entries carry `v: 2`; bump `@version` when ranking/validation changes.
+- **An anime wanted dubbed** (`anime_audio` "mine", the default; `Roki.Laev.dub_wanted/2`): laev reads
+  an untagged name as English, and an anime's untagged release is nearly always the Japanese
+  original, so the resolver (`:roki_dub` in its process) checks dub/dual/multi/language-named
+  releases first (`dubs_first`, `dub_named?/2`), always reads the real audio tracks (no fast path in
+  `attach_tracks`), starts only a release whose audio has the language — two more rounds are spent
+  looking — and otherwise plays the original with `{:dub_missing, token, lang}` (a flash on the
+  sources and watch pages). The anime search also asks "<title> dub" and "<title> dual audio"
+  (`dub_sources/1`). A remembered season pack is reused only when its audio is known to have it.
+  The ranking itself is laev's to fix (pezu ticket).
 - Posters show a bookmark when the title is on the saved list (`Roki.Laev.annotate` sets `:saved`).
 
 ## Video conversions (ffmpeg)
