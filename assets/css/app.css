@@ -2076,3 +2076,12 @@ body.showcase-open { overflow: hidden; }
 @media (min-width: 640px) { #board .pb-wrap > .pb-editbtn { right: 24px; } }
 @media (min-width: 1024px) { #board .pb-wrap > .pb-editbtn { right: 48px; } }
 @media (min-width: 1280px) { #board .pb-wrap > .pb-editbtn { right: 64px; } }
+/* What the hours card turns over to fits its usual size (it keeps that height when tapped). */
+#board .pb-hours { display: flex; flex-direction: column; overflow: hidden; }
+#board .pb-hours .pb-facts { flex: 1; display: flex; align-items: center; font: 700 15px/1.2 Outfit, sans-serif; letter-spacing: -.01em; margin: 4px 0 2px; overflow: hidden; }
+#board .pb-hours .pb-facts + span { margin-top: auto; }
+@media (max-width: 520px) {
+  #board .pb-hours .pb-facts { font-size: 13px; line-height: 1.15; margin: 2px 0 0; }
+  #board .pb-hours .pb-facts + span { display: none; }
+  #board .pb-hours .pb-mono { font-size: 9.5px; }
+}

@@ -169,6 +169,8 @@ export const ProfileBoard = {
         const facts = [null, `${t(H / 24)} whole days — ${(H / 24 / 365).toFixed(2)} years of watching`, `≈ ${t(H / 2)} films of two hours`, E ? `${t(E)} episodes${Fm ? `, ${t(Fm)} films` : ""}` : null].filter((x, i) => i === 0 || x)
         this.hi = ((this.hi ?? 0) + 1) % facts.length
         this.hoursHTML ??= hrs.innerHTML
+        // The card keeps the size it has with the hours on it, whatever it turns over to.
+        hrs.style.height ||= `${hrs.offsetHeight}px`
         return flip(hrs, () => { hrs.innerHTML = facts[this.hi] ? `<div class="pb-mono">hours watched · ${t(H)}</div><div class="pb-facts">${esc(facts[this.hi])}</div><span>tap for more</span>` : this.hoursHTML })
       }
     })
