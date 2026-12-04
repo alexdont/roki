@@ -256,6 +256,8 @@ defmodule Roki.Watch.SourceCache do
   defp study_suffix do
     case Roki.Study.current() do
       %{lang: lang, subs_lang: subs} -> "-study-#{slug(lang)}-#{slug(subs)}"
+      # The player's audio pick outside study mode: a list of its own, never the account's.
+      %{lang: lang} -> "-audio-#{slug(lang)}"
       _ -> ""
     end
   end

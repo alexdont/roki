@@ -29,13 +29,19 @@ defmodule RokiWeb.WatchLive do
       # Study mode (`?study=1`): this title in the languages remembered for it, the account's own
       # settings untouched. Everything this page runs in is bound to them.
       study = if params["study"] == "1" and uuid, do: Roki.Study.get(uuid, type, n)
+
+      # `?audio=` (the player's "Other languages", outside study mode): a release with the speech in
+      # that language, and nothing else changed — the account's own subtitles, no study tools.
+      audio = if is_nil(study) and uuid, do: audio_param(params["audio"])
       # Only in the live process: the page's first (static) render runs in a connection's process,
       # which is reused for other requests.
-      if connected?(socket), do: Roki.Study.bind(Roki.Study.overrides(study))
+      if connected?(socket),
+        do: Roki.Study.bind(if(audio, do: %{lang: audio}, else: Roki.Study.overrides(study)))
 
       socket =
         assign(socket,
           study: study,
+          audio: audio,
           page_title: "Watch",
           type: type,
           id: n,
@@ -54,7 +60,8 @@ defmodule RokiWeb.WatchLive do
           nuvio: parse_nuvio(params["nv"]),
           nuvio_auto: params["auto"] == "1",
           nuvio_tried: [],
-          torrent_forced: params["src"] == "torrent" or params["study"] == "1",
+          torrent_forced:
+            params["src"] == "torrent" or params["study"] == "1" or is_binary(params["audio"]),
           uuid: uuid,
           look: if(uuid, do: Roki.Laev.web_settings(uuid)["player_look"], else: "sleek"),
           linked?: uuid != nil and Roki.Laev.connected?(uuid),
@@ -1266,18 +1273,22 @@ defmodule RokiWeb.WatchLive do
       when is_binary(lang) and not is_nil(uuid) do
     %{type: type, id: id} = socket.assigns
 
-    subs =
+    # In study mode the language studied changes (and it stays study mode); otherwise only a
+    # release with that audio is found — study mode is turned on from the title page alone.
+    query =
       case socket.assigns.study do
-        %{"subs" => subs} -> subs
-        _ -> Watch.preferred_subs(uuid) || "off"
-      end
+        %{"subs" => subs} ->
+          Roki.Study.put(uuid, type, id, lang, subs)
+          [study: 1]
 
-    Roki.Study.put(uuid, type, id, lang, subs)
+        _ ->
+          [audio: lang]
+      end
 
     path =
       if type == "movie",
-        do: ~p"/watch/movie/#{id}?#{[study: 1]}",
-        else: ~p"/watch/tv/#{id}/#{socket.assigns.season}/#{socket.assigns.episode}?#{[study: 1]}"
+        do: ~p"/watch/movie/#{id}?#{query}",
+        else: ~p"/watch/tv/#{id}/#{socket.assigns.season}/#{socket.assigns.episode}?#{query}"
 
     {:noreply, push_navigate(socket, to: path, replace: true)}
   end
@@ -1452,7 +1463,16 @@ defmodule RokiWeb.WatchLive do
   # Study mode goes on in the next episode's address, and on a renamed one.
   defp study_q(%{assigns: assigns}), do: study_q(assigns)
   defp study_q(%{study: %{}}), do: [study: 1]
+  # The audio asked for goes on with the next episode.
+  defp study_q(%{audio: lang}) when is_binary(lang), do: [audio: lang]
   defp study_q(_), do: []
+
+  # A language code as the player sends it ("en", "fr", "pt-BR"…); anything else is no choice.
+  defp audio_param(lang) when is_binary(lang) do
+    if Regex.match?(~r/\A[a-z]{2,3}(-[A-Za-z]{2,4})?\z/, lang), do: lang
+  end
+
+  defp audio_param(_), do: nil
 
   defp watch_path(%{type: "movie", id: id} = a, hash),
     do: ~p"/watch/movie/#{id}?#{[h: hash] ++ study_q(a)}"
