@@ -452,9 +452,10 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   the outline, darker towards the back; it rocks ≈40° each way (a flat heart is never seen side-on).
   It is drawn once in the middle of its canvas and **the canvas is moved and scaled** by a critically
   damped spring from the scroll (no redraw to move it): in the gap between the name's column and the
-  banner on a wide screen, to the middle at full size by the wall. Each wall tile is shown at once; coming into view, its poster lights up and pops out
-  of the shape (`shape.pull`) — the tile never waits for it (the flight from the shape to the slot
-  was taken out: tiles further down stayed hidden until scrolled to).
+  banner on a wide screen, to the middle at full size by the wall. Each wall tile is shown at once, never hidden waiting. One about to scroll into view (still
+  just below the screen — the observer's 18% bottom margin) takes a quick flight (~0.35 s) out of its
+  poster's spot in the shape into its slot, under the tiles already there (`.pb-flying` a layer down);
+  one already in view (a jump down the page) stays put and only its poster pops out (`shape.pull`).
 - **Alive** (from the lab): the cluster leans towards the pointer; cards tip in 3D with a glare; a
   card, the name, a note or a floating thing can be picked up and thrown (it springs home; by a
   finger only the small ones); numbers count up and posters are dealt in as they come into view;

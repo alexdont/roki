@@ -540,9 +540,10 @@ export const ProfileBoard = {
   },
 
   // A tile whose poster is still in the shape waits for it, and flies out of it when it comes into view.
-  // Each wall tile is shown at once. When it comes into view its poster lights up and pops out
-  // of the shape behind the page (the shape giving the wall its posters) — the tile never waits
-  // for that: a link straight to the foot of the wall shows a full wall.
+  // Each wall tile is shown at once — never hidden waiting for anything. One about to scroll into
+  // view (still just below the screen) takes a quick flight there: out of its poster's spot in the
+  // shape, straight into its slot, under the tiles already on the wall, so it arrives as it appears.
+  // One already in view (a jump down the page) stays put and only its poster pops out of the shape.
   awaitTiles(els) {
     for (const el of els) {
       const si = +el.dataset.si
@@ -554,13 +555,33 @@ export const ProfileBoard = {
   },
   makePullIO() {
     const io = new IntersectionObserver((es) => {
-      for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); this.awaiting.delete(e.target); this.shape?.pull(+e.target.dataset.si) }
-    }, { rootMargin: "0px 0px -12% 0px", threshold: 0.2 })
+      for (const e of es) {
+        if (!e.isIntersecting) continue
+        io.unobserve(e.target); this.awaiting.delete(e.target)
+        if (e.boundingClientRect.top >= innerHeight - 4 && !calm()) this.fly(e.target)
+        else this.shape?.pull(+e.target.dataset.si)
+      }
+    }, { rootMargin: "0px 0px 18% 0px", threshold: 0 })
     this.cleanups.push(() => io.disconnect())
     return io
   },
   land(el) { this.awaiting.delete(el) },
   landAll() { for (const el of [...(this.awaiting || [])]) this.land(el) },
+  // The quick flight: the tile's journey added to its own transform (`composite: "add"`), so it ends
+  // exactly in place with nothing to swap; a layer under the tiles already there.
+  fly(el) {
+    const from = this.shape?.pull(+el.dataset.si), r = el.getBoundingClientRect()
+    if (!from || r.width < 4 || ![from.x, from.y, from.w].every(Number.isFinite)) return
+    const sx = from.x - (r.left + r.width / 2), sy = from.y - (r.top + r.height / 2), sc = Math.min(1, Math.max(0.06, from.w / r.width))
+    el.classList.add("pb-flying")
+    try {
+      const a = el.animate([
+        { transform: `translate(${sx}px, ${sy}px) scale(${sc})`, opacity: 0.6 },
+        { transform: "translate(0px, 0px) scale(1)", opacity: 1 },
+      ], { duration: 340 + Math.random() * 60, easing: "cubic-bezier(.25,.75,.2,1)", composite: "add" })
+      a.onfinish = a.oncancel = () => el.classList.remove("pb-flying")
+    } catch { el.classList.remove("pb-flying") }
+  },
 
 }
 
