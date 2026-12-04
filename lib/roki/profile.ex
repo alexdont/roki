@@ -26,7 +26,8 @@ defmodule Roki.Profile do
     ratings_synced_at: nil,
     ranked: [],
     shape: "sphere",
-    look: %{}
+    look: %{},
+    pieces: nil
   }
 
   # ── who ───────────────────────────────────────────────────────────
@@ -58,7 +59,8 @@ defmodule Roki.Profile do
           ratings_synced_at: synced,
           ranked: ranked || [],
           shape: if(shape in @shapes, do: shape, else: "sphere"),
-          look: look(look || %{})
+          look: look(look || %{}),
+          pieces: pieces((look || %{})["pieces"])
         }
 
       _ ->
@@ -140,6 +142,63 @@ defmodule Roki.Profile do
       Map.new(@look, fn {k, [default | _] = allowed} ->
         {k, if(stored[k] in allowed, do: stored[k], else: default)}
       end)
+
+  # ── the floating logos and pictures, the owner's own ────────────────────────────────────────
+  @max_pieces 8
+
+  @doc """
+  The owner's own floating pieces, or nil for the automatic ones: `[%{"type", "id", "kind" =>
+  "logo" | "scene", "band", "fx", "fy"}]`. `band` is the gap between two sections it sits in
+  (0 under the top, 1 under the favourites, 2 under the ratings), `fx`/`fy` where in that gap
+  (0..1), so a piece lands sensibly at any width; nil until it is placed by hand.
+  """
+  def pieces(list) when is_list(list) do
+    list
+    |> Enum.flat_map(fn
+      %{"type" => type, "id" => id, "kind" => kind} = p
+      when type in ["movie", "tv"] and is_integer(id) and kind in ["logo", "scene"] ->
+        [
+          %{
+            "type" => type,
+            "id" => id,
+            "kind" => kind,
+            "band" => if(p["band"] in 0..9, do: p["band"]),
+            "fx" => unit(p["fx"]),
+            "fy" => unit(p["fy"])
+          }
+        ]
+
+      _ ->
+        []
+    end)
+    |> Enum.uniq_by(&{&1["type"], &1["id"], &1["kind"]})
+    |> Enum.take(@max_pieces)
+  end
+
+  def pieces(_), do: nil
+
+  defp unit(n) when is_number(n), do: n |> max(0) |> min(1) |> Kernel.*(1.0) |> Float.round(4)
+  defp unit(_), do: nil
+
+  @doc "How many floating pieces an owner may choose."
+  def max_pieces, do: @max_pieces
+
+  @doc "Save the owner's pieces (nil: back to the automatic ones). `{:ok, profile}`."
+  def set_pieces(uuid, list) when is_binary(uuid) do
+    {:ok, bin} = Ecto.UUID.dump(uuid)
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+    value = if is_list(list), do: pieces(list)
+
+    Repo.query!(
+      """
+      insert into roki_profiles (user_uuid, look, inserted_at, updated_at) values ($1, jsonb_build_object('pieces', $2::jsonb), $3, $3)
+      on conflict (user_uuid) do update set look = coalesce(roki_profiles.look, '{}'::jsonb) || jsonb_build_object('pieces', $2::jsonb), updated_at = excluded.updated_at
+      """,
+      [bin, value, now]
+    )
+
+    {:ok, get(uuid)}
+  end
 
   @doc "One choice of the look. `{:ok, profile}` or `{:error, :unknown}`."
   def set_look(uuid, key, value) when is_binary(uuid) do

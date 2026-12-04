@@ -92,6 +92,19 @@ defmodule Roki.Showcase do
   scene from it, the site's own copies. Films and shows only; up to `n`.
   """
   def decor(uuid, viewer \\ nil, n \\ 10) when is_binary(uuid) do
+    case Profile.get(uuid).pieces do
+      pieces when is_list(pieces) -> own_decor(pieces, viewer)
+      _ -> auto_decor(uuid, viewer, n)
+    end
+  end
+
+  @doc """
+  The titles an owner can pick floating pieces from: their favourites, then what they watched
+  lately, each with whichever of a logo and a scene it has. Up to `n`.
+  """
+  def decor_candidates(uuid, viewer \\ nil, n \\ 30), do: auto_decor(uuid, viewer, n)
+
+  defp auto_decor(uuid, viewer, n) do
     favs =
       uuid
       |> Profile.favorites()
@@ -110,6 +123,49 @@ defmodule Roki.Showcase do
     (favs ++ recent)
     |> Enum.uniq()
     |> Enum.take(n * 2)
+    |> pieces_for(viewer)
+    |> Enum.flat_map(fn
+      %{logo: l, scene: sc} = d when is_binary(l) or is_binary(sc) -> [d]
+      _ -> []
+    end)
+    |> Enum.take(n)
+  end
+
+  # The owner's own: each piece as chosen (its logo or its scene), with where it was put and its
+  # place in the list (`i`, what the editor's events name it by). A piece whose picture is gone
+  # is left out.
+  defp own_decor(pieces, viewer) do
+    found =
+      pieces
+      |> Enum.map(&{&1["type"], &1["id"]})
+      |> Enum.uniq()
+      |> pieces_for(viewer)
+      |> Map.new(&{{&1.type, &1.id}, &1})
+
+    pieces
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {p, i} ->
+      with %{} = d <- found[{p["type"], p["id"]}],
+           pic when is_binary(pic) <- if(p["kind"] == "logo", do: d.logo, else: d.scene) do
+        [
+          Map.merge(d, %{
+            logo: if(p["kind"] == "logo", do: pic),
+            scene: if(p["kind"] == "scene", do: pic),
+            kind: p["kind"],
+            i: i,
+            band: p["band"],
+            fx: p["fx"],
+            fy: p["fy"]
+          })
+        ]
+      else
+        _ -> []
+      end
+    end)
+  end
+
+  defp pieces_for(keys, viewer) do
+    keys
     |> Task.async_stream(
       fn {type, id} ->
         stored =
@@ -136,10 +192,9 @@ defmodule Roki.Showcase do
       on_timeout: :kill_task
     )
     |> Enum.flat_map(fn
-      {:ok, %{logo: l, scene: sc} = d} when is_binary(l) or is_binary(sc) -> [d]
+      {:ok, %{} = d} -> [d]
       _ -> []
     end)
-    |> Enum.take(n)
   end
 
   @doc "The favourites as the showcase draws them: each with its score and the link to its page."

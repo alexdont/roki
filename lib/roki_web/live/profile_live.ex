@@ -204,8 +204,120 @@ defmodule RokiWeb.ProfileLive do
 
   def handle_event("wall_page", _params, socket), do: {:reply, %{items: [], total: 0}, socket}
 
-  def handle_event("edit", _params, %{assigns: %{owner?: true}} = socket),
-    do: {:noreply, assign(socket, editing?: not socket.assigns.editing?, error: nil)}
+  def handle_event("edit", _params, %{assigns: %{owner?: true, uuid: uuid}} = socket) do
+    editing? = not socket.assigns.editing?
+
+    socket =
+      socket
+      |> assign(editing?: editing?, error: nil, arranging?: false)
+      |> push_event("pb:arrange", %{on: false})
+
+    # What the floating pieces can be picked from: read when the panel opens, once.
+    socket =
+      if editing? and socket.assigns[:decor_candidates] == nil,
+        do:
+          start_async(socket, :decor_candidates, fn ->
+            Roki.Showcase.decor_candidates(uuid, uuid)
+          end),
+        else: socket
+
+    {:noreply, socket}
+  end
+
+  # ── the floating logos and pictures, the owner's own ──────────────────────────────────────────
+  # "My own" starts from what floats now (the automatic ones, as the page draws them: four logos
+  # and three scenes), so switching changes nothing until something is changed.
+  def handle_event(
+        "decor_mode",
+        %{"choice" => "own"},
+        %{assigns: %{owner?: true, uuid: uuid}} = socket
+      ) do
+    shown = socket.assigns[:decor] || []
+    logos = for d <- shown, d[:logo], do: %{"type" => d.type, "id" => d.id, "kind" => "logo"}
+    scenes = for d <- shown, d[:scene], do: %{"type" => d.type, "id" => d.id, "kind" => "scene"}
+    seed = Enum.take(logos, 4) ++ Enum.take(scenes, 3)
+    pieces_saved(socket, Profile.set_pieces(uuid, seed))
+  end
+
+  def handle_event(
+        "decor_mode",
+        %{"choice" => "auto"},
+        %{assigns: %{owner?: true, uuid: uuid}} = socket
+      ),
+      do: pieces_saved(socket, Profile.set_pieces(uuid, nil))
+
+  def handle_event(
+        "decor_add",
+        %{"type" => type, "id" => id, "kind" => kind},
+        %{assigns: %{owner?: true, uuid: uuid}} = socket
+      ) do
+    with {n, ""} <- Integer.parse(to_string(id)),
+         list when is_list(list) <- socket.assigns.profile.pieces,
+         true <- length(list) < Profile.max_pieces() do
+      pieces_saved(
+        socket,
+        Profile.set_pieces(uuid, list ++ [%{"type" => type, "id" => n, "kind" => kind}])
+      )
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("decor_remove", %{"i" => i}, %{assigns: %{owner?: true, uuid: uuid}} = socket) do
+    with {n, ""} <- Integer.parse(to_string(i)),
+         list when is_list(list) <- socket.assigns.profile.pieces do
+      pieces_saved(socket, Profile.set_pieces(uuid, List.delete_at(list, n)))
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  # Put back to be placed by itself (a piece dragged somewhere it should not be).
+  def handle_event("decor_unplace", _params, %{assigns: %{owner?: true, uuid: uuid}} = socket) do
+    case socket.assigns.profile.pieces do
+      list when is_list(list) ->
+        pieces_saved(
+          socket,
+          Profile.set_pieces(
+            uuid,
+            Enum.map(list, &Map.merge(&1, %{"band" => nil, "fx" => nil, "fy" => nil}))
+          )
+        )
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  # Arranging happens on the page as everyone sees it: the panel closes (it sits above the
+  # favourites and would shift every gap), a small bar floats with "Done", which opens it again.
+  def handle_event("decor_arrange", _params, %{assigns: %{owner?: true}} = socket) do
+    on = not (socket.assigns[:arranging?] || false)
+
+    {:noreply,
+     socket
+     |> assign(arranging?: on, editing?: not on)
+     |> push_event("pb:arrange", %{on: on})}
+  end
+
+  # A piece dropped while arranging: where it now sits (its gap and the spot in it). The page has
+  # it there already, so nothing is redrawn — only the profile's copy is updated.
+  def handle_event(
+        "decor_place",
+        %{"i" => i, "band" => band, "fx" => fx, "fy" => fy},
+        %{assigns: %{owner?: true, uuid: uuid}} = socket
+      )
+      when is_integer(i) and is_integer(band) and is_number(fx) and is_number(fy) do
+    case socket.assigns.profile.pieces do
+      list when is_list(list) and i >= 0 and i < length(list) ->
+        list = List.update_at(list, i, &Map.merge(&1, %{"band" => band, "fx" => fx, "fy" => fy}))
+        {:ok, profile} = Profile.set_pieces(uuid, list)
+        {:reply, %{ok: true}, assign(socket, :profile, profile)}
+
+      _ ->
+        {:reply, %{ok: false}, socket}
+    end
+  end
 
   def handle_event("cancel", _params, socket),
     do: {:noreply, assign(socket, editing?: false, error: nil)}
@@ -530,6 +642,12 @@ defmodule RokiWeb.ProfileLive do
 
   def handle_async(:decor, _other, socket), do: {:noreply, socket}
 
+  def handle_async(:decor_candidates, {:ok, list}, socket) when is_list(list),
+    do: {:noreply, assign(socket, :decor_candidates, list)}
+
+  def handle_async(:decor_candidates, _other, socket),
+    do: {:noreply, assign(socket, :decor_candidates, [])}
+
   def handle_async(:watched, _other, socket), do: {:noreply, socket}
 
   def handle_async(:ratings, {:ok, counts}, socket) when is_map(counts),
@@ -698,7 +816,9 @@ defmodule RokiWeb.ProfileLive do
                 <div class="pb-mono">hours watched</div>
                 <b data-count>{stat(@stats, :hours)}</b>
                 <%!-- Always there, blank until the hours come: the card keeps its height (no shift). --%>
-                <span>{if @stats && @stats[:hours], do: "#{thousands(round(@stats[:hours] / 24))} days of it", else: raw("&nbsp;")}</span>
+                <span>{if @stats && @stats[:hours],
+                  do: "#{thousands(round(@stats[:hours] / 24))} days of it",
+                  else: raw("&nbsp;")}</span>
               </div>
               <div class="pb-card pb-titles">
                 <div class="pb-mono">titles</div>
@@ -727,6 +847,11 @@ defmodule RokiWeb.ProfileLive do
 
           <p :if={@error != nil and not @editing?} class="pb-msg pb-err">{@error}</p>
           <p :if={@notice} class="pb-msg">{@notice}</p>
+          <div :if={@owner? and assigns[:arranging?]} class="pb-arrangebar" role="status">
+            <.icon name="hero-arrows-pointing-out-micro" class="h-4 w-4" />
+            <span>Drag the logos and pictures where you want them — each is saved as you let go.</span>
+            <button type="button" phx-click="decor_arrange" class="pb-pill pb-dark">Done</button>
+          </div>
           <.edit_panel
             :if={@owner? and @editing?}
             profile={@profile}
@@ -734,6 +859,9 @@ defmodule RokiWeb.ProfileLive do
             error={@error}
             banner={@banner}
             user={@user}
+            decor={assigns[:decor] || []}
+            candidates={assigns[:decor_candidates]}
+            arranging?={assigns[:arranging?] || false}
           />
 
           <%!-- Favorites: one panel — the favourites mixed and drifting (the hook), the shelves as
@@ -1400,13 +1528,24 @@ defmodule RokiWeb.ProfileLive do
     """
   end
 
+  # After the pieces changed: the profile's copy, and the floating ones drawn again from it.
+  defp pieces_saved(%{assigns: %{uuid: uuid}} = socket, {:ok, profile}) do
+    {:noreply,
+     socket
+     |> assign(:profile, profile)
+     |> start_async(:decor, fn -> Roki.Showcase.decor(uuid, uuid) end)}
+  end
+
+  # The owner's panel: the picture (PhoenixKit's own page changes it), the banner, the words.
   attr :profile, :map, required: true
   attr :uploads, :any, required: true
   attr :error, :string, default: nil
   attr :banner, :string, default: nil
   attr :user, :map, required: true
+  attr :decor, :list, default: []
+  attr :candidates, :any, default: nil
+  attr :arranging?, :boolean, default: false
 
-  # The owner's panel: the picture (PhoenixKit's own page changes it), the banner, the words.
   defp edit_panel(assigns) do
     ~H"""
     <section class="pb-card pb-editpanel" aria-label="Edit profile">
@@ -1522,6 +1661,108 @@ defmodule RokiWeb.ProfileLive do
       </div>
 
       <%!-- Saved with the button: the words and the banner. --%>
+      <%!-- The floating logos and pictures: automatic, or the owner's own — which, and where. --%>
+      <div class="pb-ep-sec pb-ep-decor">
+        <div class="pb-mono">Floating logos &amp; pictures</div>
+        <div class="pb-ep-row">
+          <button
+            :for={{v, label} <- [{"auto", "Automatic"}, {"own", "My own"}]}
+            type="button"
+            phx-click="decor_mode"
+            phx-value-choice={v}
+            class="pb-chip"
+            aria-pressed={to_string(v == "own" == is_list(@profile.pieces))}
+          >
+            {label}
+          </button>
+          <span :if={!is_list(@profile.pieces)} class="pb-ep-label">
+            Picked from your favourites and what you watched lately, placed in free spots.
+          </span>
+        </div>
+
+        <div :if={is_list(@profile.pieces)} class="pb-ep-pieces">
+          <div class="pb-ep-row">
+            <div :for={d <- Enum.filter(@decor, &is_integer(&1[:i]))} class="pb-ep-piece">
+              <img src={d.logo || d.scene} alt="" class={if(d.logo, do: "is-logo", else: "is-scene")} />
+              <span>{d.title}<small>{if d.logo, do: "Logo", else: "Picture"}</small></span>
+              <button
+                type="button"
+                phx-click="decor_remove"
+                phx-value-i={d.i}
+                aria-label={"Remove #{d.title}"}
+              >×</button>
+            </div>
+            <span :if={Enum.count(@decor, &is_integer(&1[:i])) == 0} class="pb-ep-label">
+              Nothing floats yet — add some below.
+            </span>
+          </div>
+          <div class="pb-ep-row">
+            <button
+              type="button"
+              phx-click="decor_arrange"
+              class="pb-pill"
+            >
+              <.icon name="hero-arrows-pointing-out-micro" class="h-4 w-4" /> Arrange on the page
+            </button>
+            <button type="button" phx-click="decor_unplace" class="pb-pill">Place them by themselves</button>
+          </div>
+
+          <details class="pb-ep-add" open={length(@profile.pieces) < 3}>
+            <summary>
+              Add one ({length(@profile.pieces)}/{Profile.max_pieces()})
+            </summary>
+            <p :if={@candidates == nil} class="pb-ep-label">Finding your titles…</p>
+            <div :if={is_list(@candidates)} class="pb-ep-cands">
+              <div :for={c <- @candidates} class="pb-ep-cand">
+                <div class="pb-ep-candpic">
+                  <img :if={c.scene} src={c.scene} alt="" />
+                  <img :if={c.logo} src={c.logo} alt="" class="pb-ep-candlogo" />
+                </div>
+                <span>{c.title}</span>
+                <div class="pb-ep-row">
+                  <button
+                    :if={c.logo}
+                    type="button"
+                    phx-click="decor_add"
+                    phx-value-type={c.type}
+                    phx-value-id={c.id}
+                    phx-value-kind="logo"
+                    class="pb-chip"
+                    disabled={
+                      length(@profile.pieces) >= Profile.max_pieces() or
+                        Enum.any?(
+                          @profile.pieces,
+                          &(&1["type"] == c.type and &1["id"] == c.id and &1["kind"] == "logo")
+                        )
+                    }
+                  >
+                    + Logo
+                  </button>
+                  <button
+                    :if={c.scene}
+                    type="button"
+                    phx-click="decor_add"
+                    phx-value-type={c.type}
+                    phx-value-id={c.id}
+                    phx-value-kind="scene"
+                    class="pb-chip"
+                    disabled={
+                      length(@profile.pieces) >= Profile.max_pieces() or
+                        Enum.any?(
+                          @profile.pieces,
+                          &(&1["type"] == c.type and &1["id"] == c.id and &1["kind"] == "scene")
+                        )
+                    }
+                  >
+                    + Picture
+                  </button>
+                </div>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+
       <form id="profile-form" phx-submit="save" phx-change="validate" class="pb-ep-form">
         <label class="pb-ep-sec">
           <span class="pb-mono">About you</span>

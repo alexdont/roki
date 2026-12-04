@@ -26,6 +26,14 @@ export const ProfileBoard = {
     this.drawFavs()
     this.startWall()
     this.handleEvent("pb:shape", ({ shape }) => this.setShape(shape))
+    // Arranging the floating pieces (the owner, from Edit profile): dragged, dropped, saved.
+    this.handleEvent("pb:arrange", ({ on }) => {
+      this.arranging = on
+      const layer = this.el.querySelector("#pb-loose"); if (!layer) return
+      layer.classList.toggle("pb-arrange", on)
+      if (on) layer.scrollIntoView?.({ block: "nearest" })
+    })
+    this.arrangeSetup()
     // The owner's look, applied as it is picked (the server sends it back saved).
     this.handleEvent("pb:look", (look) => {
       const fx = look.namefx, ground = look.nameground
@@ -106,6 +114,7 @@ export const ProfileBoard = {
     const st = { x: 0, y: 0, vx: 0, vy: 0, el }
     el.addEventListener("pointerdown", (e) => {
       if ((e.pointerType !== "mouse" && !small) || e.button) return
+      if (this.arranging && el.closest("#pb-loose")) return
       e.preventDefault(); el.setPointerCapture(e.pointerId)
       const start = { x: e.clientX - st.x, y: e.clientY - st.y }, last = { x: e.clientX, y: e.clientY, t: performance.now() }
       let dist = 0, queued = false, sw = 0
@@ -173,7 +182,13 @@ export const ProfileBoard = {
     if (!D.length || calm()) { layer.innerHTML = ""; return }
     const rnd = seeded(7), logos = D.filter((d) => d.logo), scenes = D.filter((d) => d.scene)
     const pieces = []
-    for (let i = 0; i < 4; i++) {
+    // The owner's own (each with its place in their list, `i`, and where they put it): drawn as chosen.
+    const own = D.some((d) => d.i != null)
+    const at = (d) => `data-i="${d.i}"${d.band != null ? ` data-band="${d.band}" data-fx="${d.fx}" data-fy="${d.fy}"` : ""}`
+    if (own) for (const d of D) pieces.push(d.logo
+      ? `<a class="pb-logo" ${at(d)} href="${esc(d.href)}" data-phx-link="redirect" data-phx-link-state="push" style="--r:${((rnd() * 2 - 1) * 10).toFixed(1)}deg"><img src="${esc(d.logo)}" alt="${esc(d.title || "")}" draggable="false"></a>`
+      : `<a class="pb-scene" ${at(d)} href="${esc(d.href)}" data-open="${esc(d.type)}:${d.id}" data-phx-link="redirect" data-phx-link-state="push" style="--r:${((rnd() * 2 - 1) * 6).toFixed(1)}deg"><div class="pb-shot"><img src="${esc(d.scene)}" alt="" draggable="false"></div><span class="pb-pill pb-tag">${esc(d.title || "")}</span></a>`)
+    for (let i = 0; i < 4 && !own; i++) {
       if (logos[i]) pieces.push(`<a class="pb-logo" href="${esc(logos[i].href)}" data-phx-link="redirect" data-phx-link-state="push" style="--r:${((rnd() * 2 - 1) * 10).toFixed(1)}deg"><img src="${esc(logos[i].logo)}" alt="${esc(logos[i].title || "")}" draggable="false"></a>`)
       const sc = scenes[i + 1] || scenes[i]
       if (sc && i < 3) pieces.push(`<a class="pb-scene" href="${esc(sc.href)}" data-open="${esc(sc.type)}:${sc.id}" data-phx-link="redirect" data-phx-link-state="push" style="--r:${((rnd() * 2 - 1) * 6).toFixed(1)}deg"><div class="pb-shot"><img src="${esc(sc.scene)}" alt="" draggable="false"></div><span class="pb-pill pb-tag">${esc(sc.title || "")}</span></a>`)
@@ -195,6 +210,36 @@ export const ProfileBoard = {
       this.cleanups.push(() => this.decorRO.disconnect())
     }
   },
+  // Arranging: a piece is dragged where the owner wants it and stays there. On letting go its spot
+  // is said as its gap between two sections and where in it (fractions), so it lands sensibly at
+  // any width, and saved (`decor_place`). Taps and throws are off while arranging.
+  arrangeSetup() {
+    const layer = this.el.querySelector("#pb-loose"); if (!layer) return
+    layer.addEventListener("pointerdown", (e) => {
+      if (!this.arranging || e.button) return
+      const el = e.target.closest("#pb-loose > [data-i]"); if (!el) return
+      e.preventDefault(); e.stopImmediatePropagation(); el.setPointerCapture(e.pointerId)
+      const x0 = parseFloat(el.style.left) || 0, y0 = parseFloat(el.style.top) || 0, sx = e.clientX, sy = e.clientY
+      el.classList.add("pb-moving")
+      const move = (ev) => { el.style.left = `${x0 + ev.clientX - sx}px`; el.style.top = `${y0 + ev.clientY - sy}px` }
+      const up = () => {
+        el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up)
+        el.classList.remove("pb-moving")
+        const bands = this.decorBands || []; if (!bands.length) return
+        const W = layer.getBoundingClientRect().width, w = el.offsetWidth, h = el.offsetHeight
+        const x = parseFloat(el.style.left) || 0, y = parseFloat(el.style.top) || 0, cy = y + h / 2
+        // The gap it was dropped in: the one holding its middle, else the nearest.
+        let band = 0, best = Infinity
+        bands.forEach(([a, b], i) => { const d = cy < a ? a - cy : cy > b ? cy - b : 0; if (d < best) { best = d; band = i } })
+        const [a, b] = bands[band], clamp = (v) => Math.max(0, Math.min(1, v))
+        const fx = clamp(x / Math.max(1, W - w)), fy = clamp((y - a) / Math.max(1, b - a - h))
+        el.dataset.band = band; el.dataset.fx = fx; el.dataset.fy = fy; el.dataset.placed = "1"
+        this.pushEvent("decor_place", { i: +el.dataset.i, band, fx: +fx.toFixed(4), fy: +fy.toFixed(4) })
+      }
+      el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up)
+    }, true)
+  },
+
   // Each piece tries spots between the sections (sides first, then nearer the middle, higher and lower)
   // and keeps the first that touches no content and no other piece; with none free it is left out.
   placeDecor() {
@@ -206,13 +251,25 @@ export const ProfileBoard = {
     const marks = [...this.el.querySelectorAll(".pb-hero, .pb-head, .pb-favpanel, .pb-duo")].map((e) => e.getBoundingClientRect())
     const bands = []
     for (let i = 0; i < marks.length - 1; i++) bands.push([marks[i].bottom - base.top - 160, marks[i + 1].top - base.top + 40])
-    const taken = [], pad = 16
+    this.decorBands = bands
+    // Put by hand: at its spot in its gap (the owner chose it, so it is not moved for anything).
+    const handPlaced = []
+    for (const el of layer.children) {
+      const b = el.dataset.band; if (b == null || !bands[+b]) continue
+      el.style.display = ""
+      const w = el.offsetWidth, h = el.offsetHeight, [y0, y1] = bands[+b]
+      const x = (+el.dataset.fx || 0) * Math.max(0, W - w), y = y0 + (+el.dataset.fy || 0) * Math.max(0, y1 - y0 - h)
+      el.style.left = `${x}px`; el.style.top = `${y}px`; el.dataset.placed = "1"
+      handPlaced.push(el)
+    }
+    const taken = handPlaced.map((el) => el.getBoundingClientRect()), pad = 16
     const clear = (r) => [...content, ...taken].every((c) => r.right + pad < c.left || r.left - pad > c.right || r.bottom + pad < c.top || r.top - pad > c.bottom)
     let bi = 0
     // A piece already placed stays where it is while nothing has come to sit on it: the page grows
     // as the wall loads, and placing every piece afresh made them jump about.
     const kept = []
     for (const el of layer.children) {
+      if (handPlaced.includes(el)) { kept.push(el); continue }
       if (!el.dataset.placed || el.style.display === "none") continue
       // Its box as it was placed (left/top in the layer, its own size) — not as drawn: the tilt and
       // the lean make the drawn box bigger, and every piece then looked as if something sat on it.
@@ -271,6 +328,7 @@ export const ProfileBoard = {
     // transition to the title page, LiveView's navigation) can see it.
     const onTap = (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.button || !this.el.contains(e.target)) return
+      if (this.arranging && e.target.closest("#pb-loose")) { e.preventDefault(); e.stopImmediatePropagation(); return }
       const a = e.target.closest(".pb-grid > a, .pb-fp, .pb-scene"); if (!a) return
       if (a._dragged) { a._dragged = false; e.preventDefault(); e.stopImmediatePropagation(); return }
       e.preventDefault(); e.stopImmediatePropagation()

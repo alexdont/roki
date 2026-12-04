@@ -480,6 +480,13 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   season tile's hours are the whole show's, "in all") and ♥. `Roki.Showcase.peek/5` answers
   `item_details`; `you:` (rating, watched, saved, friends) only for someone else signed in. ← → or
   a swipe steps along the wall (or the favourites), Esc closes.
+- **The floating logos and pictures** (`#pb-loose`): automatic (favourites, then recent; placed in
+  free spots once the page has settled) or the owner's own — Edit profile → Floating logos &
+  pictures: up to 8 pieces, each a title's logo or scene (`roki_profiles.look.pieces`,
+  `Profile.pieces/1`, `set_pieces/2`; candidates `Showcase.decor_candidates/3`), "Arrange on the
+  page" closes the panel (it would shift every gap) and floats a Done bar; a dragged piece is saved
+  as its gap between two sections and the spot in it (`band`, `fx`, `fy`, `decor_place`) so it lands
+  sensibly at any width. A placed piece is drawn where it was put; an unplaced one finds a spot.
 - The 3D/Simple showcase (`profile_showcase.js`, `/vendor/profile3d.js`) and the comments are no
   longer on the page; their files stay.
 
