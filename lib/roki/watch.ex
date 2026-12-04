@@ -528,10 +528,12 @@ defmodule Roki.Watch do
     result
   end
 
-  # What is rated has been seen: the film, or every aired episode of the show, unless it is
-  # marked already. (A show rated half-way through is a judgement on it all the same.) The show
-  # itself is only marked completed once it is over and long quiet (`settled?/1`): a rating is not a promise that nothing more
-  # is coming.
+  # What is rated has been seen: the film, or — for a show nothing of which is marked yet — every
+  # aired episode. A show with episodes or a season already watched keeps exactly those: its
+  # rating is a judgement from what was watched, not a claim to have seen the rest (rating
+  # Invasion after its third season must not mark the first two). The show itself is only marked
+  # completed once it is over and long quiet (`settled?/1`): a rating is not a promise that
+  # nothing more is coming.
   defp watched_by_rating(uuid, title) do
     lib = library(uuid, title)
 
@@ -539,7 +541,7 @@ defmodule Roki.Watch do
       title.type == "movie" and not lib.watched? ->
         set_watched(uuid, title, nil, nil, true)
 
-      title.type == "tv" and not lib.all_watched? ->
+      title.type == "tv" and not lib.all_watched? and not lib.progress? ->
         set_series_watched(uuid, title, true, only_if_over: true)
 
       true ->
