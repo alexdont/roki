@@ -1874,10 +1874,6 @@ body.showcase-open { overflow: hidden; }
 .pb-grid > a { display: block; position: relative; margin: 0; border-radius: 10px; overflow: hidden; background: color-mix(in oklab, var(--pb-ink) 10%, transparent); box-shadow: var(--pb-shadow); rotate: var(--tilt); }
 @media (max-width: 700px) { .pb-grid > a { border-radius: 8px; rotate: calc(var(--tilt) * .35); } }
 .pb-grid img { display: block; }
-.pb-grid > a.pb-await { visibility: hidden; }
-/* A tile on its way in passes under the ones already there (they sit a layer up). */
-.pb-grid > a { z-index: 2; }
-.pb-grid > a.pb-flying { z-index: 1; }
 .pb-sc { position: absolute; right: 6px; top: 6px; background: var(--pb-note); color: var(--pb-note-ink); font: 800 11px Outfit, sans-serif; border-radius: 6px; padding: 1px 6px; }
 .pb-season { position: absolute; left: 7px; bottom: 7px; background: rgb(16 14 22 / .85); color: #fff; font: 800 13px/1.5 Outfit, sans-serif; letter-spacing: .03em; border-radius: 7px; padding: 1px 8px; box-shadow: 0 1px 3px rgb(0 0 0 / .3); }
 .pb-more { display: grid; place-items: center; min-height: 110px; color: var(--pb-dim); }

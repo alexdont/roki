@@ -428,7 +428,7 @@ export const ProfileBoard = {
   // ── the wall, and the shape it is taken from ───────────────────────────────────────────────
   startWall() {
     const wall = this.el.querySelector("#pb-wall"); if (!wall) return
-    this.items = []; this.total = 0; this.shown = 0; this.months = []; this.awaiting = new Set(); this.queue = []; this.flying = 0
+    this.items = []; this.total = 0; this.shown = 0; this.months = []; this.awaiting = new Set()
     this.monthsBox = wall.querySelector("#pb-months"); this.moreBox = wall.querySelector("#pb-more")
     // The first pages: the newest posters, which make the shape too.
     this.fetchPage(0, 360).then(() => {
@@ -466,7 +466,7 @@ export const ProfileBoard = {
         <div class="pb-grid">${list.map((t) => `<a href="${esc(t.href || "#")}" data-phx-link="redirect" data-phx-link-state="push" data-si="${t.si}" style="--tilt:${((rnd() * 2 - 1) * 2).toFixed(2)}deg">
           <img src="${esc(t.poster)}" alt="${esc(t.title)}${t.season ? `, season ${t.season}` : ""}" loading="lazy" decoding="async" width="342" height="513" style="width:100%;height:auto;aspect-ratio:2/3;object-fit:cover">${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : ""}${t.season ? `<span class="pb-season" aria-hidden="true">S${t.season}</span>` : ""}</a>`).join("")}</div>`)
       this.awaitTiles([...this.monthsBox.lastElementChild.children])
-      this.dealIn([...this.monthsBox.lastElementChild.children].filter((a) => !a.classList.contains("pb-await")))
+      this.dealIn([...this.monthsBox.lastElementChild.children])
     }
     const loaded = this.months.slice(0, this.shown).reduce((n, [, l]) => n + l.length, 0)
     const c = this.el.querySelector("#pb-wallcount"); if (c) c.textContent = this.total ? `${loaded.toLocaleString("en-US")} of ${this.total.toLocaleString("en-US")}` : ""
@@ -493,7 +493,7 @@ export const ProfileBoard = {
       if (!this.alive) return
       this.shape = m.mountPosterShape(cv, { items, shape: want, mode: "facing" })
       this.place()
-      for (const el of this.monthsBox.querySelectorAll(".pb-grid > a.pb-await")) this.pullIO.observe(el)
+      for (const el of this.awaiting) this.pullIO?.observe(el)
     }).catch(() => { this.shapeOn = false; this.landAll() })
     // The shape's place: measured with the layout, a spring carries it (moved and scaled as a picture).
     this.S = { x: 0.5, y: 0.36, k: 1, vx: 0, vy: 0, vk: 0, tx: 0.5, ty: 0.36, tk: 1 }
@@ -540,54 +540,27 @@ export const ProfileBoard = {
   },
 
   // A tile whose poster is still in the shape waits for it, and flies out of it when it comes into view.
+  // Each wall tile is shown at once. When it comes into view its poster lights up and pops out
+  // of the shape behind the page (the shape giving the wall its posters) — the tile never waits
+  // for that: a link straight to the foot of the wall shows a full wall.
   awaitTiles(els) {
     for (const el of els) {
       const si = +el.dataset.si
       if (!this.shapeOn || this.ended || si >= (this.shapeCount ?? 360)) continue
-      el.classList.add("pb-await"); this.awaiting.add(el)
+      this.awaiting.add(el)
       this.pullIO ||= this.makePullIO()
       if (this.shape) this.pullIO.observe(el)
     }
   },
   makePullIO() {
-    const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); this.queue.push(e.target); this.kick() } }, { rootMargin: "0px 0px -12% 0px", threshold: 0.2 })
+    const io = new IntersectionObserver((es) => {
+      for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); this.awaiting.delete(e.target); this.shape?.pull(+e.target.dataset.si) }
+    }, { rootMargin: "0px 0px -12% 0px", threshold: 0.2 })
     this.cleanups.push(() => io.disconnect())
     return io
   },
-  kick() { if (!this.flightsOn) { this.flightsOn = true; requestAnimationFrame((t) => this.flights(t)) } },
-  flights(now) {
-    while (this.queue.length && this.flying < 22 && now >= (this.nextAt || 0)) {
-      const el = this.queue.shift()
-      if (!this.awaiting.has(el)) continue
-      const r = el.getBoundingClientRect()
-      if (r.bottom < 0 || r.top > innerHeight) { this.land(el); continue }
-      this.fly(el); this.nextAt = now + 4
-    }
-    if (this.queue.length && this.alive) requestAnimationFrame((t) => this.flights(t)); else this.flightsOn = false
-  },
-  land(el) { el.classList.remove("pb-await"); this.awaiting.delete(el) },
+  land(el) { this.awaiting.delete(el) },
   landAll() { for (const el of [...(this.awaiting || [])]) this.land(el) },
-  // The tile itself goes (its journey added to its own transform, so it ends exactly in place): out of
-  // its spot in the shape, straight to its slot, *under* the tiles already on the wall — it slips
-  // behind its neighbours and comes out in its own empty place, never crossing over them.
-  fly(el) {
-    const from = this.shape ? this.shape.pull(+el.dataset.si) : null, r = el.getBoundingClientRect()
-    if (!from || r.width < 4 || ![from.x, from.y, from.w].every(Number.isFinite)) return this.land(el)
-    this.flying++
-    let done = false
-    const finish = () => { if (done) return; done = true; this.flying--; el.classList.remove("pb-flying"); this.land(el) }
-    el.classList.remove("pb-await"); el.classList.add("pb-flying")
-    try {
-      const sx = from.x - (r.left + r.width / 2), sy = from.y - (r.top + r.height / 2), sc = Math.min(1, Math.max(0.06, from.w / r.width))
-      const a = el.animate([
-        { transform: `translate(${sx}px, ${sy}px) scale(${sc})`, opacity: 0.6 },
-        { transform: `translate(${sx * 0.92}px, ${sy * 0.92}px) scale(${Math.min(1, sc * 1.6)})`, opacity: 1, offset: 0.18 },
-        { transform: "translate(0px, 0px) scale(1)", opacity: 1 },
-      ], { duration: 460 + Math.random() * 60, easing: "cubic-bezier(.3,.7,.2,1)", composite: "add" })
-      a.onfinish = finish; a.oncancel = finish
-    } catch { finish() }
-    setTimeout(finish, 900)
-  },
 
 }
 
