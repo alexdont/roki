@@ -1051,12 +1051,17 @@ defmodule Roki.Profile do
   def score_for(ratings, item), do: score_of(ratings, item)
 
   # A season's own rating on its listing; a season never rated reads as the show's.
-  defp score_of(_ratings, %{season_no: _, season_score: s}) when is_number(s), do: s
+  @doc """
+  The score shown on a history item: a season's own rating, else — for anime watched under a
+  MyAnimeList entry — the entry's (anime are rated on MyAnimeList, kept as `{"mal", id}`), else
+  the title's. The watch history page and the profile's wall both read it so.
+  """
+  def score_of(_ratings, %{season_no: _, season_score: s}) when is_number(s), do: s
 
-  defp score_of(ratings, %{mal_id: mal} = item) when is_integer(mal),
+  def score_of(ratings, %{mal_id: mal} = item) when is_integer(mal),
     do: ratings[{"mal", mal}] || ratings[{item.type, item.id}]
 
-  defp score_of(ratings, item), do: ratings[{item.type, item.id}]
+  def score_of(ratings, item), do: ratings[{item.type, item.id}]
 
   @doc """
   What this person has read, in the shape `history/1` returns, so the shelf picker and

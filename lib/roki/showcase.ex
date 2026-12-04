@@ -63,13 +63,10 @@ defmodule Roki.Showcase do
           thumb: Roki.Images.local(Regex.replace(~r"/w\d+/", i.poster, "/w92/")),
           at: i.at,
           # A season listed on its own day carries its number (the wall marks it "S3", so three
-          # posters of one show read as seasons, not duplicates) and its own rating where it has one.
+          # posters of one show read as seasons, not duplicates). The score as the watch history
+          # page shows it: a season's own, an anime's MyAnimeList entry's (GTO), else the title's.
           season: i[:season_no],
-          score:
-            if(is_number(i[:season_score]),
-              do: i.season_score,
-              else: Map.get(scores || %{}, {i.type, i.id})
-            ),
+          score: Profile.score_of(scores || %{}, i),
           scene:
             i[:backdrop] && Roki.Images.local(Regex.replace(~r"/w\d+/", i[:backdrop], "/w500/")),
           href: href(i)
