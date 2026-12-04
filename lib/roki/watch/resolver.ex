@@ -1019,6 +1019,17 @@ defmodule Roki.Watch.Resolver do
   def failure(:timeout),
     do: "Preparing the video took too long. Try again, or pick another release."
 
+  # A site that lists releases refused or failed, and nothing was found without it (laev 0.1.58
+  # says so instead of answering "no releases"): a tracker down, not a title missing.
+  def failure({site, status}) when site in [:apibay, :nyaa, :torrentio] do
+    name = site |> Atom.to_string() |> String.capitalize()
+    code = if is_integer(status), do: " (#{status})", else: ""
+
+    "#{name}, one of the sites that list releases, didn't answer#{code}, and nothing was found without it. Try again in a moment."
+  end
+
+  def failure(%{__exception__: true}), do: failure(:search_failed)
+
   def failure(other) when is_binary(other), do: other
 
   def failure(other),

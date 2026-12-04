@@ -69,6 +69,13 @@ defmodule Roki.DubTest do
     assert Roki.Laev.dub_wanted(uuid, %{anime?: true}) == nil
   end
 
+  test "a tracker that failed is said as that, not as a missing title (laev 0.1.58)" do
+    assert Resolver.failure({:nyaa, 504}) =~
+             "Nyaa, one of the sites that list releases, didn't answer (504)"
+
+    assert Resolver.failure(%Req.TransportError{reason: :timeout}) =~ "did not answer in time"
+  end
+
   test "the notice names the language" do
     assert Resolver.dub_missing_text("en") =~ "No English dub found"
   end
