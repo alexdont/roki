@@ -26,26 +26,24 @@ defmodule Roki.DubTest do
   defp lang!(uuid, lang),
     do: File.write!(Path.join(Roki.Laev.dir(uuid), "config"), "LAEV_LANG=#{lang}\n")
 
-  test "names that say a dub, dual or multi audio, or the language" do
-    for name <- [
-          "Overgeared S01E06 1080p WEB H264 Dual Audio",
-          "[Group] Overgeared (Dub) - 06 [1080p]",
-          "Overgeared.S01E06.1080p.CR.WEB-DL.DUAL.AAC2.0.H.264",
-          "Overgeared S01E06 English Dubbed 720p",
-          "Overgeared S01E06 MULTi 1080p"
-        ],
-        do: assert(Resolver.dub_named?(name, "en"), name)
+  test "laev ranks an anime's dub above the untagged original (the order roki relies on)", %{
+    uuid: uuid
+  } do
+    lang!(uuid, "en")
 
-    for name <- [
-          "Overgeared S01E06 1080p WEB H264-SUGOI",
-          "[SubsPlease] Overgeared - 06 (1080p)",
-          # a word inside another is not the tag
-          "Overgeared S01E06 Dublin 1080p"
-        ],
-        do: refute(Resolver.dub_named?(name, "en"), name)
+    names = [
+      "Overgeared S01E06 1080p WEB H264-SUGOI",
+      "[Yameii] Overgeared - S01E06 [English Dub] [CR WEB-DL 1080p H264 AAC]",
+      "[AnoZu] Overgeared S01E06 1080p CR WEB-DL Dual-Audio DDP 2.0 H.264"
+    ]
 
-    assert Resolver.dub_named?("Overgeared S01E06 1080p RUS", "ru") == false
-    assert Resolver.dub_named?("Overgeared S01E06 1080p ru", "ru")
+    sources =
+      for {n, i} <- Enum.with_index(names),
+          do: Laev.Sources.account_source(%{name: n, hash: "h#{i}", size: 1_000_000_000})
+
+    ranked = Roki.Laev.run(uuid, fn -> Laev.Sources.rank(sources, anime: true) end)
+    assert List.last(ranked).name =~ "SUGOI"
+    assert hd(ranked).name =~ "English Dub"
   end
 
   test "the dub is wanted for anime on the account's language, not for the original or a film", %{

@@ -730,13 +730,14 @@ Hex once published (the user publishes; Hex asks for a 2FA code).
 - `SourceCache` entries carry `v: 2`; bump `@version` when ranking/validation changes.
 - **An anime wanted dubbed** (`anime_audio` "mine", the default; `Roki.Laev.dub_wanted/2`): laev reads
   an untagged name as English, and an anime's untagged release is nearly always the Japanese
-  original, so the resolver (`:roki_dub` in its process) checks dub/dual/multi/language-named
-  releases first (`dubs_first`, `dub_named?/2`), always reads the real audio tracks (no fast path in
+  original, so the resolver (`:roki_dub` in its process) always reads the real audio tracks (no fast path in
   `attach_tracks`), starts only a release whose audio has the language — two more rounds are spent
   looking — and otherwise plays the original with `{:dub_missing, token, lang}` (a flash on the
   sources and watch pages). The anime search also asks "<title> dub" and "<title> dual audio"
   (`dub_sources/1`). A remembered season pack is reused only when its audio is known to have it.
-  The ranking itself is laev's to fix (pezu ticket).
+  Since laev 0.1.57 the ranking is laev's (anime read as anime: `Sources.rank(…, anime: true)` in the
+  anime search and `with_library/3`); roki keeps the audio check, the extra rounds, the notice, the
+  track reading and the dub searches.
 - Posters show a bookmark when the title is on the saved list (`Roki.Laev.annotate` sets `:saved`).
 
 ## Video conversions (ffmpeg)

@@ -1384,7 +1384,10 @@ defmodule Roki.Watch do
         |> Enum.uniq_by(& &1.hash)
         |> Enum.filter(&anime_release_ok?(&1, t, season, episode == local && name))
 
-      {:ok, %{query: name, sources: Sources.rank(sources)}}
+      # Read as anime (laev 0.1.57): an untagged release is the Japanese original, a dub or a
+      # dual-audio one is ranked for the language wanted — the "dub" searches' general-tracker
+      # results included, which laev would otherwise take for a film's.
+      {:ok, %{query: name, sources: Sources.rank(sources, anime: true)}}
     else
       search_sources(%{t | anime?: false}, season, episode, uuid)
     end
@@ -1544,7 +1547,10 @@ defmodule Roki.Watch do
           []
         end
 
-      (library ++ sources) |> Enum.uniq_by(& &1.hash) |> Sources.rank()
+      # The account's own torrents for an anime are read as anime too.
+      (library ++ sources)
+      |> Enum.uniq_by(& &1.hash)
+      |> Sources.rank(anime: Enum.any?(sources, &Map.get(&1, :anime)))
     end)
   rescue
     _ -> sources

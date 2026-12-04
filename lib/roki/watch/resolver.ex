@@ -239,10 +239,7 @@ defmodule Roki.Watch.Resolver do
            Watch.sources(title, season, episode, uuid, force?),
          _ = Trace.log({parent, token}, "found", releases: length(found), query: query),
          sources =
-           Watch.with_library(uuid, query, found)
-           |> in_study_order(uuid)
-           |> prioritise(ctx)
-           |> dubs_first(),
+           Watch.with_library(uuid, query, found) |> in_study_order(uuid) |> prioritise(ctx),
          {:ok, sources} <- within_ceiling(uuid, sources, cap),
          {:ok, sources} <- Watch.within_size(sources, size_cap),
          {:ok, sources} <- only_light(sources, light?, caps),
@@ -455,12 +452,11 @@ defmodule Roki.Watch.Resolver do
   end
 
   # ── an anime wanted dubbed ─────────────────────────────────────────────────────────────────
-  # Its release names rarely say the language, and laev reads an untagged name as English, so a
-  # Japanese release passed for the dub. With `:roki_dub` set (`do_run/11`): releases whose names
-  # say dub / dual / multi / the language are checked first, the real audio tracks are always read,
-  # only a release whose audio is known to have the language starts — two more rounds are spent
-  # looking for one — and when none is found the original plays with a word to say so
-  # (`{:dub_missing, token, lang}` to the page).
+  # Laev (0.1.57) ranks an anime's releases for the language wanted — an untagged one is the
+  # Japanese original, a dub or dual-audio one comes first. What roki adds, with `:roki_dub` set
+  # (`do_run/11`): the real audio tracks are always read, only a release whose audio is known to
+  # have the language starts — two more rounds are spent looking for one — and when none is found
+  # the original plays with a word to say so (`{:dub_missing, token, lang}` to the page).
   @dub_rounds 3
 
   defp dub, do: with({lang, _} <- Process.get(:roki_dub), do: lang)
@@ -473,38 +469,6 @@ defmodule Roki.Watch.Resolver do
   end
 
   defp dub_ok?(source), do: is_nil(dub()) or Laev.Sources.audio_in?(source, dub()) == true
-
-  @doc false
-  def dub_named?(name, lang) when is_binary(name) do
-    word =
-      case lang do
-        "en" -> "eng|english"
-        other -> Regex.escape(other)
-      end
-
-    Regex.match?(
-      ~r/\b(dub|dubbed|dual|dual[ ._-]?audio|multi[ ._-]?audio|multi|#{word})\b/i,
-      name
-    )
-  end
-
-  def dub_named?(_name, _lang), do: false
-
-  defp dubs_first(sources) do
-    case dub() do
-      nil ->
-        sources
-
-      lang ->
-        {named, rest} =
-          Enum.split_with(sources, fn s ->
-            Laev.Sources.audio_in?(s, lang) == true or
-              (Laev.Sources.audio_in?(s, lang) != false and dub_named?(s.name, lang))
-          end)
-
-        named ++ rest
-    end
-  end
 
   # :keep_looking, or the playable list to go on with — the dubbed ones first.
   defp dub_verdict(ranked, rest, round) do
