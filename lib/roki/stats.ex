@@ -63,7 +63,9 @@ defmodule Roki.Stats do
     with {:ok, s} <- for_user(uuid) do
       # What each film was billed (seconds), for the profile's own hours (see Roki.Profile.counts/1).
       films = for t <- s.titles, t.type == "movie", into: %{}, do: {t.id, t.seconds}
-      {:ok, %{totals: s.totals, films: films}}
+      # Every film's and show's time, for the profile's poster preview ("⏱ 57.9 h").
+      titles = for t <- s.titles, into: %{}, do: {{t.type, t.id}, t.seconds}
+      {:ok, %{totals: s.totals, films: films, titles: titles}}
     end
   end
 
@@ -87,6 +89,17 @@ defmodule Roki.Stats do
     end)
 
     :ok
+  end
+
+  @doc """
+  The seconds spent on one film or show, from the kept summary only — never measured for this
+  (a tap on a poster must not wait a minute): nil when no summary is kept yet.
+  """
+  def title_seconds(uuid, type, id) do
+    case Roki.TTLCache.peek({:stats_summary, uuid}) do
+      {:ok, %{value: %{titles: titles}}} -> titles[{type, id}]
+      _ -> nil
+    end
   end
 
   @doc "Drop the cached summary — call when the user's data changed (sync, connect, disconnect)."

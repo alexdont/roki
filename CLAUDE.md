@@ -471,6 +471,15 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   picture — all saved as picked (`look_set`, `shape_set`; `roki_profiles.look` jsonb,
   `Profile.set_look/3`, `look_options/0`) — then the bio and the banner, saved with the button.
   The event's parameter is `choice`: LiveView fills a `value` parameter from the button's own value.
+- **The poster preview** (a tile, a favourite or a scene tapped; the peek lab's B, `/lab/peek.html`):
+  the scene across the top — the tile's own poster blurred is there first, the scene fades over it,
+  nothing changes shape — the poster overlapping it, the overview beside the poster (no empty
+  column), then people, a visitor's own line and Play / Open / Save for later (`peek_save`). The
+  owner's side comes first: rating (a season's own, an anime's MyAnimeList entry's), season, status,
+  the day, hours (`Roki.Stats.title_seconds/3`, the kept summary only — never measured on a tap; a
+  season tile's hours are the whole show's, "in all") and ♥. `Roki.Showcase.peek/5` answers
+  `item_details`; `you:` (rating, watched, saved, friends) only for someone else signed in. ← → or
+  a swipe steps along the wall (or the favourites), Esc closes.
 - The 3D/Simple showcase (`profile_showcase.js`, `/vendor/profile3d.js`) and the comments are no
   longer on the page; their files stay.
 

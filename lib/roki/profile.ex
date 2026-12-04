@@ -1052,6 +1052,31 @@ defmodule Roki.Profile do
 
   # A season's own rating on its listing; a season never rated reads as the show's.
   @doc """
+  This account's own rows for one TMDB title (an anime may have several, one per MyAnimeList
+  entry), newest first: `[%{mal_id:, status:, note:, at:, dated?:}]`. Read straight from the
+  site's copy — no sync — for the profile's poster preview.
+  """
+  def watched_rows(uuid, type, id) when is_binary(uuid) and is_integer(id) do
+    {:ok, bin} = Ecto.UUID.dump(uuid)
+
+    %{rows: rows} =
+      Repo.query!(
+        "select type, id, status, note, at, dated from roki_watched where user_uuid = $1 and tmdb_type = $2 and tmdb_id = $3 order by dated desc, at desc",
+        [bin, type, id]
+      )
+
+    for [t, i, status, note, at, dated] <- rows do
+      %{
+        mal_id: if(t == "mal", do: i),
+        status: status,
+        note: note,
+        at: at && at |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(),
+        dated?: dated
+      }
+    end
+  end
+
+  @doc """
   The score shown on a history item: a season's own rating, else — for anime watched under a
   MyAnimeList entry — the entry's (anime are rated on MyAnimeList, kept as `{"mal", id}`), else
   the title's. The watch history page and the profile's wall both read it so.

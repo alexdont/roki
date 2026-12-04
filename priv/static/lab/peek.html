@@ -139,12 +139,13 @@ h2.sec { font: 800 26px Outfit; letter-spacing: -.02em; margin: 26px 2px 12px; }
 .vB .hero .logo.in { opacity: 1; }
 .vB .poster { position: absolute; left: 26px; top: calc(min(820px, 100vw - 40px) * 7.2 / 16 - 150px); width: 160px; aspect-ratio: 2 / 3; border-radius: 16px; overflow: hidden; z-index: 3; box-shadow: 0 18px 40px -10px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .15); }
 .vB .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.vB .body { padding: 10px 26px 24px 210px; display: flex; flex-direction: column; gap: 11px; min-height: 150px; }
+.vB .head { display: flex; flex-direction: column; gap: 6px; }
+.vB .body { padding: 10px 26px 16px 210px; display: flex; flex-direction: column; gap: 10px; min-height: 96px; }
 .vB h3 { margin: 0; font: 800 28px/1.05 Outfit; letter-spacing: -.02em; }
 .vB h3.hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .vB .wide { padding: 0 26px 24px; display: flex; flex-direction: column; gap: 11px; }
-@media (max-width: 700px) { .vB .poster { width: 110px; left: 16px; top: calc((100vw - 40px) * 7.2 / 16 - 90px); } .vB .body { padding: 8px 16px 16px 140px; } .vB .wide { padding: 0 16px 18px; } .vB h3 { font-size: 22px; } .vB .hero .logo { left: 140px; max-height: 48px; } }
-.phone .vB .poster { width: 110px; left: 16px; top: calc(350px * 7.2 / 16 - 90px); } .phone .vB .body { padding: 8px 16px 16px 140px; } .phone .vB .wide { padding: 0 16px 18px; } .phone .vB h3 { font-size: 22px; } .phone .vB .hero .logo { left: 140px; max-height: 48px; }
+@media (max-width: 700px) { .vB .poster { width: 110px; left: 16px; top: calc((100vw - 40px) * 7.2 / 16 - 90px); } .vB .body { padding: 8px 16px 14px; } .vB .head { padding-left: 124px; min-height: 84px; } .vB .wide { padding: 0 16px 18px; } .vB h3 { font-size: 22px; } .vB .hero .logo { left: 140px; max-height: 48px; } }
+.phone .vB .poster { width: 110px; left: 16px; top: calc(350px * 7.2 / 16 - 90px); } .phone .vB .body { padding: 8px 16px 14px; } .phone .vB .head { padding-left: 124px; min-height: 84px; } .phone .vB .wide { padding: 0 16px 18px; } .phone .vB h3 { font-size: 22px; } .phone .vB .hero .logo { left: 140px; max-height: 48px; }
 
 /* ── C: the sheet (bottom on a phone, a drawer on the right on a desktop) ── */
 .veil.sheet { place-items: end stretch; padding: 0; }
@@ -297,8 +298,8 @@ function viewB(t) {
       ${d.logo ? `<img class="logo" data-logo alt="" src="${esc(d.logo)}">` : ""}</div>
     <button class="pk-close" data-close aria-label="Close">×</button>
     <div class="poster" data-poster><img src="${esc(t.thumb || t.poster)}" data-sharp="${esc(t.poster)}" alt=""></div>
-    <div class="body"><h3 class="${d.logo ? "hide" : ""}">${title(t)}</h3>${facts(t)}<div class="who"><span class="avatar">A</span>${ownerChips(t)}</div></div>
-    <div class="wide">${overview(t)}${people(t)}${S.w === "visitor" ? visitorChips(t) : ""}${actions(t)}</div>
+    <div class="body"><div class="head"><h3 class="${d.logo ? "hide" : ""}">${title(t)}</h3>${facts(t)}</div><div class="who"><span class="avatar">A</span>${ownerChips(t)}</div>${overview(t)}</div>
+    <div class="wide">${people(t)}${S.w === "visitor" ? visitorChips(t) : ""}${actions(t)}</div>
   </div>`
 }
 function viewC(t) {

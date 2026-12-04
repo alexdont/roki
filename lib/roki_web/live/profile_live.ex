@@ -122,12 +122,31 @@ defmodule RokiWeb.ProfileLive do
   def handle_event("item_details", %{"type" => "manga", "href" => href}, socket),
     do: {:reply, Roki.Showcase.details("manga", href), socket}
 
-  def handle_event("item_details", %{"type" => type, "id" => id}, socket)
+  # The poster preview: the title, the owner's side of it and — for someone else signed in — theirs.
+  def handle_event("item_details", %{"type" => type, "id" => id} = params, socket)
       when type in ["movie", "tv"] do
     viewer = socket.assigns[:viewer] && socket.assigns.viewer.uuid
+    season = with s when is_integer(s) <- params["season"], do: s, else: (_ -> nil)
 
     case Integer.parse(to_string(id)) do
-      {n, ""} -> {:reply, Roki.Showcase.details(type, n, viewer), socket}
+      {n, ""} ->
+        {:reply, Roki.Showcase.peek(socket.assigns.uuid, viewer, type, n, season), socket}
+
+      _ ->
+        {:reply, %{}, socket}
+    end
+  end
+
+  # "Save for later" in the preview, for a signed-in visitor with laev connected: their own list.
+  def handle_event("peek_save", %{"type" => type, "id" => id}, socket)
+      when type in ["movie", "tv"] do
+    with %{uuid: viewer} <- socket.assigns[:viewer],
+         true <- viewer != socket.assigns.uuid and Roki.Laev.connected?(viewer),
+         {n, ""} <- Integer.parse(to_string(id)),
+         {:ok, title} <- Roki.Watch.title(type, n, viewer) do
+      Roki.Watch.toggle_saved(viewer, title)
+      {:reply, %{saved: Roki.Watch.library(viewer, title).saved?}, socket}
+    else
       _ -> {:reply, %{}, socket}
     end
   end

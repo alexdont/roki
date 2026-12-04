@@ -217,6 +217,81 @@ defmodule Roki.Showcase do
   def details(_type, _id, _viewer), do: %{}
 
   # Names from TMDB's lists (strings, or maps with a name).
+  @doc """
+  What the profile's poster preview shows about one title: its `details/3`, the profile owner's
+  side of it (`owner:` — rating, the season, the day, status, hours, favourite) and, for someone
+  else signed in, their own (`you:` — rating, watched, saved, friends who saw it).
+  """
+  def peek(owner, viewer, type, id, season \\ nil)
+      when type in ["movie", "tv"] and is_integer(id) do
+    details(type, id, viewer || owner)
+    |> Map.put(:owner, side(owner, type, id, season, true))
+    |> Map.put(:you, if(viewer && viewer != owner, do: you(viewer, type, id)))
+  end
+
+  defp side(uuid, type, id, season, owner?) do
+    rows = Profile.watched_rows(uuid, type, id)
+    row = List.first(rows) || %{}
+    seasons = if type == "tv", do: Profile.season_ratings(uuid, id), else: %{}
+    s_date = if is_integer(season), do: Profile.season_dates(uuid)[{"tv", id, season}]
+
+    item = %{
+      type: type,
+      id: id,
+      mal_id: Enum.find_value(rows, & &1.mal_id),
+      season_no: season,
+      season_score: season && seasons[season]
+    }
+
+    %{
+      score: Profile.score_of(Profile.ratings(uuid), item),
+      season: season,
+      at: s_date || if(row[:dated?], do: row[:at]),
+      status: row[:status],
+      note: if(is_nil(season), do: row[:note]),
+      hours:
+        if owner? do
+          case Roki.Stats.title_seconds(uuid, type, id) do
+            s when is_integer(s) and s > 0 -> Float.round(s / 3600, 1)
+            _ -> nil
+          end
+        end,
+      favorite: owner? and favorite?(uuid, type, id)
+    }
+  end
+
+  defp favorite?(uuid, type, id) do
+    uuid
+    |> Profile.favorites()
+    |> Map.get(String.to_existing_atom(type), [])
+    |> Enum.any?(&(&1[:id] == id))
+  rescue
+    _ -> false
+  end
+
+  defp you(viewer, type, id) do
+    mine = side(viewer, type, id, nil, false)
+
+    saved =
+      Roki.Laev.connected?(viewer) and
+        Roki.Laev.run(viewer, fn -> Laev.Watchlist.has?(type, id) end) == true
+
+    friends =
+      Roki.Friends.on_title(viewer, type, id)
+      |> Enum.take(3)
+      |> Enum.map(&Roki.Friends.describe/1)
+
+    %{
+      score: mine.score,
+      status: mine.status,
+      saved: saved,
+      linked: Roki.Laev.connected?(viewer),
+      friends: friends
+    }
+  rescue
+    _ -> nil
+  end
+
   defp names(list) when is_list(list) do
     for x <- list, n = if(is_map(x), do: x[:name] || x["name"], else: x), is_binary(n), do: n
   end

@@ -218,12 +218,36 @@ export const ProfileBoard = {
   },
 
   // ════ the opened view: a poster or a tile tapped comes forward with what it is ═════════════════
+  // ── the poster preview (the peek lab's B, /lab/peek.html) ─────────────────────────────────────
+  // A tapped poster opens over a veil: the scene across the top (the tile's own poster, blurred,
+  // is there first and the scene fades in over it — nothing changes shape), the poster overlapping
+  // it, then the owner's side of the title first (it is their page), the title's facts, overview,
+  // people, a visitor's own line, and Play / Open / Save. ← → or a swipe steps along the wall.
   veilSetup() {
     const veil = this.el.querySelector("#pb-veil"); if (!veil) return
-    const close = () => { veil.hidden = true; veil.innerHTML = "" }
-    veil.addEventListener("click", (e) => { if (e.target === veil || e.target.closest(".pb-vclose")) close() })
-    const onKey = (e) => { if (e.key === "Escape" && !veil.hidden) close() }
+    const close = () => { veil.classList.remove("on"); setTimeout(() => { if (!veil.classList.contains("on")) { veil.hidden = true; veil.innerHTML = "" } }, 180); this.peekList = null }
+    const step = (d) => { const L = this.peekList; if (!L || L.length < 2) return; const i = (L.indexOf(this.peekAt) + d + L.length) % L.length; this.peek(L[i], L, false) }
+    this.peekStep = step
+    veil.addEventListener("click", (e) => {
+      if (e.target === veil || e.target.closest(".pb-vclose")) return close()
+      if (e.target.closest(".pk-prev")) return step(-1)
+      if (e.target.closest(".pk-next")) return step(1)
+      const m = e.target.closest(".pk-more"); if (m) { m.previousElementSibling.classList.toggle("open"); m.textContent = m.textContent === "More" ? "Less" : "More"; return }
+      const sv = e.target.closest("[data-pk-save]")
+      if (sv) { e.preventDefault(); this.pushEvent("peek_save", { type: sv.dataset.type, id: +sv.dataset.id }, (r) => { if (r && "saved" in r) { sv.classList.toggle("on", r.saved); sv.textContent = r.saved ? "✓ Saved" : "＋ Save for later" } }); return }
+      if (e.target.closest(".pk-acts a")) { veil.hidden = true; veil.classList.remove("on") }
+    })
+    const onKey = (e) => {
+      if (veil.hidden) return
+      if (e.key === "Escape") close(); else if (e.key === "ArrowRight") step(1); else if (e.key === "ArrowLeft") step(-1)
+    }
     addEventListener("keydown", onKey); this.cleanups.push(() => removeEventListener("keydown", onKey))
+    let sx = 0, sy = 0
+    veil.addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY }, { passive: true })
+    veil.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.4) step(dx < 0 ? 1 : -1)
+    })
     // On the window in the capture phase: before the site's own handling of a poster link (the
     // transition to the title page, LiveView's navigation) can see it.
     const onTap = (e) => {
@@ -231,26 +255,102 @@ export const ProfileBoard = {
       const a = e.target.closest(".pb-grid > a, .pb-fp, .pb-scene"); if (!a) return
       if (a._dragged) { a._dragged = false; e.preventDefault(); e.stopImmediatePropagation(); return }
       e.preventDefault(); e.stopImmediatePropagation()
-      const href = a.getAttribute("href") || "", m = href.match(/^\/title\/(movie|tv)\/(\d+)/)
-      const img = a.querySelector("img"), title = img?.alt || a.getAttribute("title") || a.querySelector(".pb-fname, .pb-tag")?.textContent || ""
-      const pic = a.querySelector(".pb-shot img")?.src || img?.currentSrc || img?.src || ""
-      veil.innerHTML = `<div class="pb-one"><button type="button" class="pb-vclose" aria-label="Close">×</button><div class="pb-oneshot"><img src="${esc(pic)}" alt=""></div>
-        <div class="pb-card pb-oneinfo"><h3>${esc(title)}</h3><div class="pb-onemeta"></div><p class="pb-oneover">…</p><a class="pb-pill pb-dark" href="${esc(href)}" data-phx-link="redirect" data-phx-link-state="push">Open on Roki →</a></div></div>`
-      veil.hidden = false
-      const draw = (d) => {
-        if (veil.hidden) return
-        const meta = [d.year, (d.genres || []).slice(0, 3).join(", "), d.vote && `${Number(d.vote).toFixed(1)} TMDB`].filter(Boolean)
-        veil.querySelector(".pb-onemeta").textContent = meta.join(" · ")
-        const ov = d.overview || ""; veil.querySelector(".pb-oneover").textContent = ov.length > 280 ? ov.slice(0, 280) + "…" : ov
-        if (d.backdrop && !a.querySelector(".pb-shot")) veil.querySelector(".pb-oneshot img").src = d.backdrop.replace("/w1280/", "/w780/")
-      }
-      if (m) this.pushEvent("item_details", { type: m[1], id: +m[2] }, draw)
-      else if (href.startsWith("/manga/")) this.pushEvent("item_details", { type: "manga", href }, draw)
-      else draw({})
+      // Stepping goes along the same kind of thing: the whole wall, or the favourites shown.
+      const list = a.matches(".pb-grid > a") ? [...this.el.querySelectorAll(".pb-grid > a")]
+        : a.matches(".pb-fp") ? [...(a.closest(".pb-strip, .pb-stacks, #pb-fav") || this.el).querySelectorAll(".pb-fp")].filter((x, i, l) => l.findIndex((y) => y.getAttribute("href") === x.getAttribute("href")) === i)
+        : [a]
+      this.peek(list.includes(a) ? a : list[0] || a, list.includes(a) ? list : [a], true)
     }
     addEventListener("click", onTap, true); this.cleanups.push(() => removeEventListener("click", onTap, true))
-    // "Open on Roki" in the pop-up is a plain way there.
-    veil.addEventListener("click", (e) => { if (e.target.closest(".pb-oneinfo a")) veil.hidden = true })
+  },
+
+  peek(a, list, fly) {
+    const veil = this.el.querySelector("#pb-veil"); if (!veil) return
+    this.peekList = list; this.peekAt = a
+    const href = a.getAttribute("href") || "", m = href.match(/^\/title\/(movie|tv)\/(\d+)/)
+    const item = a.dataset.si != null ? this.items?.[+a.dataset.si] : null
+    const img = a.querySelector("img"), title = item?.title || img?.alt?.replace(/, season \d+$/, "") || a.getAttribute("title") || a.querySelector(".pb-fname, .pb-tag")?.textContent || ""
+    const pic = img?.currentSrc || img?.src || a.querySelector(".pb-shot img")?.src || ""
+    const season = item?.season || null
+    const name = this.el.dataset.name || ""
+    veil.innerHTML = `<div class="pb-pk" role="dialog" aria-label="${esc(title)}">
+      <div class="pk-hero"><div class="pk-ph" style="background-image:url('${esc(pic)}')"></div><div class="pk-bd"></div><img class="pk-logo" alt=""></div>
+      <button type="button" class="pb-vclose" aria-label="Close">×</button>
+      <div class="pk-poster"><img src="${esc(pic)}" alt=""></div>
+      <div class="pk-body"><div class="pk-head"><h3>${esc(title)}</h3><div class="pk-facts"></div></div>
+        <div class="pk-who"><span class="pk-av">${esc((name[0] || "?").toUpperCase())}</span>${season ? `<span class="pk-chip pk-season">Season ${season}</span>` : ""}${item?.score ? `<span class="pk-chip pk-star">★ ${item.score}</span>` : ""}</div>
+        <p class="pk-over"></p></div>
+      <div class="pk-wide"><div class="pk-people"></div><div class="pk-you" hidden></div>
+        <div class="pk-acts">${m ? `<a class="pk-btn pk-play" href="${m[1] === "movie" ? `/sources/movie/${m[2]}?auto=1` : `/title/tv/${m[2]}/episodes${season ? `?s=${season}` : ""}`}" data-phx-link="redirect" data-phx-link-state="push">▶ Play</a>` : ""}<a class="pk-btn pk-dark" href="${esc(href)}" data-phx-link="redirect" data-phx-link-state="push">Open on Roki →</a></div></div>
+    </div>${list.length > 1 ? `<button type="button" class="pk-nav pk-prev" aria-label="Previous">‹</button><button type="button" class="pk-nav pk-next" aria-label="Next">›</button>` : ""}`
+    veil.hidden = false
+    requestAnimationFrame(() => veil.classList.add("on"))
+    if (fly) this.peekFly(a, veil.querySelector(".pk-poster"))
+    const draw = (d) => {
+      if (veil.hidden || this.peekAt !== a) return
+      const q = (s) => veil.querySelector(s)
+      // The scene and the logo fade in over what is there once they have come.
+      if (d.backdrop) { const im = new Image(); im.onload = () => { if (this.peekAt === a) { q(".pk-bd").style.backgroundImage = `url('${d.backdrop}')`; q(".pk-bd").classList.add("in") } }; im.src = d.backdrop }
+      if (d.logo) { const lg = q(".pk-logo"); lg.onload = () => { lg.classList.add("in"); q(".pk-head h3")?.classList.add("pk-sr") }; lg.src = d.logo }
+      const rt = d.minutes ? (d.minutes >= 60 ? `${Math.floor(d.minutes / 60)}h${d.minutes % 60 ? " " + (d.minutes % 60) + "m" : ""}` : `${d.minutes}m`) : null
+      const facts = [d.year && `<b>${d.year}</b>`, m?.[1] === "movie" ? rt : d.seasons && `${d.seasons} season${d.seasons > 1 ? "s" : ""}${d.episodes ? ` · ${d.episodes} episodes` : ""}`,
+        (d.genres || []).slice(0, 3).join(", "), d.vote && `<span class="pk-tmdb" title="TMDB">★ ${Number(d.vote).toFixed(1)}</span>`].filter(Boolean)
+      q(".pk-facts").innerHTML = facts.join(" · ")
+      q(".pk-who").innerHTML = `<span class="pk-av" title="${esc(name)}">${esc((name[0] || "?").toUpperCase())}</span>` + this.peekChips(d.owner, season)
+      const ov = d.overview || ""
+      q(".pk-over").textContent = ov
+      if (ov.length > 200) q(".pk-over").insertAdjacentHTML("afterend", `<button type="button" class="pk-more">More</button>`)
+      const ppl = []
+      if (d.directors?.length) ppl.push(`${m?.[1] === "movie" ? "Directed by" : "Created by"} <b>${esc(d.directors.join(", "))}</b>`)
+      if (d.cast?.length) ppl.push(`With <b>${esc(d.cast.slice(0, 4).join(", "))}</b>`)
+      const where = m?.[1] === "tv" ? d.networks : d.studios; if (where?.length) ppl.push(esc(where.join(", ")))
+      q(".pk-people").innerHTML = ppl.join(" · ")
+      if (d.you) {
+        const y = d.you, out = []
+        if (y.score) out.push(`<span class="pk-chip pk-me">You ★ ${y.score}</span>`)
+        else if (y.status) out.push(`<span class="pk-chip pk-me">You: ${({ finished: "watched", up_to_date: "caught up", progress: "watching", on_hold: "on hold" })[y.status] || "seen"}</span>`)
+        else if (y.saved) out.push(`<span class="pk-chip pk-me">On your watchlist</span>`)
+        else out.push(`<span class="pk-chip pk-muted">You haven't watched it</span>`)
+        for (const f of y.friends || []) out.push(`<span class="pk-chip">👥 ${esc(f)}</span>`)
+        q(".pk-you").innerHTML = `<span class="pk-label">You</span>${out.join("")}`; q(".pk-you").hidden = false
+        if (y.linked && m && !y.status) q(".pk-acts").insertAdjacentHTML("beforeend", `<button type="button" class="pk-btn${y.saved ? " on" : ""}" data-pk-save data-type="${m[1]}" data-id="${m[2]}">${y.saved ? "✓ Saved" : "＋ Save for later"}</button>`)
+      }
+    }
+    if (m) this.pushEvent("item_details", { type: m[1], id: +m[2], season }, (d) => draw(d || {}))
+    else if (href.startsWith("/manga/")) this.pushEvent("item_details", { type: "manga", href }, (d) => draw(d || {}))
+    else draw({})
+  },
+
+  // The owner's line: their rating, the season, where they are with it, the day, the hours, ♥.
+  peekChips(o, season) {
+    if (!o) return ""
+    const c = [], ST = { finished: "Finished", up_to_date: "Caught up", progress: "In progress", on_hold: "On hold" }
+    if (o.score) c.push(`<span class="pk-chip pk-star">★ ${o.score}</span>`)
+    if (season) c.push(`<span class="pk-chip pk-season">Season ${season}</span>`)
+    if (ST[o.status]) c.push(`<span class="pk-chip">${ST[o.status]}${o.note ? " · " + esc(o.note.replace(/ watched$/, "")) : ""}</span>`)
+    if (o.at) c.push(`<span class="pk-chip">Watched ${new Date(o.at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>`)
+    // A season's tile: the hours are the whole show's (laev times a show as one), and say so.
+    if (o.hours) c.push(`<span class="pk-chip" title="Time spent on it${season ? " — the whole show" : ""}">⏱ ${o.hours < 1 ? Math.round(o.hours * 60) + " min" : o.hours + " h"}${season ? " in all" : ""}</span>`)
+    if (o.favorite) c.push(`<span class="pk-chip pk-fav">♥ Favorite</span>`)
+    return c.join("")
+  },
+
+  // The poster grows out of the tile: a copy flies from the tile's box to the poster's, then goes.
+  peekFly(tile, target) {
+    if (!target || matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const src = tile.querySelector("img"); if (!src) return
+    requestAnimationFrame(() => {
+      const a = (tile.querySelector(".pb-poster") || tile).getBoundingClientRect(), b = target.getBoundingClientRect(); if (!b.width || !a.width) return
+      const f = document.createElement("div"); f.className = "pk-fly"; f.innerHTML = `<img src="${esc(src.currentSrc || src.src)}" alt="">`
+      Object.assign(f.style, { left: b.left + "px", top: b.top + "px", width: b.width + "px", height: b.height + "px" })
+      document.body.append(f); target.style.visibility = "hidden"
+      const done = () => { target.style.visibility = ""; f.remove() }
+      try {
+        f.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`, transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }],
+          { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" }).onfinish = done
+      } catch { done() }
+      setTimeout(done, 600)
+    })
   },
 
   // ── the name ────────────────────────────────────────────────────────────────────────────────
