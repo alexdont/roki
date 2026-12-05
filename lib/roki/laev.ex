@@ -375,11 +375,11 @@ defmodule Roki.Laev do
           # the watchlist. One download per account, then it is just a file.
           Laev.AnimeMap.ensure()
 
-          {rows, moved} = shelf_rows()
+          {rows, moved, dropped} = shelf_rows()
 
           {:ok,
            %{
-             tally: shift_tally(Shelf.tally(), moved),
+             tally: Shelf.tally() |> shift_tally(moved) |> drop_tally(dropped),
              watchlist:
                watchlist(rows)
                |> with_true_counts()
@@ -889,7 +889,6 @@ defmodule Roki.Laev do
 
   def anime_audio(_uuid, _title), do: %{}
 
-  @doc "The site-only settings, defaults filled in: `%{\"browser_max_resolution\" => \"1080p\"}`."
   @doc """
   The dub language wanted for this title, or nil: an anime, the account's `anime_audio` on its
   language (the default), that language not Japanese, and no study session choosing instead. The
@@ -907,6 +906,7 @@ defmodule Roki.Laev do
 
   def dub_wanted(_uuid, _title), do: nil
 
+  @doc "The site-only settings, defaults filled in: `%{\"browser_max_resolution\" => \"1080p\"}`."
   def web_settings(uuid) do
     saved =
       with {:ok, body} <- File.read(web_path(uuid)),
@@ -1449,7 +1449,50 @@ defmodule Roki.Laev do
         end
       end)
 
-    {Shelf.divide_sections(fixed), moved}
+    {fixed, dropped} = without_doubles(fixed)
+    {Shelf.divide_sections(fixed), moved, dropped}
+  end
+
+  # One listing per show on the shelf, the way a TMDB show is one however many seasons it has.
+  # Laev lists an anime per MyAnimeList entry — a season or a part each (Kakkou no Iinazuke and
+  # Kakkou no Iinazuke Season 2, Lupin III Part 5 and Part 6) — and once more under its TMDB show
+  # when the same episodes were also recorded by the show's numbering (Cyberpunk: Edgerunners 2,
+  # "2/10 episodes", and Cyberpunk: Edgerunners, "2/20", one show twice). Kept: the entry with
+  # episodes still to see, else the newest season's;
+  # the rest go, and what went comes off the tally by section. The watch history keeps its
+  # listing per season.
+  @doc false
+  def without_doubles(rows) do
+    by_show = Enum.group_by(rows, &if(&1[:type] == "tv", do: &1[:id], else: make_ref()))
+
+    keep =
+      for {_id, [_, _ | _] = group} <- by_show, into: MapSet.new() do
+        entries = Enum.filter(group, &is_integer(&1[:mal_id]))
+        pool = if entries == [], do: group, else: entries
+        # (A later season's MyAnimeList entry is a later one: the highest id is the newest.)
+        Enum.find(pool, &(Shelf.section_of(&1) == :behind)) ||
+          Enum.max_by(pool, &(&1[:mal_id] || 0))
+      end
+
+    {kept, doubles} =
+      Enum.split_with(rows, fn row ->
+        case by_show[row[:type] == "tv" && row[:id]] do
+          [_, _ | _] -> MapSet.member?(keep, row)
+          _ -> true
+        end
+      end)
+
+    {kept, Enum.frequencies_by(doubles, &Shelf.section_of/1)}
+  end
+
+  @doc false
+  def drop_tally(tally, dropped) do
+    # (The tally calls the on-hold shelf `held`.)
+    Enum.reduce(dropped, tally, fn {section, n}, t ->
+      section = if section == :on_hold, do: :held, else: section
+
+      if is_integer(Map.get(t, section)), do: Map.update!(t, section, &max(&1 - n, 0)), else: t
+    end)
   end
 
   # The home strip's "in progress" and the lists have to say the same thing.

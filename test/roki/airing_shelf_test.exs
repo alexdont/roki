@@ -98,6 +98,62 @@ defmodule Roki.AiringShelfTest do
     end
   end
 
+  describe "without_doubles/1" do
+    test "a TMDB show's own listing goes when an entry of it is on the shelf" do
+      rows = [
+        %{
+          type: "tv",
+          id: 105_248,
+          mal_id: 61_990,
+          title: "Cyberpunk: Edgerunners 2",
+          caught_up: false
+        },
+        %{type: "tv", id: 105_248, title: "Cyberpunk: Edgerunners", caught_up: false},
+        %{type: "tv", id: 1396, title: "Breaking Bad", caught_up: false}
+      ]
+
+      {kept, dropped} = RLaev.without_doubles(rows)
+      assert Enum.map(kept, & &1.title) == ["Cyberpunk: Edgerunners 2", "Breaking Bad"]
+      assert dropped == %{behind: 1}
+      assert RLaev.drop_tally(%{behind: 5, caught_up: 2}, dropped) == %{behind: 4, caught_up: 2}
+    end
+
+    test "two seasons of one show are one listing: the one with episodes still to see" do
+      rows = [
+        %{type: "tv", id: 122_587, mal_id: 48_675, title: "Kakkou no Iinazuke", caught_up: true},
+        %{
+          type: "tv",
+          id: 122_587,
+          mal_id: 59_402,
+          title: "Kakkou no Iinazuke Season 2",
+          caught_up: false
+        },
+        %{type: "tv", id: 31_572, mal_id: 1, title: "Lupin III: Part 6", caught_up: false},
+        %{type: "tv", id: 31_572, mal_id: 2, title: "Lupin III: Part 5", caught_up: false}
+      ]
+
+      {kept, dropped} = RLaev.without_doubles(rows)
+      assert Enum.map(kept, & &1.title) == ["Kakkou no Iinazuke Season 2", "Lupin III: Part 6"]
+      assert dropped == %{caught_up: 1, behind: 1}
+    end
+
+    test "both seasons caught up: the newest season's listing stays" do
+      rows = [
+        %{type: "tv", id: 122_587, mal_id: 48_675, title: "Kakkou no Iinazuke", caught_up: true},
+        %{
+          type: "tv",
+          id: 122_587,
+          mal_id: 59_402,
+          title: "Kakkou no Iinazuke Season 2",
+          caught_up: true
+        }
+      ]
+
+      assert {[%{title: "Kakkou no Iinazuke Season 2"}], %{caught_up: 1}} =
+               RLaev.without_doubles(rows)
+    end
+  end
+
   describe "shift_tally/2" do
     @tally %{behind: 21, caught_up: 5, held: 2, series_finished: 9, anime_finished: 3}
 
@@ -155,7 +211,7 @@ defmodule Roki.AiringShelfTest do
 
     defp shelf(scope) do
       Laev.Scope.run(scope, fn ->
-        {rows, moved} = RLaev.shelf_rows()
+        {rows, moved, _dropped} = RLaev.shelf_rows()
 
         placed =
           Enum.reduce(rows, {:behind, %{}}, fn
