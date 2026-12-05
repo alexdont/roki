@@ -1301,6 +1301,7 @@ defmodule RokiWeb.FeaturedLive do
       data-title={@item.title}
       data-year={@item[:year]}
       data-vote={@vote}
+      data-mine={mine_text(@item)}
       data-title-href={@title_href}
       data-play-href={@play_href}
       data-rec-name={@item[:rec_name]}
@@ -1370,6 +1371,7 @@ defmodule RokiWeb.FeaturedLive do
       data-title={@item.title}
       data-year={@item[:year]}
       data-vote={@vote}
+      data-mine={mine_text(@item)}
       data-title-href={@title_href}
       data-play-href={@play_href}
       data-rec-name={@item[:rec_name]}
@@ -1393,4 +1395,16 @@ defmodule RokiWeb.FeaturedLive do
     </li>
     """
   end
+
+  # The person's own rating for the card that opens over a poster — on a watch history only,
+  # where the item says whose it is (`rated_by`): "You ★ 7" or "alex ★ 7". An anime season with
+  # none of its own carries the show's (`show_score`).
+  defp mine_text(%{rated_by: who} = item) when is_binary(who) do
+    case item[:score] || item[:show_score] do
+      s when is_number(s) -> "#{who} ★ #{Roki.Profile.score_text(s)}"
+      _ -> nil
+    end
+  end
+
+  defp mine_text(_item), do: nil
 end

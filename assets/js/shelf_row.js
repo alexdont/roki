@@ -356,6 +356,7 @@ export const cardMethods = {
     const set = (sel, text) => { const el = p.querySelector(sel); if (el) el.textContent = text || "" }
     set("[data-card-title]", d.title)
     set("[data-card-vote]", d.vote ? `★ ${d.vote}` : "")
+    set("[data-card-mine]", d.mine)
     set("[data-card-year]", d.year)
     set("[data-card-runtime]", ""); set("[data-card-overview]", ""); set("[data-card-genres]", "")
     for (const a of p.querySelectorAll("[data-card-title-link], [data-card-more]")) a.href = d.titleHref || "#"

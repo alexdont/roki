@@ -471,6 +471,7 @@ defmodule RokiWeb.PosterComponents do
             </div>
             <div>
               <p class="flex items-center gap-2 text-xs text-white/80">
+                <span data-card-mine class="font-semibold text-amber-300 empty:hidden"></span>
                 <span data-card-vote class="font-semibold text-emerald-400"></span>
                 <span data-card-year></span>
                 <span data-card-runtime></span>

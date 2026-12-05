@@ -1177,7 +1177,16 @@ defmodule RokiWeb.WatchedLive do
                   <RokiWeb.FeaturedLive.grid_card
                     :if={i.type in ["movie", "tv"]}
                     kind={:watched}
-                    item={Map.put(i, :badge, nil)}
+                    item={
+                      i
+                      |> Map.put(:badge, nil)
+                      |> Map.put(
+                        :rated_by,
+                        if(@owner? or @profile.show_ratings,
+                          do: if(@owner?, do: "You", else: @username)
+                        )
+                      )
+                    }
                     cached_titles={@cached_titles}
                     friends_seen={@friends_seen}
                     signed_in?={true}
