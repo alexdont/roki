@@ -42,7 +42,7 @@ defmodule RokiWeb.PersonLive do
          |> start_async(:person, fn ->
            with {:ok, person} <- Roki.People.for_person(uuid, id) do
              {:ok, person, Roki.Laev.annotate(uuid, person.cards),
-              Roki.Laev.seen_keys(uuid, person.cards)}
+              Roki.Laev.seen_keys(uuid, person.cards), Roki.Profile.watched_keys(uuid)}
            end
          end)}
 
@@ -55,12 +55,14 @@ defmodule RokiWeb.PersonLive do
   end
 
   @impl true
-  def handle_async(:person, {:ok, {:ok, person, cards, seen}}, socket) do
+  def handle_async(:person, {:ok, {:ok, person, cards, seen, started}}, socket) do
     {:noreply,
      assign(socket,
        person: person,
        cards: cards,
        seen: seen,
+       # Anything with progress — a season of a show, a film half-way — is where you know them from.
+       started: started,
        loading?: false,
        page_title: person.name
      )}
@@ -82,7 +84,17 @@ defmodule RokiWeb.PersonLive do
   def render(assigns) do
     shown = shown(assigns.cards, assigns.kind)
     # Where you know them from: the ones of these you have watched, with the part they played.
-    known = Enum.filter(shown, &MapSet.member?(assigns.seen, {&1.type, &1.id}))
+    # Where you know them from, what you watched most lately first (just finished Hijack: Hijack).
+    started = assigns[:started] || %{}
+
+    known =
+      shown
+      |> Enum.filter(
+        &(MapSet.member?(assigns.seen, {&1.type, &1.id}) or
+            Map.has_key?(started, {&1.type, &1.id}))
+      )
+      |> Enum.sort_by(&(-Map.get(started, {&1.type, &1.id}, 0)))
+
     assigns = assign(assigns, shown: shown, known: known)
 
     ~H"""

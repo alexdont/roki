@@ -1141,6 +1141,33 @@ defmodule Roki.Profile do
   end
 
   @doc """
+  Every film and show this account has any progress on — finished, caught up, in progress or on
+  hold — as `{type, tmdb_id}` (an anime under the TMDB show it maps to), each with when it was
+  last watched (unix seconds; 0 for none known): `%{{type, id} => at}`. From the site's copy.
+  """
+  def watched_keys(nil), do: %{}
+
+  def watched_keys(uuid) when is_binary(uuid) do
+    {:ok, bin} = Ecto.UUID.dump(uuid)
+
+    %{rows: rows} =
+      Repo.query!(
+        # A show watched by seasons has its days on them (`roki_season_dates`), not on its row.
+        """
+        select w.tmdb_type, w.tmdb_id,
+               greatest(max(w.at) filter (where w.dated), (select max(d.at) from roki_season_dates d where d.user_uuid = $1 and d.type = w.tmdb_type and d.id = w.tmdb_id))
+        from roki_watched w where w.user_uuid = $1 and w.tmdb_type is not null and w.tmdb_id is not null group by 1, 2
+        """,
+        [bin]
+      )
+
+    Map.new(rows, fn [type, id, at] ->
+      {{type, id},
+       if(at, do: at |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(), else: 0)}
+    end)
+  end
+
+  @doc """
   The score shown on a history item: a season's own rating, else — for anime watched under a
   MyAnimeList entry — the entry's (anime are rated on MyAnimeList, kept as `{"mal", id}`), else
   the title's. The watch history page and the profile's wall both read it so.
