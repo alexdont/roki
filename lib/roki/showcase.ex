@@ -50,6 +50,8 @@ defmodule Roki.Showcase do
       |> Profile.by_season(Profile.season_notes(uuid), scores != nil)
       |> Enum.filter(&is_binary(&1.poster))
 
+    shows = Profile.show_scores(all, scores || %{})
+
     items =
       all
       |> Enum.drop(max(offset, 0))
@@ -67,6 +69,9 @@ defmodule Roki.Showcase do
           # page shows it: a season's own, an anime's MyAnimeList entry's (GTO), else the title's.
           season: i[:season_no],
           score: Profile.score_of(scores || %{}, i),
+          # An anime season never rated itself: the show's rating, drawn faded.
+          show_score:
+            Profile.inherited_score(shows, Map.put(i, :score, Profile.score_of(scores || %{}, i))),
           scene:
             i[:backdrop] && Roki.Images.local(Regex.replace(~r"/w\d+/", i[:backdrop], "/w500/")),
           href: href(i)

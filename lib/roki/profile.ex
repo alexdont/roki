@@ -987,9 +987,14 @@ defmodule Roki.Profile do
   def arrange(items, ratings, kind, order, rating \\ nil) do
     rating = rating_filter(rating)
 
+    shows = show_scores(items, ratings)
+
     items
     |> Enum.filter(&of_kind?(&1, kind))
     |> Enum.map(&Map.put(&1, :score, score_of(ratings, &1)))
+    # An anime season never rated itself shows the show's rating, faded (`show_score`): only for
+    # the eye — the rating filter and the top order go by the season's own.
+    |> Enum.map(&Map.put(&1, :show_score, inherited_score(shows, &1)))
     |> Enum.filter(fn i ->
       case rating do
         nil -> true
@@ -1146,6 +1151,31 @@ defmodule Roki.Profile do
     do: ratings[{"mal", mal}] || ratings[{item.type, item.id}]
 
   def score_of(ratings, item), do: ratings[{item.type, item.id}]
+
+  @doc """
+  Each anime show's rating, for its seasons that have none of their own: the newest rated
+  MyAnimeList entry of that TMDB show in `items` (they come newest first), else the show's own
+  TMDB rating. `%{{type, id} => score}`.
+  """
+  def show_scores(items, ratings) do
+    Enum.reduce(items, %{}, fn
+      %{mal_id: mal, type: type, id: id}, acc when is_integer(mal) ->
+        case ratings[{"mal", mal}] || ratings[{type, id}] do
+          s when is_number(s) -> Map.put_new(acc, {type, id}, s)
+          _ -> acc
+        end
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  @doc "The show's rating standing in for an anime season with none of its own (nil otherwise)."
+  def inherited_score(shows, %{mal_id: mal} = item) when is_integer(mal) do
+    if is_nil(item[:score]), do: shows[{item.type, item.id}]
+  end
+
+  def inherited_score(_shows, _item), do: nil
 
   @doc """
   What this person has read, in the shape `history/1` returns, so the shelf picker and

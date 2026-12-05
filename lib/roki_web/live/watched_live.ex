@@ -1685,6 +1685,13 @@ defmodule RokiWeb.WatchedLive do
     ~H"""
     <div class="flex items-center justify-between text-xs text-base-content/50">
       <span>{if @i[:season_no], do: "S#{@i.season_no} · "}{day(@i)}</span>
+      <span
+        :if={@i.score == nil and @i[:show_score] != nil and @show_score}
+        class="font-semibold text-warning/45"
+        title="The show's rating — this season has none of its own"
+      >
+        ★ {Profile.score_text(@i.show_score)}
+      </span>
       <span :if={@i.score != nil and @show_score} class="font-semibold text-warning">
         ★ {Profile.score_text(@i.score)}
       </span>
@@ -1873,6 +1880,13 @@ defmodule RokiWeb.WatchedLive do
       <div class="text-xs text-base-content/50 sm:hidden">{day(@item)}</div>
     </div>
     <div class="shrink-0 text-right">
+      <div
+        :if={@item.score == nil and @item[:show_score] != nil and @show_score}
+        class="font-semibold text-warning/45"
+        title="The show's rating — this season has none of its own"
+      >
+        ★ {Profile.score_text(@item.show_score)}
+      </div>
       <div :if={@item.score != nil and @show_score} class="font-semibold text-warning">
         ★ {Profile.score_text(@item.score)}
       </div>

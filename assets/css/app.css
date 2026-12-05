@@ -1882,6 +1882,8 @@ body.showcase-open { overflow: hidden; }
 .pb-grid > a { z-index: 2; }
 .pb-grid > a.pb-flying { z-index: 1; }
 .pb-sc { position: absolute; right: 6px; top: 6px; background: var(--pb-note); color: var(--pb-note-ink); font: 800 11px Outfit, sans-serif; border-radius: 6px; padding: 1px 6px; }
+/* The show's rating standing in for an anime season with none of its own: the same badge, faded. */
+.pb-sc.pb-sc-show { opacity: .55; background: color-mix(in oklab, var(--pb-note) 55%, var(--pb-card)); }
 .pb-season { position: absolute; left: 7px; bottom: 7px; background: rgb(16 14 22 / .85); color: #fff; font: 800 13px/1.5 Outfit, sans-serif; letter-spacing: .03em; border-radius: 7px; padding: 1px 8px; box-shadow: 0 1px 3px rgb(0 0 0 / .3); }
 .pb-more { display: grid; place-items: center; min-height: 110px; color: var(--pb-dim); }
 .pb-more p { font: italic 400 22px "Instrument Serif", serif; margin: 0; }
