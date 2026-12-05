@@ -69,7 +69,7 @@ defmodule Roki.Showcase do
           # page shows it: a season's own, an anime's MyAnimeList entry's (GTO), else the title's.
           season: i[:season_no],
           score: Profile.score_of(scores || %{}, i),
-          # An anime season never rated itself: the show's rating, drawn faded.
+          # An anime season never rated itself: the show's rating, drawn like its own.
           show_score:
             Profile.inherited_score(shows, Map.put(i, :score, Profile.score_of(scores || %{}, i))),
           scene:

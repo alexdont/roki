@@ -992,7 +992,7 @@ defmodule Roki.Profile do
     items
     |> Enum.filter(&of_kind?(&1, kind))
     |> Enum.map(&Map.put(&1, :score, score_of(ratings, &1)))
-    # An anime season never rated itself shows the show's rating, faded (`show_score`): only for
+    # An anime season never rated itself shows the show's rating (`show_score`), drawn like its own: only for
     # the eye — the rating filter and the top order go by the season's own.
     |> Enum.map(&Map.put(&1, :show_score, inherited_score(shows, &1)))
     |> Enum.filter(fn i ->
