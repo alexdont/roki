@@ -80,6 +80,12 @@ defmodule Roki.Kept do
     :ok
   end
 
+  @doc "Forget a kept answer."
+  def delete(kind, key) do
+    Repo.query!("delete from roki_kept where kind = $1 and key = $2", [kind, key])
+    :ok
+  end
+
   # Keys come back as strings; the ones the code wrote are atoms it has, the rest stay strings.
   defp atomize(%{} = map), do: Map.new(map, fn {k, v} -> {atom(k), atomize(v)} end)
   defp atomize(list) when is_list(list), do: Enum.map(list, &atomize/1)

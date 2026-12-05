@@ -1725,6 +1725,15 @@ defmodule RokiWeb.TitleLive do
         on and tone == :amber ->
           "border-amber-300/70 bg-amber-400/30 hover:bg-amber-400/45"
 
+        # A series caught up with everything out: a green eye, filled, in a green ring (drawn as an
+        # inset shadow — the pill hides borders).
+        on and tone == :caught ->
+          "border-emerald-300/90 bg-emerald-500/10 !text-emerald-300 shadow-[inset_0_0_0_2px_rgb(110_231_183_/_0.85)] hover:bg-emerald-500/25"
+
+        # Started, with more out to see: a green outline eye.
+        on and tone == :started ->
+          "border-emerald-300/45 bg-white/10 !text-emerald-300 hover:border-emerald-300/80 hover:bg-white/20"
+
         on ->
           "border-white/70 bg-white/25 hover:bg-white/35"
 
@@ -2187,13 +2196,32 @@ defmodule RokiWeb.TitleLive do
       else: :erlang.float_to_binary(v * 1.0, decimals: 1)
   end
 
-  defp watched_state?(%{type: "movie"}, lib), do: lib.watched?
-  defp watched_state?(_title, lib), do: lib.all_watched?
+  # Where a title stands, for its eye: a film watched or not; a series completed, caught up with
+  # everything out, started with more to see, or not begun.
+  defp eye_state(%{type: "movie"}, lib), do: if(lib.watched?, do: :done, else: :none)
 
-  defp watched_label(%{type: "movie"}, %{watched?: true}), do: "Watched"
-  defp watched_label(%{type: "movie"}, _lib), do: "Mark watched"
-  defp watched_label(_title, %{all_watched?: true}), do: "Completed"
-  defp watched_label(_title, _lib), do: "Mark as completed"
+  defp eye_state(_title, lib) do
+    cond do
+      lib.all_watched? -> :done
+      lib[:caught_up?] -> :caught
+      lib[:started?] -> :started
+      true -> :none
+    end
+  end
+
+  defp eye_label(%{type: "movie"}, _lib, :done), do: "Watched (click to mark as not watched)"
+  defp eye_label(%{type: "movie"}, _lib, _), do: "Mark watched"
+
+  defp eye_label(_title, _lib, :done),
+    do: "Completed (click to put it back as it was before you completed it)"
+
+  defp eye_label(_title, _lib, :caught),
+    do: "Caught up — everything out is watched (click to mark the show completed)"
+
+  defp eye_label(_title, _lib, :started),
+    do: "Started — more to watch (click to mark it all watched)"
+
+  defp eye_label(_title, _lib, :none), do: "Mark as completed"
 
   defp meta(t) do
     [
@@ -2824,17 +2852,14 @@ defmodule RokiWeb.TitleLive do
       label={if @lib.saved?, do: "Saved for later (click to remove)", else: "Save for later"}
       class={if(@compact, do: "!border-transparent", else: "sm:h-11 sm:w-11 !border-transparent")}
     />
+    <% eye = eye_state(@title, @lib) %>
     <.glass_btn
       click="toggle_watched"
-      icon={if watched_state?(@title, @lib), do: "hero-eye-solid", else: "hero-eye"}
-      on={watched_state?(@title, @lib)}
-      tone={:success}
+      icon={if eye in [:done, :caught], do: "hero-eye-solid", else: "hero-eye"}
+      on={eye != :none}
+      tone={%{done: :success, caught: :caught, started: :started, none: :success}[eye]}
       busy={@lib_busy}
-      label={
-        if watched_state?(@title, @lib),
-          do: "#{watched_label(@title, @lib)} (click to mark as not watched)",
-          else: watched_label(@title, @lib)
-      }
+      label={eye_label(@title, @lib, eye)}
       class={if(@compact, do: "!border-transparent", else: "sm:h-11 sm:w-11 !border-transparent")}
     />
     <button

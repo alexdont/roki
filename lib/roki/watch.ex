@@ -262,6 +262,39 @@ defmodule Roki.Watch do
         all_watched?: title.type == "tv" and completed?(title)
       }
     end)
+    |> then(fn lib ->
+      # A series' eye also says where you are when it is not completed: caught up with everything
+      # out (laev's own rule), or started with more to see.
+      caught? = title.type == "tv" and not lib.all_watched? and caught_up?(uuid, title)
+      Map.merge(lib, %{caught_up?: caught?, started?: title.type == "tv" and lib.progress?})
+    end)
+  end
+
+  # Laev's rule (`Laev.Shelf`'s season note): every season that has aired is fully watched, counted
+  # against the episodes that are out. Anime are marked per MyAnimeList entry, so for them it is
+  # what laev's shelf already says of each entry (the site's copy): all caught up or finished.
+  defp caught_up?(uuid, %{anime?: true} = title) do
+    rows = Roki.Profile.watched_rows(uuid, "tv", title.id)
+
+    rows != [] and Enum.all?(rows, &(&1.status in ["up_to_date", "finished"])) and
+      Enum.any?(rows, &(&1.status == "up_to_date"))
+  rescue
+    _ -> false
+  end
+
+  defp caught_up?(uuid, title) do
+    marks =
+      Roki.Laev.run(uuid, fn -> Map.get(Laev.Position.episode_marks(), {"tv", title.id}, %{}) end)
+
+    aired = aired_seasons(title)
+
+    aired != [] and
+      Enum.all?(aired, fn s ->
+        total = Laev.Seasons.aired(title.id, s.number) || s[:episodes] || 0
+        total > 0 and Map.get(marks, s.number, 0) >= total
+      end)
+  rescue
+    _ -> false
   end
 
   defp progress?(title, ctx) do
@@ -356,11 +389,74 @@ defmodule Roki.Watch do
   The button under the poster: completed or not. Completing marks every episode that is out as
   well; taking it back only takes the mark off the show — the episodes stay watched (caught up).
   """
-  def toggle_completed(uuid, title, true, opts), do: set_series_watched(uuid, title, true, opts)
+  # Completing a series from its eye marks everything that is out. What that click added — the
+  # episodes not watched before, and the seasons it gave a day to — is kept, so taking the mark off
+  # again puts things back as they were instead of leaving every episode marked (or clearing ones
+  # that were really watched). Without a kept note (completed some other way) only the show's own
+  # mark comes off, as before.
+  def toggle_completed(uuid, title, true, opts) do
+    remember_completing(uuid, title)
+    set_series_watched(uuid, title, true, opts)
+  end
 
-  def toggle_completed(uuid, title, false, _opts) do
+  def toggle_completed(uuid, title, false, opts) do
+    key = undo_key(uuid, title)
+
+    case kept_undo(key) do
+      {:ok, %{} = undo, _} ->
+        pairs = for [s, e] <- undo[:pairs] || undo["pairs"] || [], do: {s, e}
+
+        if pairs != [],
+          do: set_many_watched(uuid, title, pairs, false, Keyword.take(opts, [:solo]))
+
+        before = MapSet.new(undo[:dated] || undo["dated"] || [])
+
+        for {{"tv", id, season}, _at} <- Roki.Profile.season_dates(uuid),
+            id == title.id,
+            not MapSet.member?(before, season),
+            do: Roki.Profile.set_season_date(uuid, "tv", id, season, nil)
+
+        Roki.Kept.delete("complete_undo", key)
+
+      _ ->
+        :ok
+    end
+
     set_completed(uuid, title, false)
     library_changed(uuid)
+  end
+
+  defp undo_key(uuid, title), do: "#{uuid}:#{title.type}:#{title.id}"
+
+  # The kept note, or none (also when the store cannot be read: the mark still comes off).
+  defp kept_undo(key) do
+    Roki.Kept.get("complete_undo", key)
+  rescue
+    _ -> :none
+  end
+
+  defp remember_completing(uuid, title) do
+    pairs =
+      for s <- aired_seasons(title),
+          {:ok, eps} <- [episodes(title.id, s.number, uuid)],
+          e <- eps,
+          e.aired?,
+          do: {s.number, e.number}
+
+    fresh =
+      Roki.Laev.run(uuid, fn ->
+        Enum.reject(pairs, fn {s, e} -> Laev.Position.finished?(build_ctx(title, s, e)) end)
+      end)
+
+    dated =
+      for {{"tv", id, season}, _} <- Roki.Profile.season_dates(uuid), id == title.id, do: season
+
+    Roki.Kept.put("complete_undo", undo_key(uuid, title), %{
+      pairs: Enum.map(fresh, &Tuple.to_list/1),
+      dated: dated
+    })
+  rescue
+    _ -> :ok
   end
 
   defp aired_seasons(title) do
