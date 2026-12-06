@@ -893,7 +893,11 @@ to the first frame: nothing a worker would earn back. What did change:
   source made a fragment Chromium refused ("Opus AudioSampleEntry sample rate mismatches") —
   Opus is 48 kHz only, the conversion resamples to it now. Copied 639 ms, re-encoded 842 ms.
 - A **MediaError** on the element is reported at once (`onFail`), not after the start timer.
-In device mode the server's weight is the link alone; its only heavy work remains the libx264
+**`/lab/dolby-play.html`** (owner only) plays the sample releases (`/lab/sample/<name>`, 30 s
+`testsrc2` films in `/tmp/lab/` — RAM, remade with the ffmpeg line on the page) through
+`rokiLocalPlayer` on a bare page and says which path the audio took (copy / transcode), with the
+engine's own `isTypeSupported` answers for Dolby, DTS, FLAC, HEVC and AV1 in a table above.
+`?src=<url>` plays any range server's file. In device mode the server's weight is the link alone; its only heavy work remains the libx264
 re-encode of HEVC/AV1 for a device that cannot decode them (`Direct.Caps`), which is the device's
 hardware, not ours to change.
 

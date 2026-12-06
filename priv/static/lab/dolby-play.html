@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dolby in the device player</title>
+<script defer src="/assets/js/app.js"></script>
+<style>
+body{background:#111;color:#eee;font:15px system-ui;margin:16px;max-width:720px}
+h1{font-size:20px;margin:0 0 4px} p{margin:6px 0;color:#bbb} code{color:#fc9}
+video{width:100%;background:#000;border-radius:8px;margin-top:8px}
+table{border-collapse:collapse;margin:8px 0;font-size:14px} td{padding:2px 10px 2px 0;color:#ccc} td:last-child{font-weight:600}
+.ok{color:#5f5} .no{color:#f66}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button{font:inherit;font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid #444;background:#222;color:#eee}
+button:disabled{opacity:.5} button.on{background:#f60;border-color:#f60;color:#000}
+#stat{font:13px ui-monospace,monospace;color:#9f9;white-space:pre-wrap;margin-top:8px;min-height:3em}
+#log{font:12px ui-monospace,monospace;color:#8c8;white-space:pre-wrap;margin-top:8px;max-height:40vh;overflow:auto}
+</style></head>
+<body>
+<h1>Dolby in the device player</h1>
+<p>Plays a test release through <code>rokiLocalPlayer</code> — the watch page's own pipeline — on this bare
+page. The line under the video says which path the audio took: <b>copy</b> (handed to the browser as it is: what
+Safari does with Dolby) or <b>transcode</b> (the WASM decoder, re-encoded). Owner only: the samples come from
+<code>/lab/sample/…</code>.</p>
+
+<table id="caps"></table>
+
+<div class="row" id="picks"></div>
+<div class="row"><button id="stop" disabled>Stop</button><span id="first" style="align-self:center;color:#ccc"></span></div>
+<video id="v" controls playsinline x-webkit-airplay="allow"></video>
+<div id="stat"></div>
+<div id="log"></div>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const params = new URLSearchParams(location.search)
+const SAMPLES = [
+  ["h264-eac3", "H.264 + E-AC-3 5.1"], ["h264-ac3", "H.264 + AC-3 5.1"], ["h264-dts", "H.264 + DTS 5.1"],
+  ["hevc-eac3", "HEVC + E-AC-3 5.1"], ["h264-flac", "H.264 + FLAC"], ["h264-aac", "H.264 + AAC"],
+]
+// What this media engine takes in MP4, as it says itself — the device player copies these.
+const MS = window.ManagedMediaSource || window.MediaSource
+const sup = (t) => !!(MS && MS.isTypeSupported && MS.isTypeSupported(t))
+const probes = [
+  ["E-AC-3 (ec-3)", 'audio/mp4; codecs="ec-3"'], ["AC-3 (ac-3)", 'audio/mp4; codecs="ac-3"'], ["DTS (dtsc)", 'audio/mp4; codecs="dtsc"'],
+  ["FLAC", 'audio/mp4; codecs="flac"'], ["AAC", 'audio/mp4; codecs="mp4a.40.2"'], ["Opus", 'audio/mp4; codecs="opus"'],
+  ["HEVC", 'video/mp4; codecs="hvc1.1.6.L120.B0"'], ["HEVC 10-bit", 'video/mp4; codecs="hvc1.2.4.L153.B0"'], ["AV1", 'video/mp4; codecs="av01.0.08M.08"'],
+]
+$("caps").innerHTML = `<tr><td colspan=2>${window.ManagedMediaSource ? "ManagedMediaSource" : "MediaSource"} · ${navigator.userAgent.replace(/^Mozilla\/5\.0 /, "").slice(0, 90)}</td></tr>` +
+  probes.map(([n, t]) => `<tr><td>${n}</td><td class="${sup(t) ? "ok" : "no"}">${sup(t) ? "✓ copied" : "✗ decoded here"}</td></tr>`).join("")
+
+const log = (m) => { $("log").textContent += m + "\n"; $("log").scrollTop = 1e9 }
+let ctl = null, timer = null
+async function play(name, url) {
+  for (const b of $("picks").querySelectorAll("button")) b.classList.toggle("on", b.dataset.name === name)
+  if (ctl) { try { ctl.stop() } catch (e) {} ctl = null }
+  clearInterval(timer)
+  $("log").textContent = ""; $("first").textContent = ""; $("stop").disabled = false
+  const v = $("v")
+  const t0 = performance.now()
+  v.play().catch(() => {})
+  let first = null
+  try {
+    ctl = await window.rokiLocalPlayer(v, url, {
+      fileKey: "lab:" + name,
+      onLog: log,
+      onFail: (w) => log("FAIL " + w),
+      onPhase: (p) => log("phase " + p),
+    })
+  } catch (e) { log("could not start: " + (e && e.message || e)); return }
+  v.play().catch((e) => log("play(): " + e.name + " — tap the video"))
+  timer = setInterval(() => {
+    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {}
+    if (first == null && q.totalVideoFrames > 0 && v.currentTime > 0.05) { first = Math.round(performance.now() - t0); $("first").textContent = `first frame ${first} ms` }
+    const s = ctl && ctl.stats()
+    $("stat").textContent = (s ? `video ${s.video} · audio ${s.audio}\nfetched ${(s.bytes / 1e6).toFixed(1)} MB · kept ${(s.kept / 1e6).toFixed(1)} MB · written ${(s.written / 1e6).toFixed(1)} MB · ${s.starts} read(s)\n` : "") +
+      `t ${v.currentTime.toFixed(1)} · ready ${v.readyState} · ${v.videoWidth}×${v.videoHeight} · frames ${q.totalVideoFrames || 0} dropped ${q.droppedVideoFrames || 0} · ${v.paused ? "paused" : "playing"}${v.error ? "\nERROR " + v.error.message : ""}`
+  }, 500)
+}
+for (const [name, label] of SAMPLES) {
+  const b = document.createElement("button"); b.textContent = label; b.dataset.name = name
+  b.onclick = () => play(name, `/lab/sample/${name}`)
+  $("picks").appendChild(b)
+}
+$("stop").onclick = () => { if (ctl) { ctl.stop(); ctl = null }; clearInterval(timer); $("stop").disabled = true; for (const b of $("picks").querySelectorAll("button")) b.classList.remove("on") }
+// `?src=<url>` plays any file a range server offers (the benchmarks' servers); `?s=<name>&auto=1`
+// starts a sample without the tap (where the browser allows it).
+window.addEventListener("load", () => {
+  if (params.get("src")) play("src", params.get("src"))
+  else if (params.get("s") && params.get("auto") === "1") play(params.get("s"), `/lab/sample/${params.get("s")}`)
+})
+</script>
+<p style="margin-top:14px;font-size:13px">Samples are 30 s <code>testsrc2</code> films, 720p 1.5 Mbps, in <code>/tmp/lab/</code> (RAM — gone after a
+restart; <code>ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=24:duration=30 -f lavfi -i sine=duration=30 -filter_complex
+"[1:a]aformat=channel_layouts=5.1[a]" -map 0:v -map "[a]" -c:v libx264 -b:v 1500k -c:a eac3 -b:a 640k h264-eac3.mkv</code>, and
+the same with <code>ac3</code>, <code>dca -strict -2</code>, <code>flac</code>, <code>aac</code>, or <code>-c:v libx265 -tag:v hvc1</code>).</p>
+</body></html>
