@@ -897,7 +897,11 @@ to the first frame: nothing a worker would earn back. What did change:
 `testsrc2` films in `/tmp/lab/` — RAM, remade with the ffmpeg line on the page) through
 `rokiLocalPlayer` on a bare page and says which path the audio took (copy / transcode), with the
 engine's own `isTypeSupported` answers for Dolby, DTS, FLAC, HEVC and AV1 in a table above.
-`?src=<url>` plays any range server's file. In device mode the server's weight is the link alone; its only heavy work remains the libx264
+`?src=<url>` plays any range server's file; **Run all and report** plays every sample and posts
+the table to `/lab/report` (`roki_kept` kind `lab-report`, with `by`). The owner's iPhone (iOS
+18.7, Safari 27.2, 2026-12-06) answered: E-AC-3, AC-3, HEVC and HEVC 10-bit taken (copied), DTS
+and FLAC not (re-encoded to AAC, which it encodes itself), Opus and AV1 not in MP4; all six
+samples played, 0 frames dropped, first frames 476–1375 ms. In device mode the server's weight is the link alone; its only heavy work remains the libx264
 re-encode of HEVC/AV1 for a device that cannot decode them (`Direct.Caps`), which is the device's
 hardware, not ours to change.
 
