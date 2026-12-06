@@ -316,6 +316,38 @@ window.addEventListener("phx:page-loading-start", (e) => {
   if (e.detail && e.detail.kind === "redirect") window.__rokiLiveNavigated = true
 })
 
+// Press Play, it plays — on a phone too. iOS plays sound only from a tap, and a tap is spent a few
+// seconds later, while the player page comes after the release is found, which can take longer.
+// But WebKit keeps the permission on the *element* a tap once played. So the tap on Play (a link
+// into /watch or /sources, the player's own Next) plays a 0.2 s silent blank into a hidden <video>
+// kept here, outside the LiveView, and the player page adopts that element instead of making a
+// new one (StudySidebar `mounted`); a player that played hands its element on the same way when
+// it leaves (`destroyed`), for the next episode. Nothing is seen or heard of the blank.
+const warmVideo = () => {
+  let v = window.__rokiWarmVideo
+  if (!v || !v.isConnected) {
+    v = document.createElement("video")
+    v.setAttribute("playsinline", "")
+    v.setAttribute("aria-hidden", "true")
+    v.tabIndex = -1
+    v.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none"
+    document.body.appendChild(v)
+    window.__rokiWarmVideo = v
+  }
+  if (v.dataset.warm) return
+  v.muted = false
+  v.src = "/vendor/blank.mp4"
+  // "pending" until the blank has played (the player page may come first; it takes the element
+  // either way), "1" once it has, gone if the browser refused it.
+  v.dataset.warm = "pending"
+  v.play().then(() => { v.pause(); if (v.dataset.warm) v.dataset.warm = "1" }).catch(() => { delete v.dataset.warm })
+}
+window.rokiWarmVideo = warmVideo
+document.addEventListener("click", (e) => {
+  const a = e.target && e.target.closest ? e.target.closest("a[href]") : null
+  if (a && /^\/(watch|sources)\//.test(a.getAttribute("href") || "")) warmVideo()
+}, true)
+
 // A panel that appears below the fold on a phone (the player hand-off) scrolls itself into view.
 window.addEventListener("roki:reveal", e => e.target.scrollIntoView({behavior: "smooth", block: "center"}))
 

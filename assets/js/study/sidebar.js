@@ -189,8 +189,18 @@ export const StudySidebar = {
     // the sound is heard, and the screen stays black until the native full-screen player opens;
     // an identical element created by script paints at once. The lab's bisection page
     // (/lab/bisect.html) is how this was found, and how to check it again.
+    // Better still, the element the tap on Play unlocked (app.js `warmVideo`): a phone plays
+    // sound only from a tap, and WebKit remembers the permission on the element the tap played.
     const old = document.getElementById(this.el.dataset.video)
-    this.video = document.createElement("video")
+    const warm = window.__rokiWarmVideo
+    const adopt = !!(warm && warm.isConnected && warm.dataset.warm)
+    this.video = adopt ? warm : document.createElement("video")
+    if (adopt) {
+      window.__rokiWarmVideo = null
+      this.warmAdopted = warm.dataset.warm === "1" ? "unlocked by the tap" : "from the tap, unconfirmed"
+      try { warm.pause() } catch (e) {}
+      for (const a of [...warm.attributes]) warm.removeAttribute(a.name)
+    }
     for (const a of old.attributes) this.video.setAttribute(a.name, a.value)
     old.replaceWith(this.video)
     this.list = this.el.querySelector("[data-role=list]")
@@ -284,6 +294,7 @@ export const StudySidebar = {
     document.documentElement.classList.remove("study-open")
     if (this.video) for (const el of this.video.querySelectorAll("track[data-ours]")) URL.revokeObjectURL(el.src)
     if (this.local) { const l = this.local; this.local = null; l.stop() }
+    this.handOnVideo()
     if (this.panelWatch) this.panelWatch.disconnect()
     cancelAnimationFrame(this.raf)
     clearTimeout(this.dwellTimer)
@@ -1180,8 +1191,10 @@ export const StudySidebar = {
     })
 
     // ── the next episode: the page finds its sources and starts the best one
-    this.nextBtn.addEventListener("click", () => this.pushEvent("next", {}))
-    this.prevBtn.addEventListener("click", () => this.pushEvent("previous", {}))
+    // (The press is a gesture: the next page's element is unlocked by it — see app.js warmVideo.)
+    const warm = () => { if (window.rokiWarmVideo && !(this.video && this.video.played && this.video.played.length)) window.rokiWarmVideo() }
+    this.nextBtn.addEventListener("click", () => { warm(); this.pushEvent("next", {}) })
+    this.prevBtn.addEventListener("click", () => { warm(); this.pushEvent("previous", {}) })
     // The same two at the top of the episode menu (the bar on a phone has no room for them).
     this.epPrev = $("[data-role=ep-prev]")
     this.epNext = $("[data-role=ep-next]")
@@ -1958,6 +1971,28 @@ export const StudySidebar = {
   // One line to the server when the picture first moves: how long from the page opening and from
   // the source arriving to the first frame, and which player — what "press Play, it plays" is
   // measured by.
+  // An element that played keeps the right to play by itself on a phone (WebKit): kept for the
+  // next player page (the next episode, by the Next button or on its own) the way app.js keeps
+  // the one the tap on Play unlocked — hidden, outside the LiveView, marked `data-warm`.
+  handOnVideo() {
+    const v = this.video
+    if (!v || !v.played || !v.played.length) return
+    try {
+      v.pause()
+      for (const el of v.querySelectorAll("track")) el.remove()
+      for (const a of [...v.attributes]) if (a.name !== "playsinline") v.removeAttribute(a.name)
+      v.load()
+      v.setAttribute("aria-hidden", "true")
+      v.tabIndex = -1
+      v.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none"
+      v.dataset.warm = "1"
+      const was = window.__rokiWarmVideo
+      if (was && was !== v) was.remove()
+      document.body.appendChild(v)
+      window.__rokiWarmVideo = v
+    } catch (e) {}
+  },
+
   playReport() {
     if (this.playReported) return
     this.playReported = true
@@ -1966,7 +2001,7 @@ export const StudySidebar = {
     try {
       this.pushEvent("play_report", {
         since_page: Math.round(now - (this.mountedAt || now)), since_source: Math.round(now - (this.mediaAt || now)),
-        player: (this.local ? "device" : this.hls ? "hlsjs" : "native") + (this.playNeededTap ? " (after a tap)" : ""), bytes: st ? st.bytes : null, reads: st ? st.starts : null,
+        player: (this.local ? "device" : this.hls ? "hlsjs" : "native") + (this.playNeededTap ? " (after a tap)" : "") + (this.warmAdopted ? ` (${this.warmAdopted})` : ""), bytes: st ? st.bytes : null, reads: st ? st.starts : null,
         ua: navigator.userAgent.slice(0, 120),
       })
     } catch (e) {}

@@ -842,7 +842,15 @@ person tapped the controls (15–20 s of a ready video). Now the refusal reaches
 (`onPlayRefused` → `loader.playRefused`), which becomes the Play button: "Tap to play", a ▶ in
 the spinner's place, the overlay itself taking the tap (`[data-tap]`, the only state in which it
 has pointer events); the play report says "(after a tap)". Checked in Chromium with its default
-autoplay policy (`describe` cases in `loading.test.mjs`).
+autoplay policy (`describe` cases in `loading.test.mjs`). **And the tap on Play is made to count** (app.js `warmVideo`, 2026-12-06): WebKit keeps
+the right to play on the *element* a tap once played, so a click on any link into `/watch` or
+`/sources` (or the player's Next/Previous) plays a 0.2 s silent `/vendor/blank.mp4` into a hidden
+`<video>` kept in `<body>` outside the LiveView (`window.__rokiWarmVideo`, `data-warm` "pending"
+→ "1", gone if refused), and `StudySidebar.mounted` adopts that element in place of making a new
+one; a player that played hands its element on the same way when it leaves (`handOnVideo` in
+`destroyed`) for the next episode. The play report says "(unlocked by the tap)". Not verifiable
+here: Chromium's activation is per document and Playwright's Linux WebKit plays cold without a
+gesture — only an iPhone can confirm it, by the report line.
 
 ## The seek guard (Safari's throw back to 0:00)
 - `guardSeeks` in sidebar.js (native HLS only): a seek that lands at 0:00 although it went far in is asked again when the element says something new (`seeked`, `progress`, `durationchange`, `canplay`) and on a timer, not more than twice a second, for 20 s (60 s while the place is past what is written); a snap after the landing re-arms it; a seek that needed more than one ask, or never landed, is reported once (`seek_report` → `Logger.info` on the watch page, with the device) — whoever asked: the page (`landAt`) or the browser's own controls, which on a phone are the fullscreen player's and never pass through the page (`seeking` records their aim; ALEX-158). Safari's snap can come as a seek of its own: one to the start within 4 s of a seek far in keeps the aim; a seek to the start later is meant and clears it. After landing the aim is kept until replaced or 20 s old. `seek_guard.test.mjs` simulates the four cases with a fake video element.
