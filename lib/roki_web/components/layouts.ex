@@ -259,14 +259,6 @@ defmodule RokiWeb.Layouts do
 
               <div class="my-2 border-t border-base-300/70"></div>
 
-              <.menu_row
-                href={~p"/u/#{@username}/calendar"}
-                icon="hero-calendar-days"
-                class="md:hidden"
-                active={active?(@current_path, ~p"/u/#{@username}/calendar")}
-              >
-                New episodes
-              </.menu_row>
               <%!-- Where Play opens things, right here: it is changed often enough to live in the menu. --%>
               <div class="px-3 pb-1 pt-1.5">
                 <p class="mb-1.5 text-xs font-semibold uppercase tracking-wide text-base-content/50">
@@ -289,6 +281,17 @@ defmodule RokiWeb.Layouts do
 
               <div class="my-2 border-t border-base-300/70"></div>
 
+              <%!-- On a phone the header has no room for the calendar icon (`max-md:hidden` above), so
+                    New episodes is a row here — among the pages, not above the switchers, so the
+                    top of the menu reads the same on every screen. --%>
+              <.menu_row
+                href={~p"/u/#{@username}/calendar"}
+                icon="hero-calendar-days"
+                class="md:hidden"
+                active={active?(@current_path, ~p"/u/#{@username}/calendar")}
+              >
+                New episodes
+              </.menu_row>
               <.menu_row
                 href={~p"/u/#{@username}/watched"}
                 icon="hero-clock"
