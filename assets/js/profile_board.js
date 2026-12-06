@@ -14,6 +14,8 @@ import { mountNameFx } from "./profile_namefx"
 
 const SHAPE_URL = "/vendor/poster-shape.js" // a name in a variable: the bundler leaves it alone
 const KINDS = [["movie", "Movies", "#ff6a13"], ["tv", "Shows", "#3b82f6"], ["anime", "Anime", "#d946ef"], ["manga", "Manga", "#22c55e"]]
+// "2nd", "3rd", "11th" — a rewatch's how-many-th watch.
+const nth = (n) => n + (Math.floor(n / 10) % 10 === 1 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"))
 // How much of a title was seen, when not all of it: "2/10 ep", "1/3 seasons", "On hold". Nothing
 // for something finished or caught up (every episode out watched).
 const partOf = (t) => {
@@ -578,7 +580,7 @@ export const ProfileBoard = {
       if (this.monthsBox.querySelector(`[data-m="${this.shown}"]`)) continue
       this.monthsBox.insertAdjacentHTML("beforeend", `<div class="pb-month" data-m="${this.shown}">${esc(label)} <span class="pb-mono">${list.length}</span></div>
         <div class="pb-grid">${list.map((t) => `<a href="${esc(t.href || "#")}" data-phx-link="redirect" data-phx-link-state="push" data-si="${t.si}" style="--tilt:${((rnd() * 2 - 1) * 2).toFixed(2)}deg">
-          <img src="${esc(t.poster)}" alt="${esc(t.title)}${t.season ? `, season ${t.season}` : ""}" loading="lazy" decoding="async" width="342" height="513" style="width:100%;height:auto;aspect-ratio:2/3;object-fit:cover">${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : t.show_score ? `<span class="pb-sc pb-sc-show" title="The show's rating — this season has none of its own">★ ${t.show_score}</span>` : ""}${t.season ? `<span class="pb-season" aria-hidden="true">S${t.season}</span>` : t.range ? `<span class="pb-season pb-part" title="Watched in this month">${esc(t.range)}</span>` : partOf(t) ? `<span class="pb-season pb-part" title="Partly watched">${esc(partOf(t))}</span>` : ""}</a>`).join("")}</div>`)
+          <img src="${esc(t.poster)}" alt="${esc(t.title)}${t.season ? `, season ${t.season}` : ""}" loading="lazy" decoding="async" width="342" height="513" style="width:100%;height:auto;aspect-ratio:2/3;object-fit:cover">${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : t.show_score ? `<span class="pb-sc pb-sc-show" title="The show's rating — this season has none of its own">★ ${t.show_score}</span>` : ""}${t.rewatch ? `<span class="pb-season pb-part pb-again" title="Watched again">↻ ${esc(t.range || nth(t.rewatch))}</span>` : t.season ? `<span class="pb-season" aria-hidden="true">S${t.season}</span>` : t.range ? `<span class="pb-season pb-part" title="Watched in this month">${esc(t.range)}</span>` : partOf(t) ? `<span class="pb-season pb-part" title="Partly watched">${esc(partOf(t))}</span>` : ""}</a>`).join("")}</div>`)
       this.awaitTiles([...this.monthsBox.lastElementChild.children])
       this.dealIn([...this.monthsBox.lastElementChild.children])
     }

@@ -514,6 +514,14 @@ imported episodes stay on the show's own listing (joining its month if that mont
 dated seasons keep their own listing and are left out of the months. The range shows on the
 history's poster (top right) and under it, and on the wall's badge.
 
+**Rewatches** (history only — hours, counts and stats stay laev's): the log keeps every watch,
+numbered (`n`; films too, `type`): a "watched" mark stamped again more than six hours after the
+last watch logged is a rewatch; a mark that is a play position (being watched again) leaves the
+history alone; a mark deleted or cleared takes every watch of it off; an import's stamp is never a
+rewatch. `by_month/3` adds a listing for each (a film's on each day, a show's by month) with
+`rewatch: n` — "↻ 2nd" / "↻ S1 E1–3" in violet on the history's poster and the wall, "↻ Rewatch"
+under it — and a rewatch listing is not selectable (selection acts on the whole title).
+
 ### Friends on the grids
 
 `Roki.Friends` reads, from the site's own copies (`roki_watched`, `roki_ratings` — never a friend's

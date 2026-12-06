@@ -242,7 +242,20 @@ defmodule RokiWeb.WatchedLive do
   defp air_day(%Date{} = d), do: Calendar.strftime(d, "%-d %b %Y")
   defp air_day(_), do: "?"
 
+  # A rewatch listing is not selected: what a selection does (dating, removing) acts on the title.
+  defp selectable?(%{rewatch: n}, _seasons_all) when is_integer(n), do: false
   defp selectable?(item, seasons_all), do: finished?(item) or seasons_of(item, seasons_all) != %{}
+
+  @doc false
+  # "↻ 2nd" — the how-many-th watch a rewatch listing is.
+  def watch_nth(n) when is_integer(n) do
+    suffix =
+      if rem(div(n, 10), 10) == 1,
+        do: "th",
+        else: Enum.at(~w(th st nd rd th th th th th th), rem(n, 10))
+
+    "#{n}#{suffix}"
+  end
 
   defp seasons_of(item, seasons_all) do
     case Roki.Profile.parse_key(item.key) do
@@ -1676,10 +1689,18 @@ defmodule RokiWeb.WatchedLive do
     <.status_pill item={@i} />
     <%!-- The episodes this listing stands for (its month's): "S1 E1–3", "E7–10 ✓". --%>
     <span
-      :if={@i[:range]}
-      class="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.65rem] font-bold leading-tight text-white shadow"
+      :if={@i[:range] || @i[:rewatch]}
+      title={@i[:rewatch] && "Watched again — the #{watch_nth(@i.rewatch)} time"}
+      class={[
+        "pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-md px-1.5 py-0.5 text-[0.65rem] font-bold leading-tight text-white shadow",
+        if(@i[:rewatch], do: "bg-violet-600/90", else: "bg-black/75")
+      ]}
     >
-      {@i.range}
+      {cond do
+        @i[:rewatch] && @i[:range] -> "↻ #{@i.range}"
+        @i[:rewatch] -> "↻ #{watch_nth(@i.rewatch)}"
+        true -> @i.range
+      end}
     </span>
     <button
       :if={@select? and @selectable?}
@@ -1711,6 +1732,8 @@ defmodule RokiWeb.WatchedLive do
     <div class="flex items-center justify-between text-xs text-base-content/50">
       <span>
         {cond do
+          @i[:rewatch] && @i[:range] -> "↻ #{@i.range} · "
+          @i[:rewatch] -> "↻ Rewatch · "
           @i[:range] -> "#{@i.range} · "
           @i[:season_no] -> "S#{@i.season_no} · "
           true -> nil

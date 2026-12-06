@@ -1063,15 +1063,52 @@ defmodule Roki.Profile do
   end
 
   defp months_of(%{type: "tv", id: id} = item, log, notes) when is_integer(id) do
-    if item[:season_no], do: [item], else: months_split(item, episodes_for(item, log, notes))
+    if item[:season_no] do
+      [item]
+    else
+      eps = episodes_for(item, log, notes)
+      {first, again} = Enum.split_with(eps, &(Map.get(&1, :n, 1) == 1))
+      months_split(item, first) ++ rewatches_of(item, again)
+    end
+  end
+
+  # A film watched again: a listing on each day it was finished again, as many as there were.
+  defp months_of(%{type: "movie", id: id} = item, log, _notes) when is_integer(id) do
+    again =
+      for w <- Map.get(log, {"movie", id}, []), Map.get(w, :n, 1) > 1, is_integer(w.at) do
+        Map.merge(item, %{at: w.at, dated?: true, rewatch: w.n, range: nil})
+      end
+
+    [item | again]
   end
 
   defp months_of(item, _log, _notes), do: [item]
 
+  # A show's episodes watched again: one listing a month, like the first time, marked as a rewatch
+  # (`rewatch` — the most times any of them had been watched). History only: the counts, the
+  # hours and the stats are laev's and do not see these.
+  defp rewatches_of(_item, []), do: []
+
+  defp rewatches_of(item, again) do
+    for {month, eps} <-
+          again
+          |> Enum.filter(&is_integer(&1.at))
+          |> Enum.group_by(&month_of(&1.at))
+          |> Enum.sort_by(&elem(&1, 0)) do
+      Map.merge(item, %{
+        at: eps |> Enum.map(& &1.at) |> Enum.max(),
+        dated?: true,
+        month: month,
+        rewatch: eps |> Enum.map(& &1.n) |> Enum.max(),
+        range: range_of(eps, false)
+      })
+    end
+  end
+
   # This listing's episodes: an anime entry's by its own numbering; a show's (never the TMDB
   # numbering of an anime, which repeats its entries' episodes) without its dated seasons.
   defp episodes_for(%{id: id} = item, log, notes) do
-    rows = Map.get(log, id, [])
+    rows = Map.get(log, {"tv", id}, [])
 
     case item[:mal_id] do
       mal when is_integer(mal) ->

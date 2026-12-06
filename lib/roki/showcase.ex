@@ -79,6 +79,8 @@ defmodule Roki.Showcase do
           # what was only partly seen, so one episode does not read as the whole series.
           # The episodes of the month this listing stands for ("S1 E1–3", "E7–10 ✓").
           range: i[:range],
+          # A rewatch listing: the how-many-th watch (history only).
+          rewatch: i[:rewatch],
           status: if(is_nil(i[:season_no]), do: i[:status]),
           note: if(is_nil(i[:season_no]), do: i[:note]),
           score: Profile.score_of(scores || %{}, i),
