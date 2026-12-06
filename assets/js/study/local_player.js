@@ -109,8 +109,83 @@ export async function startLocalPlayer(video, url, opts = {}) {
   let heading = true, primed = false, headReads = 0, headHits = 0
   const key = opts.fileKey || null
   heads.touch(key)
+
+  // ── the first seconds in one read ──────────────────────────────────────────────────────────
+  // The reader streams the file in open-ended ranges and opens another whenever the demuxer wants
+  // bytes past the one in flight: at the start that was three or four requests in a row (the head,
+  // the first samples, then a jump a few megabytes on), each a round trip, and on a slow link one
+  // of them decided whether the first frame came in 0.7 s or 0.95 s. So the first read of media in
+  // a play (and the first after a seek) opens one bounded window — `WINDOW` bytes from where it
+  // begins, a single request — and every read inside it is served from the window as its bytes
+  // arrive; reads beyond it are the reader's own. The window of the play's start is kept on this
+  // device with the head (Cache storage), so a reload reads nothing before the first frame.
+  const WINDOW = 6 * 1024 * 1024
+  let win = null, windowArmed = true, firstWindow = true
+  const wake = () => { const ws = win.waiters; win.waiters = []; for (const w of ws) w() }
+  // A read inside the window waits for the window's bytes, however far in: the demuxer's early
+  // reads far ahead are lookahead that resolves behind the picture, and fetching them on their own
+  // cost the round trips the window is there to save (measured: 670 → 840 ms on an MKV).
+  const covers = (w, start, end) => w && start >= w.offset && end <= w.offset + (w.done ? w.got : w.size)
+  const fromWindow = async (w, start, end) => {
+    while (w.got < end - w.offset && !w.done) await new Promise((r) => w.waiters.push(r))
+    if (w.got < end - w.offset) return null
+    const bytes = w.buf.subarray(0, w.got)
+    return {offset: w.offset, bytes, view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)}
+  }
+  const openWindow = async (start, size) => {
+    // The window before this one (a seek's): cut off at once, its waiters let go to read on their
+    // own — left to notice its replacement at its next chunk, a stalled stream held them for seconds.
+    if (win && !win.done) { const old = win; old.done = true; try { old.abort && old.abort.abort() } catch (e) {}; const ws = old.waiters; old.waiters = []; for (const f of ws) f() }
+    const w = (win = {offset: start, size, buf: new Uint8Array(size), got: 0, done: false, waiters: [], abort: null})
+    const keep = firstWindow && key
+    firstWindow = false
+    // Kept from a time before (the reader's first read of media begins at much the same place
+    // each time, not the very same byte): a kept window that holds this place is the window.
+    if (keep) {
+      const kept = await heads.get(key, -1, -1).catch(() => null)
+      if (kept && kept.offset <= start && start + 1 < kept.offset + kept.bytes.byteLength && kept.bytes.byteLength <= size) {
+        w.offset = kept.offset; w.buf.set(kept.bytes, 0); w.got = kept.bytes.byteLength; w.done = true; headHits++
+        try { scanner.feed(kept.offset, kept.bytes) } catch (e) {}
+        log(`window of ${(w.got / 1e6).toFixed(1)} MB from ${kept.offset}: from this device`)
+        wake(); return
+      }
+    }
+    log(`window of ${(size / 1e6).toFixed(1)} MB from ${start}`)
+    const ac = new AbortController()
+    w.abort = ac
+    try {
+      const res = await fetch(url, {headers: {Range: `bytes=${start}-${start + size - 1}`}, signal: ac.signal})
+      if (res.status !== 206 || !res.body) { w.done = true; wake(); return }
+      const reader = res.body.getReader()
+      for (;;) {
+        const {done, value} = await reader.read()
+        if (done || w !== win) break
+        const n = Math.min(value.length, size - w.got)
+        w.buf.set(value.subarray(0, n), w.got)
+        try { scanner.feed(start + w.got, value.subarray(0, n)) } catch (e) {}
+        if (opts.onRead) opts.onRead(fresh(start + w.got, n))
+        w.got += n
+        wake()
+        if (w.got >= size) { ac.abort(); break }
+      }
+    } catch (e) {
+      if (!ac.signal.aborted) log("window read: " + (e && e.message || e))
+    } finally {
+      w.done = true; wake()
+      if (w !== win) ac.abort()
+    }
+    if (keep && w.got === size) heads.put(key, -1, -1, {offset: start, bytes: w.buf}).catch(() => {})
+  }
+  // The next read of media opens a window where it begins (a play's start, a seek's new place).
+  const armWindow = () => { windowArmed = true }
+
   source._read = (start, end, minPos, maxPos) => {
     const see = (res) => { if (res && res.bytes && opts.onRead && Number.isFinite(res.offset)) opts.onRead(fresh(res.offset, res.bytes.byteLength)); try { if (res && res.bytes && Number.isFinite(res.offset)) scanner.feed(res.offset, res.bytes) } catch (e) { console.warn("subtitle scanner", e) }; return res }
+    if (!heading && primed) {
+      if (windowArmed && end - start <= WINDOW / 2) { windowArmed = false; openWindow(start, WINDOW) }
+      if (covers(win, start, end)) { const w = win; return fromWindow(w, start, end).then((r) => r || originalRead(start, end, minPos, maxPos)) }
+      return originalRead(start, end, minPos, maxPos)
+    }
     if (!heading || !key || !primed) {
       const first = !primed && heading && key
       primed = true
@@ -190,7 +265,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
   // begins; `pending` a seek waiting for the finger to let go of the scrubber; `busy` a start in
   // flight and `next` the newest place asked for meanwhile (that one is read next, the rest are
   // not).
-  const state = {run: null, stopped: false, seeking: false, expect: null, starts: 0, target: null, pending: null, timer: null, busy: false, next: null, mse: null}
+  const state = {run: null, stopped: false, seeking: false, expect: null, starts: 0, target: null, pending: null, timer: null, busy: false, next: null, mse: null, lastSeek: 0}
   const rangeEnd = (t) => {
     const r = video.buffered
     for (let i = 0; i < r.length; i++) if (t >= r.start(i) - 0.5 && t <= r.end(i) + 0.5) return r.end(i)
@@ -241,6 +316,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     state.starts++
     if (state.run) await state.run.stop()
     scanner.seek()
+    if (state.starts > 1) armWindow()
     const audio = audioIndex >= 0 ? audios[audioIndex] : null
     let audioOpts = {discard: true}, audioCodec = null
     if (audio && audio.how === "copy") { audioOpts = {}; audioCodec = audio.codecString }
@@ -296,14 +372,17 @@ export async function startLocalPlayer(video, url, opts = {}) {
       const start = r.start(0), keepFrom = t - BEHIND
       if (keepFrom - start > 10) { try { sb.remove(start, keepFrom) } catch (e) { return }; await idle(); return }
       // What earlier reads left far ahead (a seek back leaves its range behind): let go beyond
-      // twice the look-ahead, which this read never reaches before the next look.
-      const far = t + 2 * AHEAD, end = r.end(r.length - 1)
+      // twice the look-ahead — never this read's own output (the playhead may be elsewhere for
+      // a moment, mid-drag, while this read is still the one wanted).
+      const far = Math.max(t + 2 * AHEAD, processed + AHEAD), end = r.end(r.length - 1)
       if (end - far > 10) { try { sb.remove(far, end) } catch (e) { return }; await idle() }
     }
     const pump = async () => {
       if (closed || sb.updating || !queue.length || video.error) {
-        // Read to the end, everything appended: the source is told (it reopens on a later read).
-        if (!closed && finished && !queue.length && !sb.updating && ms.readyState === "open" && state.run === run) { try { ms.endOfStream() } catch (e) {} }
+        // Read to the film's end, everything appended: the source is told (it reopens on a later
+        // read). Only then — `endOfStream` sets the duration to what is buffered, so a read that
+        // ended early for any other reason must never say it (a seek beyond was clamped to 264).
+        if (!closed && finished && !queue.length && !sb.updating && ms.readyState === "open" && state.run === run && (!(duration > 0) || processed >= duration - 1.5)) { try { ms.endOfStream() } catch (e) {} }
         return
       }
       try { sb.appendBuffer(queue[0]); queue.shift() } catch (e) {
@@ -311,7 +390,25 @@ export async function startLocalPlayer(video, url, opts = {}) {
         log("appendBuffer failed: " + e.message); queue.shift()
       }
     }
-    const onUpdate = () => { onProgress(); if (closed) return; pump(); if (waiting && !queue.length && ahead() < AHEAD) release() }
+    let firstAppend = true
+    const onUpdate = () => {
+      onProgress()
+      if (closed) return
+      // The length is the film's, whatever the buffer went through (an `abort`, an end of stream).
+      try { if (duration > 0 && ms.readyState === "open" && !sb.updating && Math.abs(ms.duration - duration) > 1) ms.duration = duration } catch (e) {}
+      // The first bytes of a read from a new place are in: the element must be where it was asked
+      // to go. Resetting the buffer's parser for the read (`abort`) can make Chromium settle a
+      // pending seek on the nearest buffered time instead (264 for a seek to 280, a range left
+      // behind), from where the film plays into the gap before the new read and stops.
+      // (Only while that is still the place asked for: a finger that has dragged on since must not
+      // be pulled back to where the read began.)
+      if (firstAppend) {
+        firstAppend = false
+        if (state.target !== null && state.pending === null && Math.abs(state.lastSeek - state.target) < 1.5 && Math.abs(video.currentTime - state.target) > 1.5 && !buffered(video.currentTime)) video.currentTime = state.target
+      }
+      pump()
+      if (waiting && !queue.length && ahead() < AHEAD) release()
+    }
     sb.addEventListener("updateend", onUpdate)
     const room = setInterval(() => { evict(); if (waiting && !queue.length && !sb.updating && ahead() < AHEAD) release() }, 500)
 
@@ -350,7 +447,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     }
     state.run = run
     log(`local: ${type} from ${from.toFixed(0)} s, audio ${audio ? `${audio.codec} ${audio.lang} (${audio.how})` : "none"}${created ? " (new source)" : ""}`)
-    conversion.execute().then(() => { finished = true; pump() }).catch((e) => { const m = String(e && e.message || e); if (!/cancel/i.test(m) && !closed) fail("read failed: " + m) })
+    conversion.execute().then(() => { log(`read from ${from} s done at ${processed.toFixed(0)} s${closed ? " (stopped)" : ""}`); finished = true; pump() }).catch((e) => { const m = String(e && e.message || e); if (!/cancel/i.test(m) && !closed) fail("read failed: " + m) })
     // A source made afresh reset the element: back to the place, and playing if it was.
     if (created && from > 0) pin(from)
     if (created && !wasPaused && state.starts > 1) video.play().catch(() => {})
@@ -363,6 +460,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
   function onSeeking() {
     if (!state.run && !state.busy) return
     const t = video.currentTime
+    state.lastSeek = t
     // The pin's own seek (a resume, a source made afresh) is not the viewer's.
     if (state.expect !== null && Math.abs(t - state.expect) < 1.5) return
     if (buffered(t)) {
@@ -419,6 +517,17 @@ export async function startLocalPlayer(video, url, opts = {}) {
       state.busy = false
     }
   }
+  // Stopped at a range's end with the next range a moment ahead (the gap between what a read left
+  // and where the next began): step across it rather than wait for bytes no read will bring.
+  let nudged = 0
+  const onWaiting = () => {
+    if (state.busy || Date.now() - nudged < 1000) return
+    const r = video.buffered, t = video.currentTime
+    for (let i = 0; i < r.length; i++) {
+      if (r.start(i) > t + 0.05 && r.start(i) - t < 3) { nudged = Date.now(); video.currentTime = r.start(i) + 0.05; return }
+    }
+  }
+  video.addEventListener("waiting", onWaiting)
   video.addEventListener("seeking", onSeeking)
   video.addEventListener("progress", onProgress)
   video.addEventListener("timeupdate", onProgress)
@@ -461,6 +570,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
       state.stopped = true
       clearTimeout(state.timer)
       video.removeEventListener("seeking", onSeeking)
+      video.removeEventListener("waiting", onWaiting)
       video.removeEventListener("progress", onProgress)
       video.removeEventListener("timeupdate", onProgress)
       if (state.run) await state.run.stop()

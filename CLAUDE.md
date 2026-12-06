@@ -803,8 +803,29 @@ combined; ms to the first frame, minimum of 5–7 runs (medians agree), slow lin
 | libraries ahead (preloaded, Dolby off the path) | −10 | −10 | −150 | −130 | yes (shipped as `preload_player`) |
 | **all of them, the defaults now** | 278 | 252 | 541 | 680 | |
 
-The baseline's slow-link MP4 is bimodal (710 / 950): some runs spend one more round trip before the
-first frame — not yet explained, a follow-up. A real phone adds its own CPU time to all of these.
+The baseline's slow-link MP4 was bimodal (710 / 950) because the reader (mediabunny's `UrlSource`:
+up to two workers, each an open-ended `Range: bytes=N-` stream, abandoned and reopened whenever the
+demuxer wants bytes past the one in flight; its prefetch profile is hard-wired to "network", so that
+option does nothing) made three or four requests in a row at the start. **The window** (`openWindow`
+in local_player.js): the first read of media in a play — and the first after a seek's restart —
+fetches one bounded range of 6 MB from where it begins and serves every read inside it as the bytes
+arrive (a read far into it waits for the stream; fetching those on their own cost the round trips
+back: 670 → 840 ms on an MKV); reads beyond it are the reader's own; a window replaced by a seek's is
+cut off at once (a waiter left on a stalled old stream hung for 16 s). The play's first window is
+kept with the head reads (`heads`, key range −1…−1; a kept window that holds the first read's place
+is used, since that place moves by a few hundred bytes between plays), so a second play reads
+nothing but the one head request the reader needs for the file's size: first frame ≈ 290 ms. Slow
+link, latency only: MP4 [550, 520, 540, 530, 570, 530, 540, 530], MKV 670–690. With a real byte
+rate (1.5 MB/s): MKV 3750 → 2930, MP4 2170 = 2180.
+
+Two guards found on the way: `endOfStream()` is said only when the read reached the film's end
+(`processed >= duration − 1.5`) — said earlier it set the duration to what was buffered and a seek
+beyond was clamped to it — and the length is re-asserted on every append; a read's first append
+re-asserts the asked place only while it is still the place asked for (a dragging finger must not be
+pulled back); eviction never takes the current read's own output. The bench's range servers pace
+bytes properly now (a socket drain had been undoing the timed pause: the earlier "slow link" was
+latency only). `/vendor` and `/kuromoji` are served with `max-age=604800` (pinned versions; before,
+every page that played revalidated each library).
 
 ## The seek guard (Safari's throw back to 0:00)
 - `guardSeeks` in sidebar.js (native HLS only): a seek that lands at 0:00 although it went far in is asked again when the element says something new (`seeked`, `progress`, `durationchange`, `canplay`) and on a timer, not more than twice a second, for 20 s (60 s while the place is past what is written); a snap after the landing re-arms it; a seek that needed more than one ask, or never landed, is reported once (`seek_report` → `Logger.info` on the watch page, with the device) — whoever asked: the page (`landAt`) or the browser's own controls, which on a phone are the fullscreen player's and never pass through the page (`seeking` records their aim; ALEX-158). Safari's snap can come as a seek of its own: one to the start within 4 s of a seek far in keeps the aim; a seek to the start later is meant and clears it. After landing the aim is kept until replaced or 20 s old. `seek_guard.test.mjs` simulates the four cases with a fake video element.
