@@ -1308,7 +1308,7 @@ defmodule RokiWeb.WatchLive do
   # `seekReport`): logged, so a phone that cannot seek leaves evidence here.
   def handle_event("seek_report", params, socket) when is_map(params) do
     Logger.info(
-      "seek report #{socket.assigns.type}/#{socket.assigns.id}: #{params["how"]} — asked #{params["asked"]}s, at #{params["at"]}s after #{params["tries"]} asks in #{params["ms"]} ms, reach #{inspect(params["reach"])}, ready #{params["ready"]}, #{if params["native"], do: "native", else: "page"} player, #{params["ua"]}"
+      "seek report #{socket.assigns.type}/#{socket.assigns.id}: #{params["how"]} — asked #{params["asked"]}s, at #{params["at"]}s after #{params["tries"]} asks in #{params["ms"]} ms, reach #{inspect(params["reach"])}, ready #{params["ready"]}, #{if params["native"], do: "native", else: "page"} player#{if params["detail"], do: " — #{params["detail"]}"}, #{params["ua"]}"
     )
 
     {:noreply, socket}

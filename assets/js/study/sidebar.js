@@ -1871,10 +1871,10 @@ export const StudySidebar = {
           audioLang: p.audio_lang,
           onPhase: (name) => { if (this.playerUrl === p.url) this.loader.phase(name) },
           onRead: (n) => { if (this.playerUrl === p.url) this.loader.read(n) },
-          onLog: (line) => console.info(line),
+          onLog: (line) => { console.info(line); (this.localLog = this.localLog || []).push(`${(performance.now() / 1000).toFixed(1)} ${line}`); if (this.localLog.length > 40) this.localLog.shift() },
           onFail: (why) => { if (this.playerUrl === p.url) this.pushEvent("player_failed", {why, local: true, ua: navigator.userAgent.slice(0, 160)}) },
           onReady: (ctl) => { if (this.playerUrl !== p.url) { ctl.stop(); return }; this.ready = true; this.refreshAudio() },
-          onSeeking: (on) => { if (this.playerUrl === p.url && this.stage) this.stage.dataset.seeking = on ? "true" : "false"; this.video.dispatchEvent(new Event("timeupdate")) },
+          onSeeking: (on) => { if (this.playerUrl === p.url && this.stage) this.stage.dataset.seeking = on ? "true" : "false"; this.video.dispatchEvent(new Event("timeupdate")); this.deviceSeek(on) },
           onPlayRefused: () => { if (this.playerUrl === p.url) { this.playNeededTap = true; this.loader.playRefused() } },
         })
         // The release's own subtitle tracks arrive as the file is read; each time, into the list.
@@ -1986,6 +1986,37 @@ export const StudySidebar = {
   // One line to the server when the picture first moves: how long from the page opening and from
   // the source arriving to the first frame, and which player — what "press Play, it plays" is
   // measured by.
+  // A seek in the device player that takes long is reported with the player's own numbers — what
+  // it fetched since, where its read is, its last log lines — so a seek that "loads and loads"
+  // on someone's machine leaves its reasons in the server log (`seek_report`, how "device slow"
+  // after 4 s, "device landed" once it lands after that, "device stuck" at 12 s if it has not).
+  deviceSeek(on) {
+    clearTimeout(this.deviceSeekTimer); clearTimeout(this.deviceStuckTimer)
+    const ctl = this.local
+    if (on) {
+      const at = performance.now(), target = ctl && ctl.target, s0 = ctl && ctl.stats()
+      this.deviceSeekAt = {at, target, fetched: s0 ? s0.bytes : 0, reported: false}
+      const report = (how) => {
+        const a = this.deviceSeekAt; if (!a || this.local !== ctl) return
+        const s = ctl.stats() || {}
+        const v = this.video, b = []
+        for (let i = 0; i < v.buffered.length; i++) b.push(`${v.buffered.start(i).toFixed(0)}-${v.buffered.end(i).toFixed(0)}`)
+        a.reported = true
+        this.pushEvent("seek_report", {
+          how, asked: Math.round(a.target || 0), at: Math.round(v.currentTime), tries: s.starts, ms: Math.round(performance.now() - a.at),
+          reach: Math.round(s.processed || 0), ready: v.readyState, native: false,
+          detail: `fetched ${((s.bytes - a.fetched) / 1e6).toFixed(1)} MB since the seek, read from ${s.from}s at ${(s.processed || 0).toFixed(0)}s, buffered ${b.join(",")}, ${v.paused ? "paused" : "playing"}${v.error ? ", error " + v.error.message : ""}; log: ${(this.localLog || []).slice(-8).join(" | ")}`,
+          ua: navigator.userAgent.slice(0, 160),
+        })
+      }
+      this.deviceSeekTimer = setTimeout(() => report("device slow"), 4000)
+      this.deviceStuckTimer = setTimeout(() => report("device stuck"), 12000)
+    } else if (this.deviceSeekAt && this.deviceSeekAt.reported) {
+      const a = this.deviceSeekAt; this.deviceSeekAt = null
+      if (ctl) { const s = ctl.stats() || {}; try { this.pushEvent("seek_report", {how: "device landed", asked: Math.round(a.target || 0), at: Math.round(this.video.currentTime), tries: s.starts, ms: Math.round(performance.now() - a.at), reach: Math.round(s.processed || 0), ready: this.video.readyState, native: false, detail: `fetched ${((s.bytes - a.fetched) / 1e6).toFixed(1)} MB`, ua: navigator.userAgent.slice(0, 160)}) } catch (e) {} }
+    } else this.deviceSeekAt = null
+  },
+
   // An element that played keeps the right to play by itself on a phone (WebKit): kept for the
   // next player page (the next episode, by the Next button or on its own) the way app.js keeps
   // the one the tap on Play unlocked — hidden, outside the LiveView, marked `data-warm`.

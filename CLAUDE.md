@@ -797,6 +797,23 @@ A pin (a resume, a new source) is set again on `loadedmetadata` and once its dat
 Exercised in Chromium against `/lab/local.html` with a test film from a throttled range server
 (tap seek, drag, seek back, far ahead of a slow read, a seek interrupting another, play-out).
 
+**Seeking a remux (2026-12-06, "Mutiny" stuck at 12 min on a Mac).** The release's structure was read
+from its saved link: 26.5 GB, a proper Cues index at the tail (7,533 points, cued clusters 3.7 MB
+median), small clusters, H.264 + E-AC-3 / AAC / AC-3 / TrueHD. Reproduced on a 30 Mbit/s test film
+(`t8_remux.js` in the session scratchpad; `tune.traceReads` logs every demuxer read): a seek makes
+mediabunny read **three whole clusters** — the cue's, the one before it (for the keyframe), and the
+one between — and only then convert; at 6 MB/s that is ~12 MB plus the first fragments, 6.2 s to the
+picture; at 50 MB/s 0.6 s. What roki fixed around it: reads just before the window are fetched as
+bounded pieces (`bounded`, `pre`, 512 KB minimum) instead of the reader's open-ended stream, which
+ran on through the window's bytes a second time (6 MB twice per seek) and opened a stream per
+one-byte element read (two round trips per cluster). **mediabunny 1.62.1 → 1.66.5** (sparse-keyframe
+packet lookup fix 1.65.2, TrueHD read support 1.64, many Matroska fixes 1.66.0; the Dolby shim's
+`CustomAudioDecoder`/`registerDecoder` API unchanged; every bench and the e2e scripts re-run).
+The debrid host answers a far range in 0.21 s, so the Mac's stall was neither bytes nor the host;
+if it comes back, the device player now reports it: `seek_report` "device slow" after 4 s, "device
+stuck" at 12 s, "device landed" after, with bytes fetched since, the read's place, the buffered
+ranges and the player's last log lines (`deviceSeek` in sidebar.js).
+
 ## The device player's start, benchmarked (2026-12-06)
 `test/e2e/player_start_bench.js` (Chromium, `/lab/local.html`, a 150 MB test film from a range
 server with a byte rate and a per-request latency; MP4 with the index in front and MKV with it at

@@ -145,6 +145,25 @@ export async function startLocalPlayer(video, url, opts = {}) {
     const bytes = w.buf.subarray(0, w.got)
     return {offset: w.offset, bytes, view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)}
   }
+  // One bounded fetch of exactly a read's range, served when it arrives (null when refused).
+  const NEAR_WINDOW = 12 * 1024 * 1024, PRE_CHUNK = 512 * 1024
+  let pre = null // the last bounded piece fetched before the window
+  const bounded = async (start, end, gen) => {
+    try {
+      const res = await fetch(url, {headers: {Range: `bytes=${start}-${end - 1}`}})
+      if (res.status !== 206) return null
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      if (bytes.byteLength !== end - start) return null
+      if (gen === readGen) {
+        try { scanner.feed(start, bytes) } catch (e) {}
+        const f = fresh(start, bytes.byteLength); fetched += f
+        if (opts.onRead) opts.onRead(f)
+      }
+      if (tune.traceReads) log(`bounded ${(start / 1e6).toFixed(2)}-${(end / 1e6).toFixed(2)} MB served`)
+      return {offset: start, bytes, view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)}
+    } catch (e) { return null }
+  }
+
   const openWindow = async (start, size, gen) => {
     // The window before this one (a seek's): cut off at once, its waiters let go to read on their
     // own — left to notice its replacement at its next chunk, a stalled stream held them for seconds.
@@ -198,6 +217,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
 
   source._read = (start, end, minPos, maxPos) => {
     const gen = readGen
+    if (tune.traceReads) log(`read ${(start / 1e6).toFixed(2)}-${(end / 1e6).toFixed(2)} MB (${((end - start) / 1024).toFixed(0)} KB)${heading ? " head" : ""}${covers(win, start, end) ? " window" : ""}${minPos != null ? ` min ${(minPos / 1e6).toFixed(2)}` : ""}${maxPos != null ? ` max ${(maxPos / 1e6).toFixed(2)}` : ""}`)
     const see = (res) => {
       if (gen !== readGen || !res || !res.bytes || !Number.isFinite(res.offset)) return res
       const n = fresh(res.offset, res.bytes.byteLength)
@@ -213,6 +233,25 @@ export async function startLocalPlayer(video, url, opts = {}) {
       // ended (they did, for a day: two lines and then nothing).
       const own = () => { const r = originalRead(start, end, minPos, maxPos); return r && typeof r.then === "function" ? r.then(see) : see(r) }
       if (covers(win, start, end)) { const w = win; return fromWindow(w, start, end).then((r) => r || own()) }
+      // A read just before the window (the demuxer settling a seek reads the cluster before the
+      // cue's, then the one between): fetched bounded here, not left to the reader — whose
+      // open-ended stream from there would run on through the window's bytes a second time
+      // (6 MB twice on every seek of a remux).
+      if (win && end <= win.offset && end > win.offset - NEAR_WINDOW && end - start <= tune.window) {
+        if (end <= start) return {offset: start, bytes: new Uint8Array(0), view: new DataView(new ArrayBuffer(0))}
+        // Served from the last bounded piece when it holds the range: the demuxer reads an
+        // element's first bytes (one or two) before the element — each its own round trip
+        // otherwise, two per cluster on every seek.
+        const hit = pre && start >= pre.offset && end <= pre.offset + pre.bytes.byteLength
+        if (hit) { const o = start - pre.offset; const bytes = pre.bytes.subarray(o, o + (end - start)); return {offset: start, bytes, view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)} }
+        const upto = Math.max(end, Math.min(start + PRE_CHUNK, win.offset))
+        return bounded(start, upto, gen).then((r) => {
+          if (!r) return own()
+          pre = r
+          const bytes = r.bytes.subarray(0, end - start)
+          return {offset: start, bytes, view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)}
+        })
+      }
       return own()
     }
     if (!heading || !key || !primed) {
