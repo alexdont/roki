@@ -388,7 +388,9 @@ defmodule Roki.Watch.Resolver do
     {playable, late} = probe_page(parent, token, uuid, ctx, page, quick?, light?, caps)
     rest = late ++ rest
     # Starting in the browser is what is waited for: what is known from the names ranks it.
+    t_rank = System.monotonic_time(:millisecond)
     attached = Watch.attach_and_rank(uuid, acc ++ playable, fast: quick?)
+    rank_ms = System.monotonic_time(:millisecond) - t_rank
     ranked = spoken_in_study_language(attached, {parent, token})
 
     Trace.log({parent, token}, "round",
@@ -396,6 +398,7 @@ defmodule Roki.Watch.Resolver do
       checked: length(page),
       playable: length(playable),
       ranked: length(attached),
+      rank_ms: rank_ms,
       kept: length(ranked),
       late: length(late),
       left: length(rest),
@@ -461,6 +464,15 @@ defmodule Roki.Watch.Resolver do
 
   defp dub, do: with({lang, _} <- Process.get(:roki_dub), do: lang)
 
+  # A release that may carry the dub: the indexer says the language, or the name says dual /
+  # multi audio or a dub (laev's own tests, `multi_named?` and `dub_lang`, are private — asked
+  # for in ALEX-178).
+  @dub_named ~r/\b(?:multi|dual)[\s._-]?audio\b|\b(?:multi|dual)\b(?![\s._-]*subs?\b)|\bdub(?:bed|s)?\b/i
+
+  defp maybe_dub?(source, lang) do
+    Laev.Sources.audio_in?(source, lang) == true or Regex.match?(@dub_named, source.name || "")
+  end
+
   @doc "What the page says when no dub was found: \"No English dub found — playing the original…\""
   def dub_missing_text(lang) do
     name = Direct.Lang.name(lang)
@@ -484,7 +496,11 @@ defmodule Roki.Watch.Resolver do
           dubbed != [] ->
             dubbed ++ other
 
-          rest != [] and round < @dub_rounds ->
+          # Another round only for releases that could be the dub: laev ranks the dub-tagged
+          # names first, so once the first eight had none with the language, the untagged rest
+          # are the Japanese original — two more rounds over them (16 probes, 40 s on Ace of the
+          # Diamond) found nothing every time.
+          round < @dub_rounds and Enum.any?(rest, &maybe_dub?(&1, lang)) ->
             :keep_looking
 
           true ->
@@ -603,6 +619,14 @@ defmodule Roki.Watch.Resolver do
      |> Enum.map(fn {_i, source, stream} -> {source, stream} end), late}
   end
 
+  # Laev's hedge notices an answer only when its wait on the probes in flight runs out
+  # (`Task.yield_many(flight, delay)`), so with a companion in the air a release that played sat
+  # unnoticed up to the whole delay — 0.5 s at the 75th percentile, 1.2 s at the 90th over 73 plays
+  # (2026-12-06) — and the companion itself waited the delay while a first probe answers in 1.4 s
+  # median, 2.5 s at the 75th. Shorter here, until laev's hedge reacts to each answer as it comes
+  # (pezu ALEX-178); one more probe in flight is one more torrent added to the debrid account.
+  @hedge_delay_ms 1_500
+
   # The hedged race over a page (`Laev.Hedge.run/3`): the releases a browser reads as they are
   # (1080p, not heavy) go first, the rest keep laev's order. Each is asked on its own, with the
   # number it uses, through laev's probe, and settled here as it answers — the page's count,
@@ -644,7 +668,7 @@ defmodule Roki.Watch.Resolver do
       settle.(idx, source, result)
     end
 
-    Laev.Hedge.run(ordered, probe, notify: fn _ -> :ok end)
+    Laev.Hedge.run(ordered, probe, notify: fn _ -> :ok end, delay_ms: @hedge_delay_ms)
   end
 
   # Waits for the hedged race; the releases it never needed to ask go back to the unchecked list.
