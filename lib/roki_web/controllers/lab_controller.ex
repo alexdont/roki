@@ -19,13 +19,15 @@ defmodule RokiWeb.LabController do
     # directory (pieces of real releases) by its file name.
     file = @samples[name] || (Regex.match?(~r/^[a-z0-9._-]+$/i, name) and "#{name}.mkv")
 
-    with :ok <- owner(conn),
+    # Any signed-in account: these are 30 s test films, and the owner's phone is signed in as
+    # another of their accounts than the one holding the site's keys (every button gave 403).
+    with :ok <- signed_in(conn),
          true <-
            (is_binary(file) and File.exists?(Path.join(@sample_dir, file))) ||
              {:error, :not_found} do
       Fmp4.RangeFile.send(conn, Path.join(@sample_dir, file), "video/x-matroska")
     else
-      {:error, :forbidden} -> send_resp(conn, 403, "owner only")
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
       _ -> send_resp(conn, 404, "no such sample")
     end
   end
@@ -156,6 +158,10 @@ defmodule RokiWeb.LabController do
       _ ->
         false
     end
+  end
+
+  defp signed_in(conn) do
+    if conn.assigns[:phoenix_kit_current_user], do: :ok, else: {:error, :forbidden}
   end
 
   defp owner(conn) do
