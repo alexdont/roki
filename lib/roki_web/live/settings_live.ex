@@ -155,8 +155,11 @@ defmodule RokiWeb.SettingsLive do
           |> assign(:os_msg, nil)
           |> assign(:pengu, Roki.Pengu.status(uuid))
           |> assign(:pengu_msg, nil)
+          |> assign(:pencari, Roki.Pencari.status(uuid))
+          |> assign(:pencari_msg, nil)
           |> assign(:nuvio, %{catalog: [], loading: true, schemas: %{}})
           |> assign(:nuvio_msg, nil)
+          |> assign(:nuvio_enabled, Roki.Nuvio.enabled?())
           |> assign(:debrid?, Roki.Laev.debrid?(uuid))
           |> assign(:debrid_msg, nil)
           |> assign(:debrid_busy, false)
@@ -166,7 +169,8 @@ defmodule RokiWeb.SettingsLive do
         # are, until switched off), or when the section's "Load providers" button is
         # pressed. It is cached for an hour.
         socket =
-          if connected?(socket) and Roki.Nuvio.Settings.enabled_ids(uuid) != [] do
+          if connected?(socket) and Roki.Nuvio.enabled?() and
+               Roki.Nuvio.Settings.enabled_ids(uuid) != [] do
             start_async(socket, :nuvio, fn -> Roki.Nuvio.catalog(uuid) end)
           else
             update(socket, :nuvio, &%{&1 | loading: false})
@@ -390,6 +394,38 @@ defmodule RokiWeb.SettingsLive do
 
       _ ->
         {:noreply, assign(socket, :pengu_msg, {:error, "Could not remove it."})}
+    end
+  end
+
+  # PencariMovie: an addon manifest link of the account's own, checked before it is kept. The
+  # site's own link is the default, so this is only for a differently-configured addon.
+  def handle_event("pencari_save", %{"pencari" => %{"url" => url}}, socket) do
+    case Roki.Pencari.save_url(socket.assigns.reader, url) do
+      {:ok, user} ->
+        {:noreply,
+         assign(socket,
+           reader: user,
+           pencari: Roki.Pencari.status(user.uuid),
+           pencari_msg: {:ok, "Saved — PencariMovie now searches with your link."}
+         )}
+
+      {:error, text} ->
+        {:noreply, assign(socket, :pencari_msg, {:error, text})}
+    end
+  end
+
+  def handle_event("pencari_remove", _params, socket) do
+    case Roki.Pencari.remove_url(socket.assigns.reader) do
+      {:ok, user} ->
+        {:noreply,
+         assign(socket,
+           reader: user,
+           pencari: Roki.Pencari.status(user.uuid),
+           pencari_msg: {:ok, "Your link is removed — the site's own is used again."}
+         )}
+
+      _ ->
+        {:noreply, assign(socket, :pencari_msg, {:error, "Could not remove it."})}
     end
   end
 
@@ -1072,6 +1108,65 @@ defmodule RokiWeb.SettingsLive do
           </p>
         </section>
 
+        <%!-- PencariMovie: a Stremio addon hosting Telegram-indexed files. The site's own link
+             is the default; an account may paste one configured differently. --%>
+        <section :if={@tab == "sources"} id="pencari" class="space-y-2 scroll-mt-4">
+          <h2 class="text-xl font-semibold">PencariMovie</h2>
+          <p class="text-sm text-base-content/60">
+            A fourth collection: films and series indexed from Telegram by a
+            <a
+              href="https://pencarimovie.com"
+              target="_blank"
+              rel="noopener"
+              class="link"
+            >PencariMovie</a>
+            addon. Its files are Matroska, often HEVC, so a browser that cannot decode them
+            gets them re-encoded here (when this account may) or is offered the link for VLC.
+            The addon's own install link carries its catalog options (which channels it
+            indexes), so an account that wants a different set pastes its own link here.
+          </p>
+          <p class="text-sm">
+            <span :if={@pencari.kind == :own} class="badge badge-success badge-outline">
+              Your own link
+            </span>
+            <span :if={@pencari.kind == :site} class="badge badge-info badge-outline">
+              The site's link
+            </span>
+            <span :if={@pencari.kind == nil} class="badge badge-ghost">Not set up</span>
+            <span :if={@pencari.url} class="ml-2 break-all text-base-content/70">
+              {@pencari.url}
+            </span>
+          </p>
+          <form phx-submit="pencari_save" class="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              name="pencari[url]"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://…/manifest.json"
+              class="input input-bordered input-sm w-full max-w-xl"
+            />
+            <button class="btn btn-sm btn-primary">
+              {if @pencari.kind == :own, do: "Replace link", else: "Use my own link"}
+            </button>
+            <button
+              :if={@pencari.kind == :own}
+              type="button"
+              phx-click="pencari_remove"
+              data-confirm="Remove your PencariMovie link and use the site's own?"
+              class="btn btn-sm btn-ghost text-error"
+            >
+              Remove
+            </button>
+          </form>
+          <p :if={match?({:ok, _}, @pencari_msg)} class="text-sm text-success">
+            {elem(@pencari_msg, 1)}
+          </p>
+          <p :if={match?({:error, _}, @pencari_msg)} class="text-sm text-error">
+            {elem(@pencari_msg, 1)}
+          </p>
+        </section>
+
         <%!-- Nuvio: providers from the All-in-One-Nuvio manifest, each one enabled by hand and
              run in the sandbox. Independent of PenguPlay and of the debrid collection. --%>
         <section :if={@tab == "sources"} id="nuvio" class="space-y-3 scroll-mt-4">
@@ -1079,7 +1174,7 @@ defmodule RokiWeb.SettingsLive do
             <h2 class="text-xl font-semibold">Nuvio</h2>
             <div class="flex flex-wrap gap-2">
               <button
-                :if={@nuvio.catalog != []}
+                :if={@nuvio_enabled and @nuvio.catalog != []}
                 type="button"
                 phx-click="nuvio_reset"
                 data-confirm="Switch Nuvio back to the default providers? Your choices here are undone; each provider's options are kept."
@@ -1088,7 +1183,12 @@ defmodule RokiWeb.SettingsLive do
               >
                 Reset to defaults
               </button>
-              <button type="button" phx-click="nuvio_refresh" class="btn btn-xs rounded-full">
+              <button
+                :if={@nuvio_enabled}
+                type="button"
+                phx-click="nuvio_refresh"
+                class="btn btn-xs rounded-full"
+              >
                 Refresh manifest
               </button>
             </div>
@@ -1104,7 +1204,18 @@ defmodule RokiWeb.SettingsLive do
             manifest. Providers run one at a time in an isolated Node process; they are not
             trusted, and one that fails does not stop the others.
           </p>
-          <p class="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p
+            :if={not @nuvio_enabled}
+            class="rounded-xl border border-base-300 bg-base-200/60 p-3 text-sm"
+          >
+            Nuvio is switched off on this server: its providers do not play, and leaving it
+            on meant a manifest fetch and a Node process per search. The code is kept for the
+            day it works again (<code>NUVIO_ENABLED=1</code>).
+          </p>
+          <p
+            :if={@nuvio_enabled}
+            class="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm"
+          >
             {Roki.Nuvio.Settings.authorization_notice()}
           </p>
 
@@ -1122,7 +1233,7 @@ defmodule RokiWeb.SettingsLive do
               else: "up to #{Roki.Nuvio.max_providers()} are asked per search"}.
           </p>
           <button
-            :if={not @nuvio.loading and @nuvio.catalog == []}
+            :if={@nuvio_enabled and not @nuvio.loading and @nuvio.catalog == []}
             type="button"
             phx-click="nuvio_load"
             class="btn btn-sm btn-primary"

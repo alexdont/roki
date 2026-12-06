@@ -1179,7 +1179,10 @@ defmodule Roki.Watch do
   # as the terminal app does it. Each entry gets the highest episode of it that was just done
   # (laev never lowers a count MyAnimeList already has) and finishing the last one completes it.
   # Nothing happens without a MyAnimeList login, and a failure never reaches the page.
-  defp scrobble(uuid, ctxs) do
+  # `fresh`: the marks this action made (not ones already there) — only a season one of those
+  # finished is dated today (re-marking a whole show when it is rated stamped seasons watched years
+  # ago with today: Invasion, 2026-12-02).
+  defp scrobble(uuid, ctxs, fresh \\ nil) do
     Task.start(fn ->
       changed? =
         Roki.Laev.run(uuid, fn ->
@@ -2081,11 +2084,13 @@ defmodule Roki.Watch do
   defp server_start(uuid, ctx, source, stream, caps, opts) do
     # A 4K re-encode on software never keeps up with playing, and takes every core trying.
     # A video the browser decodes itself (`caps`) is only copied, and takes no encoder slot.
+    copy? = Keyword.get(opts, :direct, true) != false and Roki.Direct.wanted?(source, caps)
+
     with true <- Roki.Keys.allow_play?(uuid) || {:error, :over_limit},
          :ok <- small_enough(uuid, source),
-         :ok <- light_enough(uuid, source, stream, caps),
+         :ok <- light_enough(uuid, source, stream, caps, opts),
          :ok <- release_previous(uuid),
-         :ok <- if(Roki.Direct.wanted?(source, caps), do: :ok, else: allowed(source)) do
+         :ok <- if(copy?, do: :ok, else: allowed(source)) do
       Roki.Keys.record(uuid, :play)
 
       do_start(uuid, ctx, source, stream, caps, opts)
@@ -2124,9 +2129,9 @@ defmodule Roki.Watch do
 
   # Without the heavy permission only a video the browser can take as it is (or have copied) plays: the
   # name says so for most releases; one that does not is read from the file itself.
-  defp light_enough(uuid, source, stream, caps) do
+  defp light_enough(uuid, source, stream, caps, opts) do
     cond do
-      Roki.Keys.heavy?(uuid) -> :ok
+      Roki.Keys.heavy?(uuid) or Keyword.get(opts, :allow_heavy, false) -> :ok
       heavy?(source, caps) -> {:error, :needs_heavy}
       String.ends_with?(String.downcase(stream.filename || ""), [".mp4", ".m4v", ".webm"]) -> :ok
       true -> check_video_codec(stream, caps)
@@ -2274,7 +2279,7 @@ defmodule Roki.Watch do
       # Where to begin: where this seek asked for, else where the viewer left off.
       from = Keyword.get(opts, :from) || Laev.Position.saved_position(ctx) || 0
 
-      with {:ok, src} <- browser_source(ctx, stream, caps, from),
+      with {:ok, src} <- browser_source(ctx, stream, caps, from, opts),
            true <- src.playable || {:error, src[:reason] || :not_playable},
            :ok <- ready(src) do
         save_resume(ctx, source)
@@ -2311,8 +2316,50 @@ defmodule Roki.Watch do
 
   # The video copied for a browser that decodes it (`Roki.Direct`), from `from` seconds in,
   # else laev's conversion (from the start).
-  defp browser_source(ctx, stream, caps, from) do
-    case Roki.Direct.start(stream, caps, trunc(from)) do
+  # laev's own HLS conversion, straight: `Laev.Playback.browser_source` is not used because it
+  # decides an `.mp4` is readable by its name alone.
+  defp remux_source(ctx, stream) do
+    if Laev.Remux.available?() do
+      key = "#{stream.filename}-#{stream[:filesize]}"
+
+      case Laev.Remux.start(stream.url, stream.filename || "", key: key) do
+        {:ok, id} ->
+          {:ok,
+           %{
+             kind: :remux,
+             remux_id: id,
+             dir: Laev.Remux.dir(id),
+             url: stream.url,
+             playable: true,
+             title: ctx.title,
+             filename: stream.filename
+           }}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    else
+      {:error, :no_ffmpeg}
+    end
+  end
+
+  defp browser_source(ctx, stream, caps, from, opts) do
+    # `direct: false` asks for laev's own HLS conversion instead of a copied MP4: the addon's
+    # files come from a host that resolves them lazily, and a copy that ends (or is refused)
+    # must not restart itself under a player that is still reading it. `force_remux` forces
+    # laev's conversion even for an `.mp4`, whose container it would otherwise hand over as it
+    # is — an HEVC MP4 is not playable in most browsers.
+    direct =
+      cond do
+        Keyword.get(opts, :force_remux, false) -> :force
+        Keyword.get(opts, :direct, true) -> Roki.Direct.start(stream, caps, trunc(from))
+        true -> :skip
+      end
+
+    case direct do
+      :force ->
+        remux_source(ctx, stream)
+
       {:ok, id, part} ->
         {:ok,
          %{
@@ -2710,6 +2757,14 @@ defmodule Roki.Watch do
 
   @doc "The subtitle files a Nuvio stream came with, placed beside it the same way as PenguPlay's."
   def nuvio_tracks(play_id, subs), do: pengu_tracks(play_id, subs, "Nuvio")
+
+  @doc "The same kind of id for a PencariMovie stream, kept in its own namespace."
+  def pencari_play_id(id),
+    do:
+      :crypto.hash(:sha256, "pencari:" <> id) |> Base.encode16(case: :lower) |> binary_part(0, 16)
+
+  @doc "The subtitle files a PencariMovie stream came with, placed as PenguPlay's are."
+  def pencari_tracks(play_id, subs), do: pengu_tracks(play_id, subs, "PencariMovie")
 
   @doc """
   The subtitle files a PenguPlay stream came with (`[%{url:, lang:}]`), fetched here, turned into

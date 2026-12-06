@@ -51,18 +51,25 @@ defmodule Roki.Application do
       # Tells people when a login of theirs stops working or is about to.
       Roki.Health,
       # Tells the site's owner about new accounts and accounts that used up their daily plays.
-      Roki.AdminWatch,
-      {Oban, Application.get_env(:roki, Oban)},
-      # Start a worker by calling: Roki.Worker.start_link(arg)
-      # {Roki.Worker, arg},
-      # Start to serve requests, typically the last entry
-      RokiWeb.Endpoint
+      Roki.AdminWatch
     ]
+
+    # Oban is not started where it is switched off (`config/test.exs`): its plugins query the
+    # repo from a global process, outside the SQL sandbox's owner, and a crash there took the
+    # whole application down in the middle of the suite.
+    children = children ++ oban_children() ++ [RokiWeb.Endpoint]
 
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Roki.Supervisor]
     Supervisor.start_link(children, opts) |> PhoenixKit.boot()
+  end
+
+  defp oban_children do
+    case Application.get_env(:roki, Oban) do
+      config when is_list(config) -> [{Oban, config}]
+      _ -> []
+    end
   end
 
   # The handler put back must pass the application's own lines: added with OTP's defaults, or

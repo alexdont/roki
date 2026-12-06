@@ -31,6 +31,13 @@ defmodule Roki.Nuvio do
 
   # ── what the account may search ────────────────────────────────────
 
+  @doc """
+  Whether Nuvio is switched on for this server. It is off (`config :roki, :nuvio_enabled`,
+  from `NUVIO_ENABLED`) since 2026-11-20: the collection is kept for the day its providers work
+  again, but nothing fetches its manifest, starts Node or searches until this is true.
+  """
+  def enabled?, do: Application.get_env(:roki, :nuvio_enabled, false)
+
   @doc "How many providers one search asks at most."
   def max_providers, do: @max_providers
 
@@ -40,6 +47,14 @@ defmodule Roki.Nuvio do
   within the first `max_providers/0` in the order `eligible_providers/2` uses).
   """
   def catalog(uuid) do
+    if not enabled?() do
+      {:error, :disabled}
+    else
+      do_catalog(uuid)
+    end
+  end
+
+  defp do_catalog(uuid) do
     case Registry.providers() do
       {:ok, providers} ->
         entries =
@@ -77,7 +92,7 @@ defmodule Roki.Nuvio do
   end
 
   @doc "Whether Nuvio can be offered to this account at all."
-  def configured?(uuid), do: Settings.configured?(uuid)
+  def configured?(uuid), do: enabled?() and Settings.configured?(uuid)
 
   @doc "The providers a search will actually run: the account's on-list order, at most `max_providers/0`."
   def eligible_providers(uuid, type) do
@@ -113,13 +128,17 @@ defmodule Roki.Nuvio do
 
   def search(uuid, tmdb_id, type, season, episode, opts)
       when is_integer(tmdb_id) and type in ["movie", "tv"] do
-    with true <- configured?(uuid),
-         {:ok, providers} <- eligible_providers(uuid, type),
-         true <- providers != [] do
-      run_search(uuid, providers, tmdb_id, type, season, episode, opts)
+    if not enabled?() do
+      {:error, :disabled}
     else
-      false -> {:error, :not_configured}
-      {:error, _} = error -> error
+      with true <- configured?(uuid),
+           {:ok, providers} <- eligible_providers(uuid, type),
+           true <- providers != [] do
+        run_search(uuid, providers, tmdb_id, type, season, episode, opts)
+      else
+        false -> {:error, :not_configured}
+        {:error, _} = error -> error
+      end
     end
   end
 
@@ -514,6 +533,8 @@ defmodule Roki.Nuvio do
   end
 
   @doc "What to tell the viewer when a Nuvio search could not start."
+  def message(:disabled), do: "Nuvio is switched off on this server."
+
   def message(:not_configured),
     do: "Nuvio is not set up for this account — choose providers in Settings."
 

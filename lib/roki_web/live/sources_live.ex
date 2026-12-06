@@ -49,7 +49,8 @@ defmodule RokiWeb.SourcesLive do
           title_error: nil,
           token: 0,
           # Nothing connected for this kind of source: nothing is searched (see `connect_sources/1`).
-          phase: if(avail[source] || source in [:pengu, :nuvio], do: :loading, else: :idle),
+          phase:
+            if(avail[source] || source in [:pengu, :nuvio, :pencari], do: :loading, else: :idle),
           status: "Starting…",
           probe: nil,
           checks: [],
@@ -77,7 +78,9 @@ defmodule RokiWeb.SourcesLive do
           caps: caps_param(socket),
           busy?: false,
           pengu: nil,
-          nuvio: nil
+          nuvio: nil,
+          pencari: nil,
+          pencari_external: nil
         )
 
       {:ok,
@@ -97,6 +100,7 @@ defmodule RokiWeb.SourcesLive do
     case params["src"] do
       "pengu" -> Roki.Sources.pick(:pengu, avail)
       "nuvio" -> Roki.Sources.pick(:nuvio, avail)
+      "pencari" -> Roki.Sources.pick(:pencari, avail)
       "torrent" -> Roki.Sources.pick(:torrent, avail)
       _ -> Roki.Sources.current(uuid, avail)
     end
@@ -200,13 +204,24 @@ defmodule RokiWeb.SourcesLive do
 
   # A source was just connected: use it now, loading the title first when nothing has yet.
   defp activate(socket, source) do
-    socket = assign(socket, source: source, auto: :off, setup_msg: nil, pengu: nil, nuvio: nil)
+    socket =
+      assign(socket,
+        source: source,
+        auto: :off,
+        setup_msg: nil,
+        pengu: nil,
+        nuvio: nil,
+        pencari: nil,
+        pencari_external: nil
+      )
+
     socket = assign(socket, :avail, Map.put(socket.assigns.avail, source, true))
 
     cond do
       socket.assigns.title == nil -> load(socket)
       source == :pengu -> pengu_search(socket)
       source == :nuvio -> nuvio_search(socket)
+      source == :pencari -> pencari_search(socket)
       true -> begin(socket, false)
     end
   end
@@ -231,6 +246,21 @@ defmodule RokiWeb.SourcesLive do
       Roki.Nuvio.search(uuid, id, type, season, episode, force: force)
     end)
   end
+
+  defp pencari_search(socket, force \\ false)
+
+  defp pencari_search(%{assigns: %{title: %{imdb_id: imdb}}} = socket, force) do
+    %{uuid: uuid, season: season, episode: episode} = socket.assigns
+
+    socket
+    |> assign(:pencari, :loading)
+    |> start_async(:pencari, fn ->
+      Roki.Pencari.streams(uuid, imdb, season, episode, force: force)
+    end)
+  end
+
+  defp pencari_search(socket, _force),
+    do: assign(socket, pencari: {:error, Roki.Pencari.message(:no_imdb_id)}, auto: :off)
 
   defp clean_path(%{type: "movie", id: id}), do: ~p"/sources/movie/#{id}"
 
@@ -325,6 +355,7 @@ defmodule RokiWeb.SourcesLive do
        not socket.assigns.avail[socket.assigns.source] -> socket
        socket.assigns.source == :pengu -> pengu_search(socket)
        socket.assigns.source == :nuvio -> nuvio_search(socket)
+       socket.assigns.source == :pencari -> pencari_search(socket)
        true -> begin(socket, false)
      end}
   end
@@ -465,6 +496,47 @@ defmodule RokiWeb.SourcesLive do
   def handle_async(:nuvio, {:exit, _}, socket),
     do: {:noreply, assign(socket, nuvio: {:error, Roki.Nuvio.message(:timeout)}, auto: :off)}
 
+  def handle_async(:pencari, {:ok, {:ok, streams}}, socket) do
+    socket = assign(socket, :pencari, {:ok, Roki.Pencari.group(streams), length(streams)})
+
+    with :pending <- socket.assigns.auto,
+         %{id: id} <- Roki.Pencari.best(streams, socket.assigns.caps) do
+      {:noreply,
+       push_navigate(socket,
+         to: pencari_watch(socket.assigns, id) <> "&auto=1",
+         replace: true
+       )}
+    else
+      _ -> {:noreply, assign(socket, :auto, :off)}
+    end
+  end
+
+  def handle_async(:pencari, {:ok, {:error, reason}}, socket),
+    do: {:noreply, assign(socket, pencari: {:error, Roki.Pencari.message(reason)}, auto: :off)}
+
+  def handle_async(:pencari, {:exit, _}, socket),
+    do: {:noreply, assign(socket, pencari: {:error, Roki.Pencari.message(:timeout)}, auto: :off)}
+
+  def handle_async({:pencari_vlc, id}, {:ok, stream}, socket) do
+    %{uuid: uuid, platform: platform, title: title} = socket.assigns
+    app = Roki.Laev.web_settings(uuid)["external_app"]
+    name = stream.filename || stream.name || title.title
+    launch = launch_url(app, platform, stream.url, name)
+
+    {:noreply,
+     assign(socket, :pencari_external, %{
+       id: id,
+       url: stream.url,
+       filename: name,
+       name: "#{stream.provider} · #{stream.quality}",
+       app: app,
+       launch: launch
+     })}
+  end
+
+  def handle_async({:pencari_vlc, _id}, _other, socket),
+    do: {:noreply, assign(socket, :pencari_external, :failed)}
+
   def handle_async(:next, {:ok, {_s, _e, _tag} = next}, socket),
     do: {:noreply, assign(socket, :next, next)}
 
@@ -604,11 +676,12 @@ defmodule RokiWeb.SourcesLive do
   # ── events ─────────────────────────────────────────────────────────
 
   @impl true
-  # The switch in the bar: look at torrents or at PenguPlay. Each is searched the first time it is
-  # shown and kept after that.
-  def handle_event("source", %{"to" => to}, socket) when to in ["torrent", "pengu", "nuvio"] do
+  # The switch in the bar: look at torrents, PenguPlay, Nuvio or the addon. Each is searched the
+  # first time it is shown and kept after that.
+  def handle_event("source", %{"to" => to}, socket)
+      when to in ["torrent", "pengu", "nuvio", "pencari"] do
     source = String.to_existing_atom(to)
-    socket = assign(socket, source: source, auto: :off)
+    socket = assign(socket, source: source, auto: :off, pencari_external: nil)
 
     socket =
       cond do
@@ -616,6 +689,7 @@ defmodule RokiWeb.SourcesLive do
         not socket.assigns.avail[source] -> socket
         source == :pengu and socket.assigns.pengu == nil -> pengu_search(socket)
         source == :nuvio and socket.assigns.nuvio == nil -> nuvio_search(socket)
+        source == :pencari and socket.assigns.pencari == nil -> pencari_search(socket)
         source == :torrent and socket.assigns.phase in [:loading, :idle] -> begin(socket, false)
         true -> socket
       end
@@ -632,6 +706,18 @@ defmodule RokiWeb.SourcesLive do
       when is_binary(uuid) do
     case Roki.Pengu.save_url(PhoenixKit.Users.Auth.get_user(uuid), url) do
       {:ok, _user} -> {:noreply, activate(socket, :pengu)}
+      {:error, text} -> {:noreply, assign(socket, :setup_msg, {:error, text})}
+    end
+  end
+
+  def handle_event(
+        "setup_pencari",
+        %{"pencari" => %{"url" => url}},
+        %{assigns: %{uuid: uuid}} = socket
+      )
+      when is_binary(uuid) do
+    case Roki.Pencari.save_url(PhoenixKit.Users.Auth.get_user(uuid), url) do
+      {:ok, _user} -> {:noreply, activate(socket, :pencari)}
       {:error, text} -> {:noreply, assign(socket, :setup_msg, {:error, text})}
     end
   end
@@ -655,6 +741,34 @@ defmodule RokiWeb.SourcesLive do
     do: {:noreply, nuvio_search(socket, true)}
 
   def handle_event("nuvio", _params, socket), do: {:noreply, socket}
+
+  def handle_event("pencari", _params, %{assigns: %{title: %{}}} = socket),
+    do: {:noreply, pencari_search(socket, true)}
+
+  def handle_event("pencari", _params, socket), do: {:noreply, socket}
+
+  # Hand an addon file to the user's own player. Its origin resolves a file on first ask, so the
+  # link is warmed here before the panel offers it (VLC does not wait out a 503).
+  def handle_event("pencari_vlc", %{"id" => id}, %{assigns: %{pencari: {:ok, _, _}}} = socket) do
+    %{uuid: uuid, title: title, season: season, episode: episode} = socket.assigns
+
+    with {:ok, streams} <- Roki.Pencari.streams(uuid, title.imdb_id, season, episode),
+         %{} = stream <- Roki.Pencari.find(streams, id) do
+      {:noreply,
+       socket
+       |> assign(:pencari_external, :loading)
+       |> start_async({:pencari_vlc, id}, fn ->
+         # VLC does not wait out a busy origin; give it a moment first, and hand the link over
+         # either way (the player can still retry).
+         _ = Roki.Pencari.warm(stream.url)
+         stream
+       end)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("pencari_vlc", _params, socket), do: {:noreply, socket}
 
   def handle_event("cancel_auto", _params, %{assigns: %{auto: :pending}} = socket),
     do: {:noreply, assign(socket, :auto, :cancelled)}
@@ -931,6 +1045,7 @@ defmodule RokiWeb.SourcesLive do
           busy={@phase == :working}
           pengu={@pengu}
           nuvio={@nuvio}
+          pencari={@pencari}
         />
         <.cache_note
           :if={@cached_at != nil and @uuid == nil}
@@ -1019,6 +1134,34 @@ defmodule RokiWeb.SourcesLive do
           episode={@episode}
           settings={@settings}
         />
+
+        <.pencari_sources
+          :if={@source == :pencari and Map.get(@avail, :pencari, false)}
+          pencari={@pencari}
+          auto={@auto}
+          type={@type}
+          id={@id}
+          season={@season}
+          episode={@episode}
+        />
+
+        <.pencari_external
+          :if={@source == :pencari and is_map(@pencari_external)}
+          external={@pencari_external}
+          platform={@platform}
+        />
+
+        <p
+          :if={@pencari_external == :loading}
+          class="flex items-center gap-3 rounded-2xl border border-base-300/70 bg-base-100/60 p-4 text-sm"
+        >
+          <span class="loading loading-spinner loading-sm"></span>
+          Getting the file ready for your player…
+        </p>
+
+        <p :if={@pencari_external == :failed} class="alert alert-warning text-sm">
+          That file's origin did not answer. Try again in a moment, or pick another stream.
+        </p>
       </div>
 
       <.auto_start
@@ -1122,6 +1265,31 @@ defmodule RokiWeb.SourcesLive do
 
         <div class="space-y-3 rounded-xl border border-base-300 bg-base-100/70 p-4">
           <h3 class="font-semibold">
+            PencariMovie <span class="badge badge-ghost badge-sm ml-1">Telegram addon</span>
+          </h3>
+          <p class="text-sm text-base-content/70">
+            Films and series indexed from Telegram by a PencariMovie addon. Paste its install
+            link (the one ending in <code>/manifest.json</code>), or add it in Settings; the
+            link carries the catalogs it should search.
+          </p>
+          <form phx-submit="setup_pencari" class="flex flex-wrap gap-2">
+            <input
+              type="text"
+              name="pencari[url]"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://…/manifest.json"
+              class="input input-bordered input-sm min-w-0 flex-1"
+            />
+            <button class="btn btn-sm btn-primary">Connect</button>
+          </form>
+        </div>
+
+        <div
+          :if={Roki.Nuvio.enabled?()}
+          class="space-y-3 rounded-xl border border-base-300 bg-base-100/70 p-4"
+        >
+          <h3 class="font-semibold">
             Nuvio <span class="badge badge-ghost badge-sm ml-1">settings</span>
           </h3>
           <p class="text-sm text-base-content/70">
@@ -1202,6 +1370,7 @@ defmodule RokiWeb.SourcesLive do
   attr :busy, :boolean, default: false
   attr :pengu, :any, default: nil
   attr :nuvio, :any, default: nil
+  attr :pencari, :any, default: nil
 
   # The row above the results: which kind of source is being looked at, and — beside it — how
   # fresh they are and the button that looks again.
@@ -1226,12 +1395,21 @@ defmodule RokiWeb.SourcesLive do
           hint="Needs a PenguPlay link — add it in Settings"
         />
         <.source_choice
+          :if={Roki.Nuvio.enabled?()}
           kind={:nuvio}
           label="Nuvio"
           source={@source}
           avail={@avail}
           missing={@settings <> "#nuvio"}
           hint="Needs at least one Nuvio provider — choose them in Settings"
+        />
+        <.source_choice
+          kind={:pencari}
+          label="Pencari"
+          source={@source}
+          avail={@avail}
+          missing={@settings <> "#pencari"}
+          hint="Needs an addon link — add one in Settings"
         />
       </div>
 
@@ -1267,6 +1445,19 @@ defmodule RokiWeb.SourcesLive do
           </button>
           <span class="text-base-content/50">
             <a href={@settings <> "#nuvio"} class="link">Choose providers</a>
+          </span>
+        <% @source == :pencari -> %>
+          <span :if={match?({:ok, _, _}, @pencari)}>{elem(@pencari, 2)} streams found.</span>
+          <button
+            :if={@pencari != :loading and @pencari != nil}
+            type="button"
+            phx-click="pencari"
+            class="btn btn-xs rounded-full"
+          >
+            Search again
+          </button>
+          <span class="text-base-content/50">
+            <a href={@settings <> "#pencari"} class="link">Addon link</a>
           </span>
         <% true -> %>
       <% end %>
@@ -1409,6 +1600,168 @@ defmodule RokiWeb.SourcesLive do
     </section>
     """
   end
+
+  attr :pencari, :any, required: true
+  attr :auto, :atom, default: :off
+  attr :type, :string, required: true
+  attr :id, :integer, required: true
+  attr :season, :integer, default: nil
+  attr :episode, :integer, default: nil
+
+  defp pencari_sources(assigns) do
+    ~H"""
+    <section class="space-y-3">
+      <div
+        :if={@pencari in [nil, :loading]}
+        class="flex items-center gap-3 rounded-2xl border border-base-300/70 bg-base-100/60 p-4 text-sm"
+      >
+        <span class="loading loading-spinner loading-sm"></span>
+        {if @auto == :pending,
+          do: "Finding the best source…",
+          else: "Asking the PencariMovie addon…"}
+      </div>
+      <p :if={match?({:error, _}, @pencari)} class="alert alert-warning text-sm">
+        {elem(@pencari, 1)}
+      </p>
+      <p :if={match?({:ok, [], _}, @pencari)} class="text-sm text-base-content/60">
+        PencariMovie found nothing for this.
+      </p>
+      <p :if={match?({:ok, [_ | _], _}, @pencari)} class="text-sm text-base-content/70">
+        Pick a stream. Its origin resolves a Telegram file the first time it is asked for, so a
+        first play can take a few seconds; Play in the browser, or VLC if this device cannot
+        decode the file.
+      </p>
+      <div :if={match?({:ok, [_ | _], _}, @pencari)} class="space-y-5">
+        <div :for={{provider, streams} <- elem(@pencari, 1)} class="space-y-2">
+          <h3 class="text-sm font-semibold uppercase tracking-wide text-base-content/60">
+            {provider}
+          </h3>
+          <ul class="space-y-2">
+            <li :for={s <- streams}>
+              <div class="flex w-full items-center gap-4 rounded-2xl border border-base-300 bg-base-100/70 p-4 text-left transition hover:border-primary/60 hover:bg-base-100">
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div class="truncate text-sm font-medium" title={s.label}>
+                    {if s.name != "", do: s.name, else: s.label}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span :if={s.quality != ""} class="badge badge-sm badge-primary">{s.quality}</span>
+                    <span :if={s.size != ""} class="badge badge-sm badge-ghost">{s.size}</span>
+                    <span :if={s.codec != :other} class="badge badge-sm badge-ghost">
+                      {codec_label(s.codec)}
+                    </span>
+                    <span :if={s.language != ""} class="text-base-content/60">🔊 {s.language}</span>
+                    <span
+                      :if={s.no_seek}
+                      class="text-warning"
+                      title="The file cannot be seeked in; it plays from the start"
+                    >
+                      ⚠ no seek
+                    </span>
+                    <span :if={s.subtitles != []} class="text-base-content/60">
+                      💬 {length(s.subtitles)}
+                    </span>
+                  </div>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    phx-click="pencari_vlc"
+                    phx-value-id={s.id}
+                    class="btn btn-sm"
+                    title="Get a link for VLC, mpv or Infuse"
+                  >
+                    VLC
+                  </button>
+                  <.link
+                    navigate={pencari_watch(@type, @id, @season, @episode, s.id)}
+                    class="btn btn-sm btn-primary"
+                  >
+                    Play
+                  </.link>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp codec_label(:hevc), do: "HEVC"
+  defp codec_label(:av1), do: "AV1"
+  defp codec_label(:h264), do: "H.264"
+  defp codec_label(_), do: ""
+
+  attr :external, :map, required: true
+  attr :platform, :atom, default: nil
+
+  defp pencari_external(assigns) do
+    url = assigns.external.url
+    name = assigns.external.filename || assigns.external.name
+    links = external_links(url, name)
+
+    assigns =
+      assign(assigns,
+        links: links,
+        m3u:
+          "data:audio/x-mpegurl;charset=utf-8," <>
+            URI.encode(
+              "#EXTM3U\n#EXTINF:-1," <> name <> "\n" <> url <> "\n",
+              &URI.char_unreserved?/1
+            ),
+        m3u_name: Path.rootname(name) <> ".m3u"
+      )
+
+    ~H"""
+    <section
+      id="pencari-external"
+      phx-mounted={JS.dispatch("roki:reveal")}
+      class="space-y-3 rounded-box border border-base-300 p-4"
+    >
+      <div>
+        <h2 class="text-lg font-semibold">Open in your own player</h2>
+        <p class="break-all text-sm text-base-content/60">
+          {@external.name} · {@external.filename}
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a :if={@external.launch} href={@external.launch} class="btn btn-primary">
+          Open in {app_label(@external.app)}
+        </a>
+        <a href={@m3u} download={@m3u_name} class={["btn", !@external.launch && "btn-primary"]}>
+          Download .m3u
+        </a>
+        <button
+          type="button"
+          class="btn"
+          data-url={@external.url}
+          onclick="navigator.clipboard.writeText(this.dataset.url).then(() => { this.textContent = 'Copied' })"
+        >
+          Copy link
+        </button>
+        <a :if={@platform != :ios} href={@links.vlc_ios} class="btn btn-sm">VLC (iPhone/iPad)</a>
+        <a :if={@platform != :android} href={@links.vlc_android} class="btn btn-sm">VLC (Android)</a>
+        <a :if={@platform not in [:desktop, :mac]} href={@links.vlc_desktop} class="btn btn-sm">
+          VLC (desktop)
+        </a>
+        <a href={@links.infuse} class="btn btn-sm">Infuse</a>
+        <a href={@links.mpv} class="btn btn-sm">mpv</a>
+      </div>
+      <p class="text-sm text-base-content/60">
+        The browser player still reports progress; a player of your own cannot, so mark the
+        episode watched when you finish. The link is a public addon address — share it only if
+        you mean to.
+      </p>
+    </section>
+    """
+  end
+
+  defp pencari_watch(%{type: type, id: id, season: s, episode: e}, sid),
+    do: pencari_watch(type, id, s, e, sid)
+
+  defp pencari_watch("movie", id, _s, _e, sid), do: ~p"/watch/movie/#{id}?#{[pc: sid]}"
+  defp pencari_watch("tv", id, s, e, sid), do: ~p"/watch/tv/#{id}/#{s}/#{e}?#{[pc: sid]}"
 
   defp nuvio_watch(%{type: type, id: id, season: s, episode: e}, provider_id, sid),
     do: nuvio_watch(type, id, s, e, provider_id, sid)

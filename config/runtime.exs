@@ -208,6 +208,25 @@ config :roki,
   mal_client_id: System.get_env("MAL_CLIENT_ID"),
   mal_client_secret: System.get_env("MAL_CLIENT_SECRET")
 
+# PencariMovie: a Stremio addon hosting Telegram-indexed films and series, tried as a fourth
+# collection beside the debrid one, PenguPlay and Nuvio. Its install link carries the catalog
+# options (which Telegram channels to index), so the site's own is a default an account may
+# replace with its own in Settings. Set PENCARI_ADDON_URL to another addon link, or to an empty
+# string to leave the collection off. Tests have none (see `config/test.exs`).
+config :roki,
+  pencari_url:
+    System.get_env(
+      "PENCARI_ADDON_URL",
+      "https://stream1.pencarimovie.com/eyJ2IjoxLCJjIjoxLCJlIjpbInBtX2ZpbGVzX3llYXIiLCJwbV9tb3ZpZXNfamFwYW4iLCJwbV9tb3ZpZXNfa29yZWFuIiwicG1fbW92aWVzX3BoaWxpcHBpbmVzIiwicG1fbW92aWVzX3RoYWkiLCJwbV9zZXJpZXNfamFwYW4iLCJwbV9zZXJpZXNfcGhpbGlwcGluZXMiLCJwbV9zZXJpZXNfdGhhaSIsInBtX3RyZW5kaW5nX2tleXdvcmRzIl0sInMiOnsiZXhjbHVkZV9jYW0iOnRydWV9fQ/manifest.json"
+    )
+
+# Nuvio's providers are not working; the collection is off unless asked for. Tests keep their
+# own setting (`config/test.exs`), so this only applies outside the suite.
+if config_env() != :test do
+  config :roki,
+    nuvio_enabled: System.get_env("NUVIO_ENABLED") in ["1", "true", "yes"]
+end
+
 # fabledex.com: the arcs, volumes and chapter titles a manga page shows. Optional — without the
 # token the saved copy still renders and nothing tries to refresh it.
 if (fabledex = System.get_env("FABLEDEX_TOKEN")) not in [nil, ""] do
@@ -226,4 +245,8 @@ if config_env() == :test do
   config :roki, RokiWeb.Endpoint,
     http: [ip: {127, 0, 0, 1}, port: 4002],
     server: false
+
+  # No third-party addon in the suite: the collection is not connected, so the existing
+  # "nothing connected" pages keep their shape.
+  config :roki, pencari_url: nil
 end

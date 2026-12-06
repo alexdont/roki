@@ -639,18 +639,18 @@ defmodule RokiWeb.Layouts do
   end
 
   @doc """
-  Which kind of source Play uses: *Original* (torrent/debrid), *PenguPlay* or *Nuvio*. The
-  same three-part switch as `player_switch/1`, lit from its own `data-source` (so a click shows
-  at once, before the server has answered), and sending `set_play_from` — saved to the account,
-  see `RokiWeb.PlayerMode`. A kind the account has nothing connected for (`avail`) is greyed out
-  and goes to Settings instead.
+  Which kind of source Play uses: *Original* (torrent/debrid), *PenguPlay*, *Nuvio* or
+  *PencariMovie*. The same switch as `player_switch/1`, lit from its own `data-source` (so a
+  click shows at once, before the server has answered), and sending `set_play_from` — saved to
+  the account, see `RokiWeb.PlayerMode`. A kind the account has nothing connected for (`avail`)
+  is greyed out and goes to Settings instead.
   """
   attr :class, :any, default: nil
-  attr :value, :string, required: true, doc: "\"torrent\", \"pengu\" or \"nuvio\""
+  attr :value, :string, required: true, doc: "\"torrent\", \"pengu\", \"nuvio\" or \"pencari\""
 
   attr :avail, :map,
     required: true,
-    doc: "`%{torrent: bool, pengu: bool, nuvio: bool}` — see `Roki.Sources`"
+    doc: "`%{torrent: bool, pengu: bool, nuvio: bool, pencari: bool}` — see `Roki.Sources`"
 
   attr :settings, :string, required: true, doc: "the account's Settings page"
 
@@ -659,7 +659,7 @@ defmodule RokiWeb.Layouts do
     <div
       data-source-switch
       data-source={@value}
-      class={["inline-grid grid-cols-3 rounded-full bg-base-200 p-0.5", @class]}
+      class={["inline-grid grid-cols-2 gap-0.5 rounded-2xl bg-base-200 p-0.5", @class]}
       role="group"
       aria-label="Where Play finds its source"
     >
@@ -710,12 +710,30 @@ defmodule RokiWeb.Layouts do
         <.icon name="hero-cube" class="h-4 w-4" /> Nuvio
       </button>
       <.link
-        :if={not Map.get(@avail, :nuvio, false)}
+        :if={not Map.get(@avail, :nuvio, false) and Roki.Nuvio.enabled?()}
         navigate={@settings <> "#nuvio"}
         class="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold text-base-content/30 transition hover:text-base-content/60"
         title="Not connected — choose Nuvio providers in Settings"
       >
         <.icon name="hero-cube" class="h-4 w-4" /> Nuvio
+      </.link>
+      <button
+        :if={Map.get(@avail, :pencari, false)}
+        type="button"
+        phx-click="set_play_from"
+        phx-value-to="pencari"
+        class="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold text-base-content/60 transition hover:text-base-content [[data-source=pencari]_&]:bg-base-100 [[data-source=pencari]_&]:text-base-content [[data-source=pencari]_&]:shadow-sm"
+        title="Films and series indexed from Telegram by the PencariMovie addon"
+      >
+        <.icon name="hero-film" class="h-4 w-4" /> Pencari
+      </button>
+      <.link
+        :if={not Map.get(@avail, :pencari, false)}
+        navigate={@settings <> "#pencari"}
+        class="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold text-base-content/30 transition hover:text-base-content/60"
+        title="Not connected — add an addon link in Settings"
+      >
+        <.icon name="hero-film" class="h-4 w-4" /> Pencari
       </.link>
     </div>
     """

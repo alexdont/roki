@@ -98,11 +98,15 @@ defmodule Roki.Nuvio.Settings do
 
   @doc "Whether at least one provider is enabled."
   def configured?(uuid) when is_binary(uuid) do
-    case TTLCache.fetch({:nuvio_configured, uuid}, @ttl, fn ->
-           {:ok, enabled_ids(uuid) != []}
-         end) do
-      {:ok, value} -> value
-      _ -> false
+    if Application.get_env(:roki, :nuvio_enabled, false) do
+      case TTLCache.fetch({:nuvio_configured, uuid}, @ttl, fn ->
+             {:ok, enabled_ids(uuid) != []}
+           end) do
+        {:ok, value} -> value
+        _ -> false
+      end
+    else
+      false
     end
   end
 

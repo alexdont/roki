@@ -21,6 +21,26 @@ defmodule Roki.NuvioTest do
     "contentLanguage" => ["en"]
   }
 
+  describe "switched off" do
+    setup do
+      prior = Application.get_env(:roki, :nuvio_enabled)
+      Application.put_env(:roki, :nuvio_enabled, false)
+      on_exit(fn -> Application.put_env(:roki, :nuvio_enabled, prior) end)
+      :ok
+    end
+
+    test "nothing is configured, searched, or fetched" do
+      uuid = Ecto.UUID.generate()
+
+      refute Nuvio.enabled?()
+      refute Nuvio.configured?(uuid)
+      assert {:error, :disabled} = Nuvio.catalog(uuid)
+      assert {:error, :disabled} = Nuvio.search(uuid, 603, "movie")
+      assert Nuvio.message(:disabled) =~ "switched off"
+      refute Roki.Sources.available(uuid).nuvio
+    end
+  end
+
   test "a manifest entry becomes a provider with a source on the manifest's own host" do
     assert {:ok, provider} = Provider.from_manifest(@entry, @manifest_url)
     assert provider.id == "example"

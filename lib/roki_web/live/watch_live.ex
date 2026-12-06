@@ -62,6 +62,12 @@ defmodule RokiWeb.WatchLive do
           nuvio: parse_nuvio(params["nv"]),
           nuvio_auto: params["auto"] == "1",
           nuvio_tried: [],
+          # `?pc=` plays a PencariMovie addon stream. Its Telegram file is warmed on this page and
+          # then goes through the ordinary machinery (a copy, a re-encode, or an external player).
+          pencari: if(uuid && is_binary(params["pc"]), do: String.slice(params["pc"], 0, 32)),
+          pencari_auto: params["auto"] == "1",
+          pencari_tried: [],
+          pencari_failure: nil,
           torrent_forced:
             params["src"] == "torrent" or params["study"] == "1" or is_binary(params["audio"]),
           uuid: uuid,
@@ -94,7 +100,8 @@ defmodule RokiWeb.WatchLive do
       {:ok,
        if(
          connected?(socket) &&
-           (socket.assigns.linked? || socket.assigns.pengu || socket.assigns.nuvio),
+           (socket.assigns.linked? || socket.assigns.pengu || socket.assigns.nuvio ||
+              socket.assigns.pencari),
          do: load(socket),
          else: socket
        )}
@@ -300,6 +307,148 @@ defmodule RokiWeb.WatchLive do
     end)
   end
 
+  # The PencariMovie stream named in the address. Its origin resolves a Telegram file on first
+  # ask, so warm the link first; then play it through the site's ordinary machinery — `direct`
+  # copies a video the browser decodes, laev re-encodes one it does not (when the account may),
+  # and anything else says so, with the sources page's VLC links one click away.
+  defp play_pencari(socket, extra \\ []) do
+    %{title: title, season: season, episode: episode, pencari: id} = socket.assigns
+    %{uuid: uuid, linked?: linked?, caps: caps} = socket.assigns
+
+    socket =
+      assign(socket,
+        status:
+          if(extra == [],
+            do: "Getting the file ready from Telegram…",
+            else: "Converting this file for the browser…"
+          )
+      )
+
+    start_async(socket, :pencari, fn ->
+      with {:ok, streams} <- Roki.Pencari.streams(uuid, title.imdb_id, season, episode),
+           %{} = stream <- Roki.Pencari.find(streams, id),
+           :ok <- Roki.Pencari.warm(stream.url),
+           {:ok, %{video: video}} <- Roki.Pencari.probe(stream.url),
+           true <- video != nil || {:error, :not_video} do
+        # The addon's names are not always the truth: the real codec (and whether there is a
+        # video at all) comes from the file. Some entries are ZIP archives named `.mp4`.
+        stream = %{stream | codec: Roki.Pencari.codec_atom(video)}
+        source = pencari_source(stream)
+        media = pencari_stream(stream)
+
+        # The addon's host resolves files lazily, so its files go through laev's own HLS
+        # conversion rather than a copied MP4 that could restart under the player. The server
+        # is asked for explicitly, too: the device player cannot read every Matroska file.
+        # An `.mp4` is only handed over as it is when this browser decodes its codec; an HEVC
+        # MP4 is remuxed like anything else.
+        opts =
+          [server: true, direct: false, force_remux: not pencari_direct?(stream, caps)] ++ extra
+
+        opts = if stream.no_seek, do: [from: 0] ++ opts, else: opts
+        ctx = if linked?, do: Watch.ctx(uuid, title, season, episode)
+
+        start = fn ->
+          if ctx,
+            do: Watch.start(uuid, ctx, source, media, caps, opts),
+            else: unlinked_start(stream, caps)
+        end
+
+        case start_with_retry(start) do
+          {:ok, player} -> {:ok, stream, ctx, player}
+          {:error, reason} -> {:error, reason}
+        end
+      else
+        nil -> {:error, :gone}
+        {:error, reason} -> {:error, reason}
+      end
+    end)
+  end
+
+  # The probe can still be refused once just after the origin says the file is ready; ask again.
+  defp start_with_retry(fun, left \\ 2) do
+    case fun.() do
+      {:error, :unreachable} when left > 0 ->
+        Process.sleep(3_000)
+        start_with_retry(fun, left - 1)
+
+      other ->
+        other
+    end
+  end
+
+  # Without a laev account there is no history or resume position, but a video this browser
+  # decodes can still be copied for it (nothing is re-encoded).
+  defp unlinked_start(stream, caps) do
+    case Roki.Direct.start(
+           %{url: stream.url, filename: stream.filename, filesize: stream.size_bytes},
+           caps,
+           0
+         ) do
+      {:ok, id, part} ->
+        {:ok,
+         %{
+           url: "/stream/#{id}/playlist.m3u8" <> Direct.part_query(part),
+           hls?: true,
+           local: false,
+           audio_lang: nil,
+           filesize: stream.size_bytes,
+           resume_at: 0,
+           start: Direct.start_at(id, part) || 0,
+           remux_id: id,
+           subtitles: []
+         }}
+
+      :skip ->
+        {:error, :needs_heavy}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  # An `.mp4`/`.m4v`/`.webm` whose codec this browser decodes can be played where it lives;
+  # everything else (and an unlabelled codec) goes through laev's conversion.
+  defp pencari_direct?(%{kind: :file, codec: codec, filename: filename}, caps) do
+    ext = filename |> to_string() |> String.downcase() |> Path.extname()
+
+    ext in [".mp4", ".m4v", ".webm"] and
+      case codec do
+        :h264 -> true
+        :hevc -> caps[:hevc] == true
+        :av1 -> caps[:av1] == true
+        _ -> false
+      end
+  end
+
+  defp pencari_direct?(_stream, _caps), do: false
+
+  defp pencari_source(stream) do
+    %{
+      name: stream.filename || stream.name,
+      hash: stream.id,
+      size: stream.size_bytes,
+      resolution: pencari_resolution(stream.quality),
+      codec: pencari_codec(stream.codec),
+      magnet: nil
+    }
+  end
+
+  defp pencari_stream(stream),
+    do: %{url: stream.url, filename: stream.filename, filesize: stream.size_bytes}
+
+  defp pencari_resolution("4K"), do: "2160p"
+  defp pencari_resolution("1440P"), do: "1440p"
+  defp pencari_resolution("1080P"), do: "1080p"
+  defp pencari_resolution("720P"), do: "720p"
+  defp pencari_resolution("480P"), do: "480p"
+  defp pencari_resolution("360P"), do: "360p"
+  defp pencari_resolution(_), do: "1080p"
+
+  defp pencari_codec(:h264), do: "h264"
+  defp pencari_codec(:hevc), do: "hevc"
+  defp pencari_codec(:av1), do: "av1"
+  defp pencari_codec(_), do: nil
+
   # After a stream Play picked failed: the next best from the same search (kept ten minutes), up to
   # four in a row. A stream chosen by hand is not replaced behind the viewer's back.
   defp next_pengu(%{pengu_auto: true, title: %{imdb_id: imdb}} = a, tried)
@@ -318,6 +467,14 @@ defmodule RokiWeb.WatchLive do
 
   defp next_nuvio(_assigns, _tried), do: nil
 
+  defp next_pencari(%{pencari_auto: true, title: %{imdb_id: imdb}} = a, tried)
+       when length(tried) < 4 do
+    with {:ok, streams} <- Roki.Pencari.streams(a.uuid, imdb, a.season, a.episode),
+         do: Roki.Pencari.best(streams, a.caps, tried)
+  end
+
+  defp next_pencari(_assigns, _tried), do: nil
+
   # Play on an account that looks at PenguPlay first, arriving here with nothing chosen.
   defp pengu_default?(%{hash: nil, torrent_forced: false, uuid: uuid}) when is_binary(uuid) do
     avail = Roki.Sources.available(uuid)
@@ -334,6 +491,14 @@ defmodule RokiWeb.WatchLive do
 
   defp nuvio_default?(_), do: false
 
+  # Play on an account that looks at the addon first.
+  defp pencari_default?(%{hash: nil, torrent_forced: false, uuid: uuid}) when is_binary(uuid) do
+    avail = Roki.Sources.available(uuid)
+    Map.get(avail, :pencari, false) and Roki.Sources.current(uuid, avail) == :pencari
+  end
+
+  defp pencari_default?(_), do: false
+
   # Another episode of the title playing: from PenguPlay or Nuvio, back through the sources page
   # asking for its best stream (the next episode is another search); from a release, straight to
   # that release.
@@ -342,6 +507,9 @@ defmodule RokiWeb.WatchLive do
 
   defp episode_path(%{assigns: %{pengu: pg, id: id}}, s, e, _query) when is_binary(pg),
     do: ~p"/sources/tv/#{id}/#{s}/#{e}?#{[src: "pengu", auto: 1]}"
+
+  defp episode_path(%{assigns: %{pencari: pc, id: id}}, s, e, _query) when is_binary(pc),
+    do: ~p"/sources/tv/#{id}/#{s}/#{e}?#{[src: "pencari", auto: 1]}"
 
   defp episode_path(%{assigns: %{id: id}} = socket, s, e, query),
     do: ~p"/watch/tv/#{id}/#{s}/#{e}?#{query ++ study_q(socket)}"
@@ -360,6 +528,24 @@ defmodule RokiWeb.WatchLive do
     do: "That Nuvio source is no longer listed. Go back and search again."
 
   defp nuvio_failure(reason), do: Roki.Nuvio.message(reason)
+
+  defp pencari_failure(:gone),
+    do: "That PencariMovie source is no longer listed. Go back and search again."
+
+  defp pencari_failure(:needs_heavy),
+    do:
+      "This file is HEVC, which this browser does not decode. Play it in the browser — the server re-encodes it, 1080p at most — or open it in VLC."
+
+  defp pencari_failure(:not_video),
+    do:
+      "The addon lists that file, but it is not a playable video (an archive or an audio file). Pick another stream."
+
+  defp pencari_failure(reason)
+       when reason in [:not_configured, :no_imdb_id, :timeout, :bad_answer],
+       do: Roki.Pencari.message(reason)
+
+  defp pencari_failure({:http, _} = reason), do: Roki.Pencari.message(reason)
+  defp pencari_failure(reason), do: Resolver.failure(reason)
 
   # What failed in this visit and what is known not to play (kept with the entry).
   defp known_bad(uuid, %{key: key}, skip) when not is_nil(key),
@@ -581,6 +767,9 @@ defmodule RokiWeb.WatchLive do
       socket.assigns.pengu ->
         {:noreply, play_pengu(socket)}
 
+      socket.assigns.pencari ->
+        {:noreply, play_pencari(socket)}
+
       nuvio_default?(socket.assigns) ->
         {:noreply,
          push_navigate(socket,
@@ -592,6 +781,13 @@ defmodule RokiWeb.WatchLive do
         {:noreply,
          push_navigate(socket,
            to: sources_path(socket.assigns, "pengu") <> "&auto=1",
+           replace: true
+         )}
+
+      pencari_default?(socket.assigns) ->
+        {:noreply,
+         push_navigate(socket,
+           to: sources_path(socket.assigns, "pencari") <> "&auto=1",
            replace: true
          )}
 
@@ -636,7 +832,11 @@ defmodule RokiWeb.WatchLive do
 
     data = Map.merge(data, media_info(socket.assigns))
 
-    socket = socket |> assign(player: data, ctx: ctx) |> with_neighbours() |> with_skips()
+    socket =
+      socket
+      |> assign(player: data, ctx: ctx, pencari_failure: nil)
+      |> with_neighbours()
+      |> with_skips()
 
     # The subtitles the stream came with, then — for a linked account — its own language from
     # OpenSubtitles, as for any release.
@@ -744,6 +944,87 @@ defmodule RokiWeb.WatchLive do
 
     {:noreply, socket}
   end
+
+  def handle_async(:pencari, {:ok, {:ok, stream, ctx, player}}, socket) do
+    %{uuid: uuid} = socket.assigns
+    prefer = Watch.short_code(Watch.preferred_subs(uuid))
+    play_id = player.remux_id || Watch.pencari_play_id(stream.id)
+
+    # Files picked from OpenSubtitles before: back from the disk copy, no request.
+    saved = Watch.os_saved(uuid, "#{socket.assigns.type}:#{socket.assigns.id}", play_id)
+
+    data = %{
+      url: player.url,
+      hls: player.hls?,
+      local: player[:local] == true,
+      audio_lang: player[:audio_lang],
+      filesize: player[:filesize],
+      resume: player.resume_at,
+      start: player[:start] || 0,
+      tracks: (player.subtitles || []) ++ saved,
+      prefer: prefer,
+      key: play_id,
+      media: "pencari:#{socket.assigns.id}",
+      os: Watch.os_state(uuid),
+      os_langs: os_langs(prefer),
+      study: study_subtitles(uuid, socket.assigns.study),
+      startup: 25_000
+    }
+
+    data = Map.merge(data, media_info(socket.assigns))
+
+    socket =
+      socket
+      |> assign(player: data, ctx: ctx, pencari_failure: nil)
+      |> with_neighbours()
+      |> with_skips()
+
+    {:noreply,
+     start_async(socket, :pencari_subs, fn ->
+       {play_id, Watch.pencari_tracks(play_id, stream.subtitles)}
+     end)}
+  end
+
+  def handle_async(
+        :pencari_subs,
+        {:ok, {play_id, tracks}},
+        %{assigns: %{player: %{} = player}} = socket
+      )
+      when is_binary(play_id) do
+    %{uuid: uuid, ctx: ctx, token: token} = socket.assigns
+    player = %{player | tracks: Enum.uniq_by(player.tracks ++ tracks, & &1.url)}
+    socket = assign(socket, :player, player)
+
+    langs = if ctx, do: Watch.external_langs(uuid, ctx, player.tracks), else: []
+
+    socket =
+      for lang <- langs, reduce: socket do
+        acc ->
+          start_async(
+            acc,
+            {:ext_subs, lang},
+            Roki.Study.wrap(fn ->
+              {token, external(uuid, ctx, play_id, lang, "PencariMovie")}
+            end)
+          )
+      end
+
+    {:noreply, socket}
+  end
+
+  def handle_async(:pencari_subs, _other, socket), do: {:noreply, socket}
+
+  def handle_async(:pencari, {:ok, {:error, reason}}, socket),
+    do:
+      {:noreply,
+       assign(socket,
+         failed: pencari_failure(reason),
+         failed_reason: :pencari,
+         pencari_failure: reason
+       )}
+
+  def handle_async(:pencari, {:exit, _}, socket),
+    do: {:noreply, assign(socket, failed: pencari_failure(:timeout), failed_reason: :pencari)}
 
   def handle_async(:nuvio_subs, _other, socket), do: {:noreply, socket}
 
@@ -1073,6 +1354,36 @@ defmodule RokiWeb.WatchLive do
     end
   end
 
+  def handle_event("player_failed", params, %{assigns: %{pencari: id, player: %{}}} = socket)
+      when is_binary(id) do
+    Logger.warning(
+      "pencari stream #{id} failed for #{socket.assigns.id}: #{inspect(params["why"])}"
+    )
+
+    tried = [id | socket.assigns.pencari_tried]
+
+    case next_pencari(socket.assigns, tried) do
+      %{id: next} ->
+        {:noreply,
+         socket
+         |> assign(pencari: next, pencari_tried: tried, player: nil)
+         |> push_patch(
+           to: "#{current_path(socket.assigns)}?#{URI.encode_query(pc: next, auto: 1)}",
+           replace: true
+         )
+         |> play_pencari()}
+
+      nil ->
+        {:noreply,
+         assign(socket,
+           player: nil,
+           failed:
+             "That PencariMovie file would not play in this browser (#{String.slice(to_string(params["why"]), 0, 120)}). Use VLC from the sources page.",
+           failed_reason: :pencari
+         )}
+    end
+  end
+
   def handle_event("player_failed", params, %{assigns: %{pengu: id, player: %{}}} = socket)
       when is_binary(id) do
     Logger.warning(
@@ -1101,6 +1412,16 @@ defmodule RokiWeb.WatchLive do
            failed_reason: :pengu
          )}
     end
+  end
+
+  # A PencariMovie file this browser cannot decode (HEVC) and the account may not otherwise
+  # re-encode: the viewer says yes to the server doing it for this one play.
+  def handle_event("convert_pencari", _params, %{assigns: %{pencari: id}} = socket)
+      when is_binary(id) do
+    {:noreply,
+     socket
+     |> assign(player: nil, failed: nil, failed_reason: nil)
+     |> play_pencari(allow_heavy: true)}
   end
 
   # Safari's AirPlay hands the TV an address to fetch, and the device player has none (it
@@ -1528,6 +1849,7 @@ defmodule RokiWeb.WatchLive do
     cond do
       match?(%{nuvio: {_provider, _id}}, a) -> sources_path(a, "nuvio")
       is_binary(a[:pengu]) -> sources_path(a, "pengu")
+      is_binary(a[:pencari]) -> sources_path(a, "pencari")
       true -> sources_path(a, "torrent")
     end
   end
@@ -1572,8 +1894,11 @@ defmodule RokiWeb.WatchLive do
           <span>Log in, and connect your debrid account through laev, to watch this.</span>
           <a href="/phoenix_kit/users/log-in" class="btn btn-sm">Log in</a>
         </div>
-        <div :if={@uuid != nil and not @linked? and @pengu == nil} class="alert text-sm">
-          <span>Nothing is connected to play this yet — PenguPlay (free) or a Real-Debrid / TorBox account.</span>
+        <div
+          :if={@uuid != nil and not @linked? and @pengu == nil and @pencari == nil}
+          class="alert text-sm"
+        >
+          <span>Nothing is connected to play this yet — PenguPlay (free), the PencariMovie addon, or a Real-Debrid / TorBox account.</span>
           <.link navigate={sources_path(assigns)} class="btn btn-sm">Connect a source</.link>
         </div>
 
@@ -1626,13 +1951,23 @@ defmodule RokiWeb.WatchLive do
             >
               Try another source
             </button>
+            <button
+              :if={@linked? and @pencari != nil and @pencari_failure == :needs_heavy}
+              type="button"
+              phx-click="convert_pencari"
+              class="btn btn-primary"
+            >
+              Play it in this browser
+              <span class="text-xs font-normal opacity-80">(the server converts it, 1080p at most)</span>
+            </button>
             <.link navigate={sources_path(assigns)} class="btn">Choose another source</.link>
           </div>
         </div>
 
         <div
           :if={
-            (@linked? or @pengu != nil) and @player == nil and @failed == nil and @title_error == nil and
+            (@linked? or @pengu != nil or @pencari != nil) and @player == nil and @failed == nil and
+              @title_error == nil and
               @decode_prompt == nil
           }
           class="wait-late space-y-3 rounded-box bg-base-200 p-6 text-sm"

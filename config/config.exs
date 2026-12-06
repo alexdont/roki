@@ -36,6 +36,11 @@ config :manhwa,
 # than a process on the loopback, so it is reached by name.
 config :roki, :kotatsu_url, "http://kotatsu:8420"
 
+# Nuvio is kept in the code but switched off (2026-11-20): its providers do not play, and it
+# cost the collection a manifest fetch and a Node process per search. `NUVIO_ENABLED=1` turns
+# it back on when it works again. The suite turns it on so its own tests keep running.
+config :roki, nuvio_enabled: false
+
 # Browser-decoded conversions (the `direct` package) live in laev's remux directories, so the
 # stream route, the subtitle files beside them and laev's sweep apply to both kinds alike.
 config :direct, dir: {Laev.Remux, :dir}

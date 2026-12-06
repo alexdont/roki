@@ -810,15 +810,16 @@ defmodule Roki.Laev do
       }
     },
     # Where the sources page looks first, and where Play finds its source: the original
-    # torrent/debrid collection, PenguPlay's addon streams, or the Nuvio provider collection.
-    # The sources page switches between all three either way.
+    # torrent/debrid collection, PenguPlay's addon streams, the Nuvio provider collection, or
+    # the PencariMovie addon. The sources page switches between all four either way.
     "play_from" => %{
       default: "torrent",
-      allowed: ~w(torrent pengu nuvio),
+      allowed: ~w(torrent pengu nuvio pencari),
       labels: %{
         "torrent" => "Original (your debrid account)",
         "pengu" => "PenguPlay (https streams)",
-        "nuvio" => "Nuvio (sandboxed providers)"
+        "nuvio" => "Nuvio (sandboxed providers)",
+        "pencari" => "PencariMovie (Telegram addon)"
       }
     },
     # How the watch player's bar looks: the original block buttons, or the sleeker pill look
@@ -1452,6 +1453,7 @@ defmodule Roki.Laev do
 
     {fixed, dropped} =
       if Keyword.get(opts, :one_per_show, true), do: without_doubles(fixed), else: {fixed, %{}}
+
     {Shelf.divide_sections(fixed), moved, dropped}
   end
 

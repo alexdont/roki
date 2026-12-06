@@ -118,6 +118,10 @@ defmodule Roki.NowWatching do
     Roki.Activity.silent?(uuid)
   rescue
     _ -> false
+  catch
+    # A test runner's shared sandbox owner going away takes the connection with it; this
+    # server is not a test process and must not die for it.
+    :exit, _ -> false
   end
 
   defp broadcast, do: Phoenix.PubSub.broadcast(Roki.PubSub, @topic, :now_watching)
@@ -135,5 +139,7 @@ defmodule Roki.NowWatching do
     end
   rescue
     _ -> "someone"
+  catch
+    :exit, _ -> "someone"
   end
 end

@@ -486,7 +486,8 @@ defmodule RokiWeb.WatchComponents do
 
   # `vlc://` is registered by VLC on iOS and macOS only; Android takes an intent; mpv needs the
   # mpv-handler protocol. All carry the same direct link.
-  defp external_links(url, name) do
+  @doc "The addresses that hand `url` to a player on this device (`vlc_ios`, `vlc_android`, …)."
+  def external_links(url, name) do
     enc = URI.encode_www_form(url)
     %URI{host: host} = uri = URI.parse(url)
     rest = url |> String.replace_prefix("#{uri.scheme}:", "")

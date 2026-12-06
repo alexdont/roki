@@ -28,7 +28,16 @@ config :phoenix,
   sort_verified_routes_query_params: true
 
 # Nuvio reads its committed manifest snapshot and fetches no provider source (no GitHub).
-config :roki, nuvio_offline: true, aniskip_offline: true
+config :roki, nuvio_offline: true, aniskip_offline: true, pencari_offline: true
+
+# Nuvio is off on the running site (see config/config.exs); the suite still exercises it, since
+# its tests are the record of how the collection works.
+config :roki, nuvio_enabled: true
+
+# No Oban in the suite. Its plugins and queues are global processes that query the repo
+# outside the SQL sandbox's owner; a crash there restarts the app's supervisor and cascaded
+# into hundreds of unrelated failures. Nothing in the suite asserts a background job.
+config :roki, Oban, false
 
 # The suite registers a throwaway user per test; PhoenixKits
 

@@ -63,6 +63,55 @@ defmodule RokiWeb.SettingsLiveTest do
     assert html =~ "RokiWeb.MangaSettings.ReaderSettings"
   end
 
+  test "Nuvio's section says it is switched off and reads nothing", %{conn: conn} do
+    prior = Application.get_env(:roki, :nuvio_enabled)
+    Application.put_env(:roki, :nuvio_enabled, false)
+    on_exit(fn -> Application.put_env(:roki, :nuvio_enabled, prior) end)
+
+    {:ok, view, html} = live(conn, "/u/settingstest/settings?tab=sources")
+
+    assert has_element?(view, "#nuvio")
+    assert html =~ "Nuvio is switched off on this server"
+    refute html =~ "Load providers from the manifest"
+    refute html =~ "Reading the manifest"
+    refute html =~ "I am authorised to use this provider"
+  end
+
+  test "the PencariMovie section is on the sources tab, and says when nothing is set up", %{
+    conn: conn
+  } do
+    {:ok, view, html} = live(conn, "/u/settingstest/settings?tab=sources")
+
+    assert has_element?(view, "#pencari")
+    assert has_element?(view, "form[phx-submit=pencari_save]")
+    assert html =~ "Not set up"
+  end
+
+  test "a bad addon link says what is wrong instead of being saved", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/u/settingstest/settings?tab=sources")
+
+    html =
+      view
+      |> form("form[phx-submit=pencari_save]",
+        pencari: %{url: "http://example.com/a/manifest.json"}
+      )
+      |> render_submit()
+
+    assert html =~ "Paste the addon&#39;s install link"
+  end
+
+  test "the site's own addon link is shown as the one in use", %{conn: conn} do
+    prior = Application.get_env(:roki, :pencari_url)
+    Application.put_env(:roki, :pencari_url, "https://stream1.example.com/abc/manifest.json")
+    on_exit(fn -> Application.put_env(:roki, :pencari_url, prior) end)
+
+    {:ok, view, _html} = live(conn, "/u/settingstest/settings?tab=sources")
+
+    assert has_element?(view, "#pencari")
+    assert render(view) =~ "The site&#39;s link"
+    assert render(view) =~ "https://stream1.example.com/abc"
+  end
+
   test "the Nuvio section lists the providers with the defaults already on", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/u/settingstest/settings?tab=sources")
     html = render_async(view, 5_000)

@@ -11,6 +11,7 @@ defmodule Roki.CountriesTest do
 
   test "the map's outlines are keyed by the same codes" do
     svg = File.read!(Path.join(:code.priv_dir(:roki), "static/data/world-110m.svg"))
+
     for code <- ~w(US JP GB KR FR DE IN BR) do
       assert svg =~ ~s(data-c="#{code}"), code
     end
