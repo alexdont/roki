@@ -89,6 +89,11 @@ export async function startLocalPlayer(video, url, opts = {}) {
   // The parts of the file read so far, merged: a read returns its cached window again and again, and
   // only what was not seen before counts towards the loading overlay's bytes.
   let seen = []
+  // Bytes fetched from the file so far (new ones only), and bytes served from this device's
+  // keep (the head reads, the first window) instead — what the play report calls "read". The
+  // run's own `bytes` is what it wrote into the buffer, which at the first frame is next to
+  // nothing: the report said "0 MB read" of a play that had read two.
+  let fetched = 0, fromDevice = 0
   const fresh = (from, n) => {
     const to = from + n
     let added = n
@@ -152,7 +157,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     if (keep) {
       const kept = await heads.get(key, -1, -1).catch(() => null)
       if (kept && kept.offset <= start && start + 1 < kept.offset + kept.bytes.byteLength && kept.bytes.byteLength <= size) {
-        w.offset = kept.offset; w.buf.set(kept.bytes, 0); w.got = kept.bytes.byteLength; w.done = true; headHits++
+        w.offset = kept.offset; w.buf.set(kept.bytes, 0); w.got = kept.bytes.byteLength; w.done = true; headHits++; fromDevice += kept.bytes.byteLength
         try { scanner.feed(kept.offset, kept.bytes) } catch (e) {}
         log(`window of ${(w.got / 1e6).toFixed(1)} MB from ${kept.offset}: from this device`)
         wake(); return
@@ -172,7 +177,9 @@ export async function startLocalPlayer(video, url, opts = {}) {
         w.buf.set(value.subarray(0, n), w.got)
         if (gen === readGen) {
           try { scanner.feed(start + w.got, value.subarray(0, n)) } catch (e) {}
-          if (opts.onRead) opts.onRead(fresh(start + w.got, n))
+          const f = fresh(start + w.got, n)
+          fetched += f
+          if (opts.onRead) opts.onRead(f)
         }
         w.got += n
         wake()
@@ -193,7 +200,9 @@ export async function startLocalPlayer(video, url, opts = {}) {
     const gen = readGen
     const see = (res) => {
       if (gen !== readGen || !res || !res.bytes || !Number.isFinite(res.offset)) return res
-      if (opts.onRead) opts.onRead(fresh(res.offset, res.bytes.byteLength))
+      const n = fresh(res.offset, res.bytes.byteLength)
+      fetched += n
+      if (opts.onRead) opts.onRead(n)
       try { scanner.feed(res.offset, res.bytes) } catch (e) { console.warn("subtitle scanner", e) }
       return res
     }
@@ -217,7 +226,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     headReads++
     return heads.get(key, start, end).then((kept) => {
       // As the reader's own sources return a read: the bytes, where they begin, and a view on them.
-      if (kept) { headHits++; return see({offset: kept.offset, bytes: kept.bytes, view: new DataView(kept.bytes.buffer, kept.bytes.byteOffset, kept.bytes.byteLength)}) }
+      if (kept) { headHits++; fromDevice += kept.bytes.byteLength; return see({offset: kept.offset, bytes: kept.bytes, view: new DataView(kept.bytes.buffer, kept.bytes.byteOffset, kept.bytes.byteLength)}) }
       return Promise.resolve(originalRead(start, end, minPos, maxPos)).then((res) => {
         if (res && res.bytes && Number.isFinite(res.offset) && heading) heads.put(key, start, end, res)
         return see(res)
@@ -601,7 +610,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     get seeking() { return state.seeking || state.pending !== null },
     // Where the video is going while a read from a new place has not yet reached it.
     get target() { return state.pending !== null ? state.pending : state.target },
-    stats() { const r = state.run; const a = audioIndex >= 0 ? audios[audioIndex] : null; return r ? {from: r.from, bytes: r.bytes(), processed: r.processed(), type: r.type, starts: state.starts, subtitles: scanner.stats, audio: a ? `${a.codec} ${a.how}${a.how === "transcode" ? " → " + encoder : ""}` : "none", video: videoTrack.codec} : null },
+    stats() { const r = state.run; const a = audioIndex >= 0 ? audios[audioIndex] : null; return r ? {from: r.from, bytes: fetched, kept: fromDevice, written: r.bytes(), processed: r.processed(), type: r.type, starts: state.starts, subtitles: scanner.stats, audio: a ? `${a.codec} ${a.how}${a.how === "transcode" ? " → " + encoder : ""}` : "none", video: videoTrack.codec} : null },
     async stop() {
       state.stopped = true
       clearTimeout(state.timer)

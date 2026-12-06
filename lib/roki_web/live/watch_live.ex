@@ -1298,7 +1298,7 @@ defmodule RokiWeb.WatchLive do
   # arriving, to the first frame (sidebar.js `playReport`). Logged: the measure of Play.
   def handle_event("play_report", params, socket) when is_map(params) do
     Logger.info(
-      "play report #{socket.assigns.type}/#{socket.assigns.id}: first frame #{params["since_page"]} ms after the page, #{params["since_source"]} ms after the source, #{params["player"]} player#{if params["bytes"], do: ", #{div(params["bytes"], 1_000_000)} MB read in #{params["reads"]} read(s)"}#{if params["media"], do: ", #{params["media"]}"}, #{params["ua"]}"
+      "play report #{socket.assigns.type}/#{socket.assigns.id}: first frame #{params["since_page"]} ms after the page, #{params["since_source"]} ms after the source, #{params["player"]} player#{if is_integer(params["bytes"]), do: ", #{Float.round(params["bytes"] / 1.0e6, 1)} MB fetched#{if is_integer(params["kept"]) and params["kept"] > 0, do: " + #{Float.round(params["kept"] / 1.0e6, 1)} MB kept on the device"} in #{params["reads"]} read(s)"}#{if params["media"], do: ", #{params["media"]}"}, #{params["ua"]}"
     )
 
     {:noreply, socket}
