@@ -827,6 +827,14 @@ bytes properly now (a socket drain had been undoing the timed pause: the earlier
 latency only). `/vendor` and `/kuromoji` are served with `max-age=604800` (pinned versions; before,
 every page that played revalidated each library).
 
+**The subtitle scanner and the window.** The scanner (`ebml_subs.js`) walks the file in order
+from the bytes the reader fetches, so every byte of media read must go through `see` — the
+window's chunks as they arrive, and the reader's own reads beyond it (for a day they did not:
+two lines and then nothing). And a read is tagged with the run that asked for it (`readGen`):
+a stopped run's read landing after a seek reset the scanner's "jump coming" and the new place's
+bytes were dropped as a look-ahead (no lines after a seek, one time in two).
+`test/e2e/player_subs.js` counts the cues through a play and two seeks.
+
 ## The seek guard (Safari's throw back to 0:00)
 - `guardSeeks` in sidebar.js (native HLS only): a seek that lands at 0:00 although it went far in is asked again when the element says something new (`seeked`, `progress`, `durationchange`, `canplay`) and on a timer, not more than twice a second, for 20 s (60 s while the place is past what is written); a snap after the landing re-arms it; a seek that needed more than one ask, or never landed, is reported once (`seek_report` → `Logger.info` on the watch page, with the device) — whoever asked: the page (`landAt`) or the browser's own controls, which on a phone are the fullscreen player's and never pass through the page (`seeking` records their aim; ALEX-158). Safari's snap can come as a seek of its own: one to the start within 4 s of a seek far in keeps the aim; a seek to the start later is meant and clears it. After landing the aim is kept until replaced or 20 s old. `seek_guard.test.mjs` simulates the four cases with a fake video element.
 

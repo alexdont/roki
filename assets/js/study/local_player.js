@@ -79,7 +79,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
   // first frame: 1150 → 850 ms), one-second fragments and 128 KB chunks so the first fragment
   // reaches the buffer sooner (710 → 670 ms for an MP4). The reader's own prefetch profiles
   // changed nothing and are left off.
-  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true}, opts.tune || {})
+  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true, window: 6 * 1024 * 1024}, opts.tune || {})
   const source = new MB.UrlSource(url, {maxCacheSize: 96 * 1024 * 1024, prefetchProfile: tune.prefetch})
   // Every window the reader fetches is shown to the scanner (it only follows the structure and
   // keeps the subtitle blocks; nothing is read twice).
@@ -120,7 +120,12 @@ export async function startLocalPlayer(video, url, opts = {}) {
   // arrive; reads beyond it are the reader's own. The window of the play's start is kept on this
   // device with the head (Cache storage), so a reload reads nothing before the first frame.
   const WINDOW = 6 * 1024 * 1024
-  let win = null, windowArmed = true, firstWindow = true
+  let win = null, windowArmed = tune.window > 0, firstWindow = true
+  // Which run a read belongs to. A read the stopped run asked for can land after the seek, and
+  // the scanner — told a jump is coming — took it as "still here" and then dropped the new
+  // place's bytes as a look-ahead: the subtitles stopped at the seek (one time in two). Nothing
+  // from a run that is over reaches the scanner.
+  let readGen = 0
   const wake = () => { const ws = win.waiters; win.waiters = []; for (const w of ws) w() }
   // A read inside the window waits for the window's bytes, however far in: the demuxer's early
   // reads far ahead are lookahead that resolves behind the picture, and fetching them on their own
@@ -132,7 +137,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     const bytes = w.buf.subarray(0, w.got)
     return {offset: w.offset, bytes, view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)}
   }
-  const openWindow = async (start, size) => {
+  const openWindow = async (start, size, gen) => {
     // The window before this one (a seek's): cut off at once, its waiters let go to read on their
     // own — left to notice its replacement at its next chunk, a stalled stream held them for seconds.
     if (win && !win.done) { const old = win; old.done = true; try { old.abort && old.abort.abort() } catch (e) {}; const ws = old.waiters; old.waiters = []; for (const f of ws) f() }
@@ -162,8 +167,10 @@ export async function startLocalPlayer(video, url, opts = {}) {
         if (done || w !== win) break
         const n = Math.min(value.length, size - w.got)
         w.buf.set(value.subarray(0, n), w.got)
-        try { scanner.feed(start + w.got, value.subarray(0, n)) } catch (e) {}
-        if (opts.onRead) opts.onRead(fresh(start + w.got, n))
+        if (gen === readGen) {
+          try { scanner.feed(start + w.got, value.subarray(0, n)) } catch (e) {}
+          if (opts.onRead) opts.onRead(fresh(start + w.got, n))
+        }
         w.got += n
         wake()
         if (w.got >= size) { ac.abort(); break }
@@ -177,14 +184,24 @@ export async function startLocalPlayer(video, url, opts = {}) {
     if (keep && w.got === size) heads.put(key, -1, -1, {offset: start, bytes: w.buf}).catch(() => {})
   }
   // The next read of media opens a window where it begins (a play's start, a seek's new place).
-  const armWindow = () => { windowArmed = true }
+  const armWindow = () => { windowArmed = tune.window > 0 }
 
   source._read = (start, end, minPos, maxPos) => {
-    const see = (res) => { if (res && res.bytes && opts.onRead && Number.isFinite(res.offset)) opts.onRead(fresh(res.offset, res.bytes.byteLength)); try { if (res && res.bytes && Number.isFinite(res.offset)) scanner.feed(res.offset, res.bytes) } catch (e) { console.warn("subtitle scanner", e) }; return res }
+    const gen = readGen
+    const see = (res) => {
+      if (gen !== readGen || !res || !res.bytes || !Number.isFinite(res.offset)) return res
+      if (opts.onRead) opts.onRead(fresh(res.offset, res.bytes.byteLength))
+      try { scanner.feed(res.offset, res.bytes) } catch (e) { console.warn("subtitle scanner", e) }
+      return res
+    }
     if (!heading && primed) {
-      if (windowArmed && end - start <= WINDOW / 2) { windowArmed = false; openWindow(start, WINDOW) }
-      if (covers(win, start, end)) { const w = win; return fromWindow(w, start, end).then((r) => r || originalRead(start, end, minPos, maxPos)) }
-      return originalRead(start, end, minPos, maxPos)
+      if (windowArmed && end - start <= tune.window / 2) { windowArmed = false; openWindow(start, tune.window, gen) }
+      // The window's own bytes went to the scanner as they arrived; the reader's own reads go
+      // through `see` — every byte of media read must, or the subtitles stop where the window
+      // ended (they did, for a day: two lines and then nothing).
+      const own = () => { const r = originalRead(start, end, minPos, maxPos); return r && typeof r.then === "function" ? r.then(see) : see(r) }
+      if (covers(win, start, end)) { const w = win; return fromWindow(w, start, end).then((r) => r || own()) }
+      return own()
     }
     if (!heading || !key || !primed) {
       const first = !primed && heading && key
@@ -314,6 +331,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
   // One read of the file from `from`: a conversion written into the buffer at `from`.
   async function start(from) {
     state.starts++
+    readGen++
     if (state.run) await state.run.stop()
     scanner.seek()
     if (state.starts > 1) armWindow()
@@ -558,6 +576,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
       await restartAt(video.currentTime)
     },
     get subtitleTracks() { return subtitleTracks() },
+    get scanner() { return scanner }, // for the lab and the tests
     onSubtitleTracks(fn) { scanner.onTracks = () => fn(subtitleTracks()); if (scanner.subtitleTracks.length) fn(subtitleTracks()) },
     // A seek is the element's: into what is buffered it is immediate, outside it `onSeeking`
     // reads from there (the newest place asked for wins).
