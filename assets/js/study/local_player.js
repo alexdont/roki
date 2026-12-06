@@ -73,7 +73,14 @@ export async function startLocalPlayer(video, url, opts = {}) {
   const fail = (why) => { log("local player failed: " + why); if (opts.onFail) opts.onFail(why) }
 
   const scanner = new SubtitleScanner()
-  const source = new MB.UrlSource(url, {maxCacheSize: 96 * 1024 * 1024})
+  // `opts.tune`: the knobs the start-up benchmark turns (lab); the defaults are what won it
+  // (2026-12-06, Chromium, a 1.5 MB/s link with 150 ms a request): the length read behind the
+  // picture rather than before it (an MKV keeps it at its tail — one round trip less before the
+  // first frame: 1150 → 850 ms), one-second fragments and 128 KB chunks so the first fragment
+  // reaches the buffer sooner (710 → 670 ms for an MP4). The reader's own prefetch profiles
+  // changed nothing and are left off.
+  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true}, opts.tune || {})
+  const source = new MB.UrlSource(url, {maxCacheSize: 96 * 1024 * 1024, prefetchProfile: tune.prefetch})
   // Every window the reader fetches is shown to the scanner (it only follows the structure and
   // keeps the subtitle blocks; nothing is read twice).
   // The parts of the file read so far, merged: a read returns its cached window again and again, and
@@ -126,6 +133,8 @@ export async function startLocalPlayer(video, url, opts = {}) {
   const t0 = performance.now()
   // The length: kept from the last time this file was opened here, else worked out (and kept).
   let duration = lengths.get(key)
+  let durationLater = false
+  if (!duration && tune.deferDuration && opts.durationHint > 0) { duration = opts.durationHint; durationLater = true }
   if (!duration) {
     duration = await input.computeDuration()
     lengths.set(key, duration)
@@ -316,8 +325,8 @@ export async function startLocalPlayer(video, url, opts = {}) {
       },
     })
     const output = new MB.Output({
-      format: new MB.Mp4OutputFormat({fastStart: "fragmented", minimumFragmentDuration: 2}),
-      target: new MB.StreamTarget(writable, {chunked: true, chunkSize: 512 * 1024}),
+      format: new MB.Mp4OutputFormat({fastStart: "fragmented", minimumFragmentDuration: tune.fragment}),
+      target: new MB.StreamTarget(writable, {chunked: true, chunkSize: tune.chunkKB * 1024}),
     })
     const conversion = await MB.Conversion.init({
       input, output,
@@ -418,6 +427,18 @@ export async function startLocalPlayer(video, url, opts = {}) {
   if (opts.onPhase) opts.onPhase("first")
   await start(resume)
   video.play().catch(() => {})
+  // The length taken from the title's running time for the start: the file's own read once the
+  // picture is moving (not beside the first reads), and the seek bar corrected if it differs.
+  if (durationLater) {
+    let asked = false
+    const readLength = () => {
+      if (asked || state.stopped) return
+      asked = true
+      input.computeDuration().then((d) => { if (d > 0) { lengths.set(key, d); duration = d; try { if (state.mse && Math.abs(state.mse.ms.duration - d) > 1) state.mse.ms.duration = d } catch (e) {} } }).catch(() => {})
+    }
+    video.addEventListener("playing", readLength, {once: true})
+    setTimeout(readLength, 4000)
+  }
 
   const ctl = {
     duration,

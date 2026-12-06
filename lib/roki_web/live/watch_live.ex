@@ -549,9 +549,9 @@ defmodule RokiWeb.WatchLive do
     %{
       heading: title.title <> now_playing(title, season, episode),
       artwork: title.poster && Roki.Images.local(title.poster),
-      # A film's running time (minutes): the device player's seek bar when the file's own length
-      # cannot be read.
-      runtime: if(title.type == "movie", do: title[:minutes])
+      # The running time (minutes) — a film's, or a show's usual episode: the device player's seek
+      # bar until the file's own length is read (behind the first frame).
+      runtime: title[:minutes]
     }
   end
 

@@ -788,6 +788,24 @@ A pin (a resume, a new source) is set again on `loadedmetadata` and once its dat
 Exercised in Chromium against `/lab/local.html` with a test film from a throttled range server
 (tap seek, drag, seek back, far ahead of a slow read, a seek interrupting another, play-out).
 
+## The device player's start, benchmarked (2026-12-06)
+`test/e2e/player_start_bench.js` (Chromium, `/lab/local.html`, a 150 MB test film from a range
+server with a byte rate and a per-request latency; MP4 with the index in front and MKV with it at
+the tail; `opts.tune` knobs on `startLocalPlayer`). Five approaches were measured one by one, then
+combined; ms to the first frame, minimum of 5–7 runs (medians agree), slow link = 1.5 MB/s, 150 ms:
+
+| approach | fast MP4 | fast MKV | slow MP4 | slow MKV | kept |
+|---|---|---|---|---|---|
+| baseline (512 KB chunks, 2 s fragments, length read first) | 287 | 262 | 710 | 1150 | — |
+| mediabunny `prefetchProfile: "network"` | = | = | = | = | no (same reads) |
+| small bites (128 KB chunks, 1 s fragments) | = | = | 680 | = | yes (MP4) |
+| length deferred (title's running time first, the file's own read after the first frame) | = | = | 690 | 850 | yes (MKV: the tail read) |
+| libraries ahead (preloaded, Dolby off the path) | −10 | −10 | −150 | −130 | yes (shipped as `preload_player`) |
+| **all of them, the defaults now** | 278 | 252 | 541 | 680 | |
+
+The baseline's slow-link MP4 is bimodal (710 / 950): some runs spend one more round trip before the
+first frame — not yet explained, a follow-up. A real phone adds its own CPU time to all of these.
+
 ## The seek guard (Safari's throw back to 0:00)
 - `guardSeeks` in sidebar.js (native HLS only): a seek that lands at 0:00 although it went far in is asked again when the element says something new (`seeked`, `progress`, `durationchange`, `canplay`) and on a timer, not more than twice a second, for 20 s (60 s while the place is past what is written); a snap after the landing re-arms it; a seek that needed more than one ask, or never landed, is reported once (`seek_report` → `Logger.info` on the watch page, with the device) — whoever asked: the page (`landAt`) or the browser's own controls, which on a phone are the fullscreen player's and never pass through the page (`seeking` records their aim; ALEX-158). Safari's snap can come as a seek of its own: one to the start within 4 s of a seek far in keeps the aim; a seek to the start later is meant and clears it. After landing the aim is kept until replaced or 20 s old. `seek_guard.test.mjs` simulates the four cases with a fake video element.
 
