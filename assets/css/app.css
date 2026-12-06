@@ -577,6 +577,11 @@ html.study-open .site-header { display: none; }
 .study-loading-bar { width: 100%; height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.2); overflow: hidden; }
 .study-loading-bar[hidden] { display: none; }
 .study-loading-bar > i { display: block; height: 100%; width: 0; background: var(--color-primary); transition: width 0.25s linear; }
+/* Ready but refused autoplay: the overlay is the Play button — a ▶ where the spinner was, and it
+   takes the tap (the only state in which it does). */
+.study-loading[data-tap] { pointer-events: auto; cursor: pointer; }
+.study-loading[data-tap] .study-loading-spin { animation: none; border: 0; width: auto; height: auto; }
+.study-loading[data-tap] .study-loading-spin::before { content: "▶"; display: block; font-size: 2rem; line-height: 1; }
 @keyframes study-spin { to { transform: rotate(360deg); } }
 .study-line {
   /* Selectable in every mode, a word or a whole line to copy: the line takes the pointer (only

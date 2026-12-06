@@ -31,6 +31,15 @@ test("a conversion catching up to where you left off", () => {
   assert.equal(s.fraction, 0.5)
 })
 
+test("a refused autoplay asks for the tap, and only while paused", () => {
+  const r = describe({starting: false, refused: true, paused: true, stalled: null})
+  assert.equal(r.title, "Tap to play")
+  assert.equal(r.tap, true)
+  assert.equal(describe({starting: false, refused: true, paused: false, stalled: null}), null)
+  // Still loading: the loading card, not the tap (the video is not ready to be tapped yet).
+  assert.equal(describe({starting: true, refused: false, paused: true, phase: "first", elapsed: 3}).title, "Loading the first seconds")
+})
+
 test("a stall mid-film shows after a moment, not while paused", () => {
   assert.equal(describe({stalled: 300, paused: false}), null)
   assert.equal(describe({stalled: 900, paused: true}), null)

@@ -36,12 +36,21 @@ const TITLES = {
  * `bytes` (arrived so far), `rate` (bytes/s), `part` ({loaded, total} of what is loading now),
  * `ahead` (seconds ready past the playhead), `catchup` ({target, reach, rate} on the film's clock),
  * `seekTo` (a read from a new place), `stalled` (ms waiting mid-film), `paused`,
- * `deadline` (s until the page gives up on this source), `from` (where in the film it starts).
- * Returns `{title, detail, fraction}` (fraction null when unknown), or null: nothing to show.
+ * `deadline` (s until the page gives up on this source), `from` (where in the film it starts),
+ * `refused` (ready, but the browser would not start it without a tap).
+ * Returns `{title, detail, fraction}` (fraction null when unknown; `tap` when a tap is what is
+ * wanted), or null: nothing to show.
  */
 export function describe(s) {
   const join = (...xs) => xs.filter(Boolean).join(" · ")
   const speed = formatRate(s.rate)
+
+  // The video is ready and the browser refused to start it by itself (a phone wants a tap for
+  // sound, and the one on Play is spent when finding the release took a while): say so, once,
+  // in place of a spinner over a video that is ready.
+  if (s.refused && s.paused) {
+    return {title: "Tap to play", detail: "Ready — your browser wants a tap before it plays sound", fraction: null, tap: true}
+  }
 
   if (s.seekTo != null) {
     return {title: `Loading from ${formatTime(s.seekTo)}`, detail: join(speed), fraction: null}
@@ -114,7 +123,9 @@ export function bindLoading(stage, video, study) {
     if (st && st.starting && video.readyState >= 3 && (!video.paused || video.currentTime > 0 || st.playRefused)) st.starting = false
   }
 
-  video.addEventListener("playing", () => { if (st) st.starting = false; waitingSince = null; render() })
+  video.addEventListener("playing", () => { if (st) { st.starting = false; st.playRefused = false }; waitingSince = null; render() })
+  // The tap the browser wants: the overlay itself takes it.
+  el.addEventListener("click", () => { if (el.hasAttribute("data-tap")) video.play().catch(() => {}) })
   video.addEventListener("waiting", () => { if (waitingSince == null) waitingSince = performance.now() })
   for (const ev of ["canplay", "pause", "seeked", "timeupdate"]) {
     video.addEventListener(ev, () => {
@@ -161,10 +172,12 @@ export function bindLoading(stage, video, study) {
       paused: video.paused,
       deadline: st && st.startup ? (st.at + st.startup - now) / 1000 : null,
       from: st ? st.from : 0,
+      refused: !!(st && st.playRefused) && video.readyState >= 3,
     })
 
     el.hidden = !shown
     if (!shown) return
+    el.toggleAttribute("data-tap", !!shown.tap)
     titleEl.textContent = shown.title
     detailEl.textContent = shown.detail
     bar.hidden = shown.fraction == null

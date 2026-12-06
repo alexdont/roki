@@ -553,7 +553,10 @@ export async function startLocalPlayer(video, url, opts = {}) {
   const resume = Math.max(0, Number(opts.resume) || 0)
   if (opts.onPhase) opts.onPhase("first")
   await start(resume)
-  video.play().catch(() => {})
+  // Refused without a fresh gesture (a phone, when finding the release took longer than the tap
+  // on Play stays good for): the page is told, so its overlay asks for the tap instead of saying
+  // "loading" over a video that is ready — it did, for as long as it took the person to tap.
+  video.play().catch(() => { if (opts.onPlayRefused) opts.onPlayRefused() })
   // The length taken from the title's running time for the start: the file's own read once the
   // picture is moving (not beside the first reads), and the seek bar corrected if it differs.
   if (durationLater) {

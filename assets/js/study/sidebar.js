@@ -1862,6 +1862,7 @@ export const StudySidebar = {
           onFail: (why) => { if (this.playerUrl === p.url) this.pushEvent("player_failed", {why, local: true, ua: navigator.userAgent.slice(0, 160)}) },
           onReady: (ctl) => { if (this.playerUrl !== p.url) { ctl.stop(); return }; this.ready = true; this.refreshAudio() },
           onSeeking: (on) => { if (this.playerUrl === p.url && this.stage) this.stage.dataset.seeking = on ? "true" : "false"; this.video.dispatchEvent(new Event("timeupdate")) },
+          onPlayRefused: () => { if (this.playerUrl === p.url) { this.playNeededTap = true; this.loader.playRefused() } },
         })
         // The release's own subtitle tracks arrive as the file is read; each time, into the list.
         if (this.local && this.playerUrl === p.url) { const ctl = this.local; ctl.onSubtitleTracks(() => { if (this.local === ctl) this.addLocalSubtitles(ctl) }) }
@@ -1931,7 +1932,7 @@ export const StudySidebar = {
 
     if (p.resume > 0) this.seekWhenReachable(p.resume)
     // May be refused without a gesture; the controls are right there.
-    v.play().catch(() => { if (this.playerUrl === p.url) this.loader.playRefused() })
+    v.play().catch(() => { if (this.playerUrl === p.url) { this.playNeededTap = true; this.loader.playRefused() } })
     this.watchPicture()
   },
 
@@ -1965,7 +1966,7 @@ export const StudySidebar = {
     try {
       this.pushEvent("play_report", {
         since_page: Math.round(now - (this.mountedAt || now)), since_source: Math.round(now - (this.mediaAt || now)),
-        player: this.local ? "device" : this.hls ? "hlsjs" : "native", bytes: st ? st.bytes : null, reads: st ? st.starts : null,
+        player: (this.local ? "device" : this.hls ? "hlsjs" : "native") + (this.playNeededTap ? " (after a tap)" : ""), bytes: st ? st.bytes : null, reads: st ? st.starts : null,
         ua: navigator.userAgent.slice(0, 120),
       })
     } catch (e) {}

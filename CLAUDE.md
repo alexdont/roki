@@ -835,6 +835,15 @@ a stopped run's read landing after a seek reset the scanner's "jump coming" and 
 bytes were dropped as a look-ahead (no lines after a seek, one time in two).
 `test/e2e/player_subs.js` counts the cues through a play and two seeks.
 
+**"Loading the first seconds" over a video that was ready (a phone).** A browser refuses `play()`
+without a fresh gesture, and the tap on Play is spent once finding the release took more than a
+few seconds — the device player swallowed the refusal, so the overlay said "loading" until the
+person tapped the controls (15–20 s of a ready video). Now the refusal reaches the overlay
+(`onPlayRefused` → `loader.playRefused`), which becomes the Play button: "Tap to play", a ▶ in
+the spinner's place, the overlay itself taking the tap (`[data-tap]`, the only state in which it
+has pointer events); the play report says "(after a tap)". Checked in Chromium with its default
+autoplay policy (`describe` cases in `loading.test.mjs`).
+
 ## The seek guard (Safari's throw back to 0:00)
 - `guardSeeks` in sidebar.js (native HLS only): a seek that lands at 0:00 although it went far in is asked again when the element says something new (`seeked`, `progress`, `durationchange`, `canplay`) and on a timer, not more than twice a second, for 20 s (60 s while the place is past what is written); a snap after the landing re-arms it; a seek that needed more than one ask, or never landed, is reported once (`seek_report` → `Logger.info` on the watch page, with the device) — whoever asked: the page (`landAt`) or the browser's own controls, which on a phone are the fullscreen player's and never pass through the page (`seeking` records their aim; ALEX-158). Safari's snap can come as a seek of its own: one to the start within 4 s of a seek far in keeps the aim; a seek to the start later is meant and clears it. After landing the aim is kept until replaced or 20 s old. `seek_guard.test.mjs` simulates the four cases with a fake video element.
 
