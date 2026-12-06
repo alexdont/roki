@@ -812,7 +812,15 @@ packet lookup fix 1.65.2, TrueHD read support 1.64, many Matroska fixes 1.66.0; 
 The debrid host answers a far range in 0.21 s, so the Mac's stall was neither bytes nor the host;
 if it comes back, the device player now reports it: `seek_report` "device slow" after 4 s, "device
 stuck" at 12 s, "device landed" after, with bytes fetched since, the read's place, the buffered
-ranges and the player's last log lines (`deviceSeek` in sidebar.js).
+ranges and the player's last log lines (`deviceSeek` in sidebar.js). The first reports (Whalefall, a 14 Mbit/s WEB-DL,
+Firefox on Linux at ≈1.1–1.9 MB/s): two seeks landed in 21 s and 23 s after **40 and 44 MB** — not
+a stall, the three-cluster read on a link at the file's own bitrate. Why three: mediabunny uses only
+`CueClusterPosition` (never `CueRelativePosition`/`CueBlockNumber`), parses whole clusters, and for
+a track without cue points (the audio) retries "from the lookup entry preceding the clusters we just
+scanned" when the cue's cluster has no match — so the previous cluster and the one between are read
+for the audio's sake. Fewer bytes per seek is upstream work (an issue drafted for mediabunny, to be
+filed with the owner's consent) or a spliced input in roki (header + a cluster rewritten from the
+keyframe); neither done yet.
 
 ## The device player's start, benchmarked (2026-12-06)
 `test/e2e/player_start_bench.js` (Chromium, `/lab/local.html`, a 150 MB test film from a range
