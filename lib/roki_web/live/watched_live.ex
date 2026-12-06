@@ -51,6 +51,7 @@ defmodule RokiWeb.WatchedLive do
           history: nil,
           ratings: %{},
           season_notes: %{},
+          episode_log: %{},
           sort: :latest,
           kind: :all,
           q: "",
@@ -118,6 +119,7 @@ defmodule RokiWeb.WatchedLive do
     socket
     |> start_async(:ratings, fn -> Profile.ratings(uuid) end)
     |> start_async(:season_notes, fn -> Profile.season_notes(uuid) end)
+    |> start_async(:episode_log, fn -> Roki.EpisodeLog.by_show(uuid) end)
     |> start_async(:history, fn -> Profile.history_all(uuid) end)
     |> refresh_ratings()
   end
@@ -145,7 +147,9 @@ defmodule RokiWeb.WatchedLive do
   defp arranged(%{assigns: a}) when is_list(a.history) do
     list =
       Profile.arrange(
-        Profile.by_season(a.history, a.season_notes, a.owner? or a.profile.show_ratings),
+        a.history
+        |> Profile.by_season(a.season_notes, a.owner? or a.profile.show_ratings)
+        |> Profile.by_month(a.episode_log, a.season_notes),
         if(a.owner? or a.profile.show_ratings, do: a.ratings, else: %{}),
         a.kind,
         a.sort,
@@ -609,6 +613,11 @@ defmodule RokiWeb.WatchedLive do
   # ── async results ──────────────────────────────────────────────────
 
   @impl true
+  def handle_async(:episode_log, {:ok, %{} = log}, socket),
+    do: {:noreply, assign(socket, :episode_log, log)}
+
+  def handle_async(:episode_log, _other, socket), do: {:noreply, socket}
+
   def handle_async(:season_notes, {:ok, %{} = notes}, socket),
     do: {:noreply, assign(socket, :season_notes, notes)}
 
@@ -1665,6 +1674,13 @@ defmodule RokiWeb.WatchedLive do
   defp select_layer(assigns) do
     ~H"""
     <.status_pill item={@i} />
+    <%!-- The episodes this listing stands for (its month's): "S1 E1–3", "E7–10 ✓". --%>
+    <span
+      :if={@i[:range]}
+      class="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-md bg-black/75 px-1.5 py-0.5 text-[0.65rem] font-bold leading-tight text-white shadow"
+    >
+      {@i.range}
+    </span>
     <button
       :if={@select? and @selectable?}
       type="button"
@@ -1693,7 +1709,13 @@ defmodule RokiWeb.WatchedLive do
   defp day_row(assigns) do
     ~H"""
     <div class="flex items-center justify-between text-xs text-base-content/50">
-      <span>{if @i[:season_no], do: "S#{@i.season_no} · "}{day(@i)}</span>
+      <span>
+        {cond do
+          @i[:range] -> "#{@i.range} · "
+          @i[:season_no] -> "S#{@i.season_no} · "
+          true -> nil
+        end}{day(@i)}
+      </span>
       <span
         :if={@i.score == nil and @i[:show_score] != nil and @show_score}
         class="font-semibold text-warning"
@@ -1911,5 +1933,9 @@ defmodule RokiWeb.WatchedLive do
   # title (or a season of a show — placed by `season_notes`) moves to its day at once.
   defp reloaded(%{assigns: %{uuid: uuid}} = socket),
     do:
-      assign(socket, history: Profile.history_all(uuid), season_notes: Profile.season_notes(uuid))
+      assign(socket,
+        history: Profile.history_all(uuid),
+        season_notes: Profile.season_notes(uuid),
+        episode_log: Roki.EpisodeLog.by_show(uuid)
+      )
 end

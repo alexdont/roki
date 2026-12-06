@@ -498,6 +498,22 @@ The title page's fourth button (`Roki.Watch.my_rating/2`, `rate/3`, `clear_ratin
 
 TMDB rates a show as a whole, so a show with several seasons can also be rated **per season on Roki** (`roki_season_ratings`: user, tmdb id, season, score; `Profile.season_ratings/2`, `season_rating/3`, `put_season_rating/4`, `clear_season_rating/3`; never sent anywhere). Nothing is copied: a season with no row of its own *reads as the show's rating* (`{:seeded, score}`, drawn dimmed), so rating the show again moves every season that was never rated apart; setting a season makes it its own (`{:own, score}`, blue). On the episodes page (`season_scope/1`: several sections, no MyAnimeList entry for the season — anime with entries are still rated per entry on MyAnimeList) the star beside the season picker opens the same sheet, titled "· Season N", saving under `:season_rating`; the title page shows "Your seasons" chips (`season_ratings_strip`). `Watch.rate_season/4` also writes a `rated` feed entry carrying the season ("rated Show season 2"; `Activity.retract_rated/4` keeps the show's own and each season's entries apart), tells friends the same, and marks the season's aired, unmarked episodes watched (the show itself is not completed). The profile's breakdown counts a season's own rating with the shows. **The day a season was watched is kept and never moved by a rating:** when the last aired episode of a fully aired season is marked (any path — `scrobble/2` runs `date_finished_seasons/2`) that day goes to `roki_season_dates` with `Profile.set_season_date_once/5` (an existing date is left alone; only the owner's own edit on the watched page, `set_season_date/5`, changes it), and the watched page lists **a show once per dated season** (`Profile.by_season/3`, in `arranged/1`, then re-sorted newest first so months stay in sequence): each listing on that season's own day, carrying `season_no`, its own rating (the show's stands in for a season never rated) and the show's `key` — so selecting, dating and removing still act on the show, and the count (`title_count/1`) counts the show once. A show with seasons watched beyond the dated ones ("3/5 seasons", 2 dated) keeps its own listing as well; films, anime entries and undated shows stay one listing. Rated-but-undated seasons show as a line under the row (`Profile.season_notes/1`; the rating only where ratings are shown).
 
+### The episode log and the month-by-month history (2026-12-06)
+
+`Roki.EpisodeLog` (`roki_episode_log`: user, TMDB show, MAL entry or 0, season, episode,
+`watched_at`, how) keeps which episode was finished on which day, filled on every history sync
+from laev's own per-mark times (`sync.json` `positions` "seen" + `updated_at`), so the site's
+marks, the player's and the terminal app's all land the same; an episode taken off leaves it. A
+second that stamped more than three titles at once is an import or a sync: logged without a day
+(alex: 6,776 episodes, 915 with a day). An anime's episodes are logged under its TMDB show with
+the MyAnimeList entry kept, numbered as the entry numbers them. `Profile.by_month/3` (after
+`by_season/3`, on the watch history and the profile's wall) makes a show's listing one per month
+of watching — on the month's last day, its `range` ("S1 E1–3", "E7–10 ✓": the tick on the month it
+ended in) — a month that is over never changes, more watching in one month moves its listing;
+imported episodes stay on the show's own listing (joining its month if that month has watching);
+dated seasons keep their own listing and are left out of the months. The range shows on the
+history's poster (top right) and under it, and on the wall's badge.
+
 ### Friends on the grids
 
 `Roki.Friends` reads, from the site's own copies (`roki_watched`, `roki_ratings` — never a friend's

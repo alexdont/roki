@@ -47,7 +47,13 @@ defmodule Roki.Showcase do
     all =
       uuid
       |> Profile.history_all()
-      |> Profile.by_season(Profile.season_notes(uuid), scores != nil)
+      |> then(fn items ->
+        notes = Profile.season_notes(uuid)
+
+        items
+        |> Profile.by_season(notes, scores != nil)
+        |> Profile.by_month(Roki.EpisodeLog.by_show(uuid), notes)
+      end)
       |> Enum.filter(&is_binary(&1.poster))
 
     shows = Profile.show_scores(all, scores || %{})
@@ -71,6 +77,8 @@ defmodule Roki.Showcase do
           # How much of it: a listing for one dated season is that season, watched; the show's own
           # listing says where it stands ("2/10 episodes", "1/3 seasons", on hold) — the wall marks
           # what was only partly seen, so one episode does not read as the whole series.
+          # The episodes of the month this listing stands for ("S1 E1–3", "E7–10 ✓").
+          range: i[:range],
           status: if(is_nil(i[:season_no]), do: i[:status]),
           note: if(is_nil(i[:season_no]), do: i[:note]),
           score: Profile.score_of(scores || %{}, i),

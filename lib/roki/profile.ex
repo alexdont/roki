@@ -587,6 +587,9 @@ defmodule Roki.Profile do
         )
 
         replace_watched(uuid, items)
+        # Which episodes were watched on which day, kept beside it (`Roki.EpisodeLog`): what the
+        # history's month-by-month listings are made of.
+        Roki.EpisodeLog.sync(uuid)
         # What genres these are, read behind the page (once each, kept).
         Roki.Genres.fill_later(
           for(i <- items, i.type in ["movie", "tv"], is_integer(i.id), do: {i.type, i.id}),
@@ -1038,6 +1041,107 @@ defmodule Roki.Profile do
         do: list,
         else: Enum.sort_by(list, &{if(&1.dated?, do: 0, else: 1), -&1.at})
     end)
+  end
+
+  @doc """
+  A show's listing as the months it was watched in (`Roki.EpisodeLog`): one listing a month, on
+  the last day of watching in it, with the episodes of that month (`range`: "S1 E1–3", an anime
+  entry's "E4–6") and a tick on the month it was finished or caught up ("E7–10 ✓"). A month that
+  is over never changes; watching more in one month moves that month's listing along. Episodes
+  that came in an import have no day: they stay on the show's own listing, with their range.
+  Seasons given a day of their own (`by_season/3`) keep their listing, and their episodes are
+  left out of the months. Films, and shows with nothing in the log, are as they were.
+  """
+  def by_month(items, log, notes \\ %{}) when is_map(log) do
+    items
+    |> Enum.flat_map(&months_of(&1, log, notes))
+    |> then(fn list ->
+      if length(list) == length(items),
+        do: list,
+        else: Enum.sort_by(list, &{if(&1.dated?, do: 0, else: 1), -&1.at})
+    end)
+  end
+
+  defp months_of(%{type: "tv", id: id} = item, log, notes) when is_integer(id) do
+    if item[:season_no], do: [item], else: months_split(item, episodes_for(item, log, notes))
+  end
+
+  defp months_of(item, _log, _notes), do: [item]
+
+  # This listing's episodes: an anime entry's by its own numbering; a show's (never the TMDB
+  # numbering of an anime, which repeats its entries' episodes) without its dated seasons.
+  defp episodes_for(%{id: id} = item, log, notes) do
+    rows = Map.get(log, id, [])
+
+    case item[:mal_id] do
+      mal when is_integer(mal) ->
+        Enum.filter(rows, &(&1.mal_id == mal))
+
+      _ ->
+        if Enum.any?(rows, &(&1.mal_id > 0)) do
+          []
+        else
+          dated =
+            for n <- Map.get(notes, item[:key], []), n.at != nil, into: MapSet.new(), do: n.season
+
+          Enum.filter(rows, &(&1.mal_id == 0 and not MapSet.member?(dated, &1.season)))
+        end
+    end
+  end
+
+  defp months_split(item, []), do: [item]
+
+  defp months_split(item, rows) do
+    {dated, undated} = Enum.split_with(rows, &is_integer(&1.at))
+    done? = item[:status] in ["finished", "up_to_date"]
+
+    # The imported episodes belong to the show's own listing — on its day, when it has one. In a
+    # month that also has watching, they join that month's listing rather than make a second.
+    own_month = if item[:dated?] && is_integer(item[:at]) && item.at > 0, do: month_of(item.at)
+    groups = Enum.group_by(dated, &month_of(&1.at))
+    joined? = undated != [] and own_month != nil and Map.has_key?(groups, own_month)
+    groups = if joined?, do: Map.update!(groups, own_month, &(&1 ++ undated)), else: groups
+
+    months = Enum.sort_by(groups, &elem(&1, 0))
+    last = months |> List.last() |> then(&(&1 && elem(&1, 0)))
+
+    listings =
+      for {month, eps} <- months do
+        days = for e <- eps, is_integer(e.at), do: e.at
+
+        Map.merge(item, %{
+          at: if(days == [], do: item.at, else: Enum.max(days)),
+          dated?: true,
+          month: month,
+          # The tick goes on the month it ended in — the latest one — however it began.
+          range: range_of(eps, done? and month == last)
+        })
+      end
+
+    cond do
+      undated == [] or joined? -> listings
+      listings == [] -> [Map.put(item, :range, range_of(undated, done?))]
+      true -> listings ++ [Map.put(item, :range, range_of(undated, false))]
+    end
+  end
+
+  defp month_of(at), do: at |> DateTime.from_unix!() |> Calendar.strftime("%Y-%m")
+
+  @doc false
+  # "S1 E1–3", "S1 E8 – S2 E3", an anime entry's "E4–6", one episode "E5"; " ✓" when it ended there.
+  def range_of(eps, done?) do
+    eps = Enum.sort_by(eps, &{&1.season, &1.episode})
+    {a, b} = {hd(eps), List.last(eps)}
+    tag = fn e -> if e.season > 0, do: "S#{e.season} E#{e.episode}", else: "E#{e.episode}" end
+
+    text =
+      cond do
+        a == b -> tag.(a)
+        a.season == b.season -> "#{tag.(a)}–#{b.episode}"
+        true -> "#{tag.(a)} – #{tag.(b)}"
+      end
+
+    if done?, do: text <> " ✓", else: text
   end
 
   defp split_seasons(items, notes, scores?) do
