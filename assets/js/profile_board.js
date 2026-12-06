@@ -14,6 +14,15 @@ import { mountNameFx } from "./profile_namefx"
 
 const SHAPE_URL = "/vendor/poster-shape.js" // a name in a variable: the bundler leaves it alone
 const KINDS = [["movie", "Movies", "#ff6a13"], ["tv", "Shows", "#3b82f6"], ["anime", "Anime", "#d946ef"], ["manga", "Manga", "#22c55e"]]
+// How much of a title was seen, when not all of it: "2/10 ep", "1/3 seasons", "On hold". Nothing
+// for something finished or caught up (every episode out watched).
+const partOf = (t) => {
+  const m = /(\d+)\s*\/\s*(\d+)\s*(episode|season)/.exec(t.note || "")
+  if (m && +m[1] < +m[2]) return m[3] === "episode" ? `${m[1]}/${m[2]} ep` : `${m[1]}/${m[2]} seasons`
+  if (t.status === "on_hold") return "On hold"
+  if (t.status === "progress") return m ? null : "Started"
+  return null
+}
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 const gl = (() => { let v; return () => (v ??= (() => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")) } catch { return false } })()) })()
@@ -569,7 +578,7 @@ export const ProfileBoard = {
       if (this.monthsBox.querySelector(`[data-m="${this.shown}"]`)) continue
       this.monthsBox.insertAdjacentHTML("beforeend", `<div class="pb-month" data-m="${this.shown}">${esc(label)} <span class="pb-mono">${list.length}</span></div>
         <div class="pb-grid">${list.map((t) => `<a href="${esc(t.href || "#")}" data-phx-link="redirect" data-phx-link-state="push" data-si="${t.si}" style="--tilt:${((rnd() * 2 - 1) * 2).toFixed(2)}deg">
-          <img src="${esc(t.poster)}" alt="${esc(t.title)}${t.season ? `, season ${t.season}` : ""}" loading="lazy" decoding="async" width="342" height="513" style="width:100%;height:auto;aspect-ratio:2/3;object-fit:cover">${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : t.show_score ? `<span class="pb-sc pb-sc-show" title="The show's rating — this season has none of its own">★ ${t.show_score}</span>` : ""}${t.season ? `<span class="pb-season" aria-hidden="true">S${t.season}</span>` : ""}</a>`).join("")}</div>`)
+          <img src="${esc(t.poster)}" alt="${esc(t.title)}${t.season ? `, season ${t.season}` : ""}" loading="lazy" decoding="async" width="342" height="513" style="width:100%;height:auto;aspect-ratio:2/3;object-fit:cover">${t.score ? `<span class="pb-sc">★ ${t.score}</span>` : t.show_score ? `<span class="pb-sc pb-sc-show" title="The show's rating — this season has none of its own">★ ${t.show_score}</span>` : ""}${t.season ? `<span class="pb-season" aria-hidden="true">S${t.season}</span>` : partOf(t) ? `<span class="pb-season pb-part" title="Partly watched">${esc(partOf(t))}</span>` : ""}</a>`).join("")}</div>`)
       this.awaitTiles([...this.monthsBox.lastElementChild.children])
       this.dealIn([...this.monthsBox.lastElementChild.children])
     }

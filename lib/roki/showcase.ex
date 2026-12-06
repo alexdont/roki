@@ -68,6 +68,11 @@ defmodule Roki.Showcase do
           # posters of one show read as seasons, not duplicates). The score as the watch history
           # page shows it: a season's own, an anime's MyAnimeList entry's (GTO), else the title's.
           season: i[:season_no],
+          # How much of it: a listing for one dated season is that season, watched; the show's own
+          # listing says where it stands ("2/10 episodes", "1/3 seasons", on hold) — the wall marks
+          # what was only partly seen, so one episode does not read as the whole series.
+          status: if(is_nil(i[:season_no]), do: i[:status]),
+          note: if(is_nil(i[:season_no]), do: i[:note]),
           score: Profile.score_of(scores || %{}, i),
           # An anime season never rated itself: the show's rating, drawn like its own.
           show_score:

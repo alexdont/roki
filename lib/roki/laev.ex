@@ -1431,7 +1431,8 @@ defmodule Roki.Laev do
 
   Anime is left as laev has it (MyAnimeList decides where an anime is), and so is anything on hold.
   """
-  def shelf_rows do
+  # `one_per_show: false` keeps every MyAnimeList entry: the watch history lists each season.
+  def shelf_rows(opts \\ []) do
     # Laev pushes from inside (a show over for good marks itself): under the sync lock.
     {fixed, moved} =
       serial(&Shelf.rows/0)
@@ -1449,7 +1450,8 @@ defmodule Roki.Laev do
         end
       end)
 
-    {fixed, dropped} = without_doubles(fixed)
+    {fixed, dropped} =
+      if Keyword.get(opts, :one_per_show, true), do: without_doubles(fixed), else: {fixed, %{}}
     {Shelf.divide_sections(fixed), moved, dropped}
   end
 
@@ -1775,8 +1777,16 @@ defmodule Roki.Laev do
   """
   def unfinished(uuid) do
     run(uuid, fn ->
-      for row <- elem(shelf_rows(), 0),
-          is_map(row),
+      # Every entry (the shelf merges an anime's seasons into one; the history keeps them apart) —
+      # but not the TMDB show's own listing of an anime, the same episodes counted again.
+      rows = shelf_rows(one_per_show: false) |> elem(0) |> Enum.filter(&is_map/1)
+
+      anime =
+        for %{mal_id: m, type: "tv", id: id} <- rows, is_integer(m), into: MapSet.new(), do: id
+
+      for row <- rows,
+          not (row[:type] == "tv" and not is_integer(row[:mal_id]) and
+                 MapSet.member?(anime, row[:id])),
           is_binary(row[:title]) or is_integer(row[:mal_id]) do
         at = row[:watched_at]
 
@@ -1791,7 +1801,7 @@ defmodule Roki.Laev do
           at: if(is_integer(at), do: at, else: 0),
           dated?: is_integer(at) and at > 0,
           status: status_of(Laev.Shelf.section_of(row)),
-          note: note_of(row[:note])
+          note: note_of(row[:note]) || episodes_seen(row)
         }
       end
     end)
@@ -1814,6 +1824,21 @@ defmodule Roki.Laev do
   end
 
   defp note_of(_), do: nil
+
+  # An anime laev says nothing more of (one on hold): how many of its episodes are marked, so a
+  # season stopped after one episode does not read as watched.
+  defp episodes_seen(%{mal_id: mal}) when is_integer(mal) do
+    with n when is_integer(n) and n > 0 <- Map.get(Laev.Position.anime_marks(), mal, 0),
+         total when is_integer(total) and total > 0 <- Laev.Anime.episodes(mal) do
+      if n < total, do: "#{n}/#{total} episodes"
+    else
+      _ -> nil
+    end
+  rescue
+    _ -> nil
+  end
+
+  defp episodes_seen(_row), do: nil
 
   @doc """
   Posters for the finished titles being shown that laev has no card for yet: read from TMDB
