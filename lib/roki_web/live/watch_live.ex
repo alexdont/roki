@@ -539,7 +539,10 @@ defmodule RokiWeb.WatchLive do
   defp media_info(%{title: %{} = title, season: season, episode: episode}) do
     %{
       heading: title.title <> now_playing(title, season, episode),
-      artwork: title.poster && Roki.Images.local(title.poster)
+      artwork: title.poster && Roki.Images.local(title.poster),
+      # A film's running time (minutes): the device player's seek bar when the file's own length
+      # cannot be read.
+      runtime: if(title.type == "movie", do: title[:minutes])
     }
   end
 
@@ -1000,6 +1003,16 @@ defmodule RokiWeb.WatchLive do
   end
 
   def handle_event("seek_back", _params, socket), do: {:noreply, socket}
+
+  # The player's word on a seek that took more than one ask, or never landed (sidebar.js
+  # `seekReport`): logged, so a phone that cannot seek leaves evidence here.
+  def handle_event("seek_report", params, socket) when is_map(params) do
+    Logger.info(
+      "seek report #{socket.assigns.type}/#{socket.assigns.id}: #{params["how"]} — asked #{params["asked"]}s, at #{params["at"]}s after #{params["tries"]} asks in #{params["ms"]} ms, reach #{inspect(params["reach"])}, ready #{params["ready"]}, #{if params["native"], do: "native", else: "page"} player, #{params["ua"]}"
+    )
+
+    {:noreply, socket}
+  end
 
   # The page could not show the video it was given (no picture, or the media engine refused it).
   # Nothing is converted or replaced behind the viewer's back: they are asked. The two answers —

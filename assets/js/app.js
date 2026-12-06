@@ -201,7 +201,8 @@ window.rokiLocalPlayer = startLocalPlayer
 try { const q = new URLSearchParams(location.search); if (q.get("diag") === "1") sessionStorage.setItem("roki-diag", q.toString()) } catch (e) {}
 window.rokiSubtitleScanner = SubtitleScanner
 
-const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
+// (A lab page has no CSRF tag: nothing of LiveView runs there, the socket just has no token.)
+const csrfToken = document.querySelector("meta[name='csrf-token']")?.getAttribute("content")
 // Which player this device uses. Remembered here, not on the server: a phone wants its own
 // player (VLC), a laptop the page. The title page reads both from the socket params.
 const platform = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)

@@ -489,32 +489,62 @@ export const StudySidebar = {
   // A seek that lands at 0:00 although it was asked to go far in is asked again — whoever asked:
   // this page (`landAt`), or the browser's own controls, which on a phone are the fullscreen
   // player's and never pass through this page (ALEX-158: on a phone, skipping forward kept
-  // throwing the film back to the start). A phone on a slower connection can take a few tries
-  // before the place is loaded, so it is asked again up to four times, waiting longer each time.
+  // throwing the film back to the start). The place may not be loaded yet, or not even written
+  // yet (the conversion is behind it): so it is asked again when the element says something new
+  // (`seeked`, more loaded, a longer file), not more often than twice a second, for up to a
+  // minute while the place is still past what is written, twenty seconds otherwise. Whether it
+  // took more than one ask, and how it ended, is reported once (`seek_report`).
   guardSeeks() {
     const v = this.video
-    const waits = [400, 1000, 2000, 3500]
+    const reach = () => { const r = v.seekable; return r && r.length ? r.end(r.length - 1) : Infinity }
+    const again = () => {
+      const a = this.lastAsk
+      if (!a || this.local || a.done) return
+      const age = Date.now() - a.at
+      const near = Math.abs(v.currentTime - a.rel) < 2
+      if (near) { if (a.tries) this.seekReport(a, "landed"); a.done = true; return }
+      const beyond = reach() < a.rel - 1
+      if (age > (beyond ? 60000 : 20000) || a.tries >= 30) { this.seekReport(a, beyond ? "gave up: not written yet" : "gave up"); a.done = true; return }
+      if (a.rel > 5 && v.currentTime < 2 && !beyond && Date.now() - (a.last || 0) > 500) {
+        a.tries++
+        a.last = Date.now()
+        v.currentTime = a.rel
+      }
+    }
     // A seek this page did not ask for: remember where it was going, as `landAt` does.
     v.addEventListener("seeking", () => {
       if (this.local) return
       const a = this.lastAsk
-      const mine = a && Math.abs(v.currentTime - a.rel) < 1 && Date.now() - a.at < 20000
+      const mine = a && Math.abs(v.currentTime - a.rel) < 1 && Date.now() - a.at < 60000
       // Safari's own throw back to 0:00 can come as a seek of its own: within a few seconds of a
       // seek far in, a "seek" to the start is that, not the person, and the guard keeps its aim.
       const snap = a && v.currentTime < 2 && a.rel > 5 && Date.now() - a.at < 4000
+      // (A snap after the landing: the aim is taken up again.)
+      if (snap) a.done = false
       // Anyone else's seek replaces what was asked before; one to the start is meant (no guard).
       if (!mine && !snap) this.lastAsk = v.currentTime > 5 ? {rel: v.currentTime, at: Date.now(), tries: 0} : null
     })
-    v.addEventListener("seeked", () => {
-      const a = this.lastAsk
-      if (!a || this.local || a.tries >= waits.length || Date.now() - a.at > 20000) return
-      if (a.rel > 5 && v.currentTime < 2) {
-        const wait = waits[a.tries++]
-        setTimeout(() => { if (this.lastAsk === a && v.currentTime < 2) v.currentTime = a.rel }, wait)
-      }
-      // Landed: the aim is kept a few seconds more, for a throw back that follows the landing
-      // (the remembered seek is dropped by age, or replaced by the next one).
-    })
+    // The element saying something new: landed, or thrown back; more of the file loaded or
+    // written (the place may be reachable now).
+    for (const ev of ["seeked", "progress", "durationchange", "canplay", "loadedmetadata"]) v.addEventListener(ev, again)
+    // And a slow phone that says nothing for a while: looked at on a timer too.
+    v.addEventListener("seeked", () => { for (const ms of [400, 1000, 2000, 3500, 6000, 10000]) setTimeout(again, ms) })
+  },
+
+  // One line to the server about a seek that needed asking more than once (or never landed):
+  // where it was asked to go, where the element is, how many asks, the device — the evidence
+  // for the next phone that cannot seek. A few per play at most.
+  seekReport(a, how) {
+    this.seekReports = (this.seekReports || 0) + 1
+    if (this.seekReports > 5) return
+    const r = this.video.seekable
+    try {
+      this.pushEvent("seek_report", {
+        how, asked: Math.round(a.rel), at: Math.round(this.video.currentTime), tries: a.tries, ms: Date.now() - a.at,
+        reach: r && r.length ? Math.round(r.end(r.length - 1)) : null, ready: this.video.readyState, native: !this.hls && !this.local,
+        ua: navigator.userAgent.slice(0, 160),
+      })
+    } catch (e) {}
   },
 
   // The time the subtitles are on: the film's, minus the sync offset.
@@ -1820,6 +1850,7 @@ export const StudySidebar = {
         this.local = await startLocalPlayer(v, p.url, {
           // The release's own identity and size: the same file again is not measured again.
           fileKey: p.key ? `${p.key}:${p.filesize || ""}` : null,
+          durationHint: p.runtime > 0 ? p.runtime * 60 : null,
           resume: p.resume,
           audioLang: p.audio_lang,
           onPhase: (name) => { if (this.playerUrl === p.url) this.loader.phase(name) },

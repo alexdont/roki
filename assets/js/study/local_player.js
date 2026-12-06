@@ -123,6 +123,9 @@ export async function startLocalPlayer(video, url, opts = {}) {
     duration = await input.computeDuration()
     lengths.set(key, duration)
   }
+  // A file whose length cannot be read (a stream, a damaged index): the title's running time
+  // stands in, so the seek bar is the whole film rather than a live stream's none.
+  if (!(duration > 0) && opts.durationHint > 0) duration = opts.durationHint
   const tracks = await input.getTracks()
   log(`tracks read in ${Math.round(performance.now() - t0)} ms: ${headReads} reads, ${headHits} from this device`)
   const videoTrack = await pickVideo(tracks)
@@ -159,11 +162,63 @@ export async function startLocalPlayer(video, url, opts = {}) {
     }))
 
   const MS = window.ManagedMediaSource || window.MediaSource
-  // `seeking`: a read from a new place is under way (nothing of it is on screen yet); `target` is
-  // where it begins and `pending` a later seek asked for meanwhile (the newest one wins).
-  const state = {run: null, stopped: false, seeking: false, expect: null, starts: 0, target: null, pending: null}
+  // One MediaSource for the whole play, one SourceBuffer the reads write into at their real time.
+  // So a seek keeps the element where it was asked to go (the scrubber never reads 0:00 while the
+  // place is fetched), a seek back into what is buffered is the browser's own, and a read from a
+  // new place lands exactly there. (A source is made afresh only when the buffer's type changes —
+  // another audio codec — and then the element, reset by that, is pinned back to its place.)
+  //
+  // `seeking`: a read from a new place is under way and has not reached it; `target` where it
+  // begins; `pending` a seek waiting for the finger to let go of the scrubber; `busy` a start in
+  // flight and `next` the newest place asked for meanwhile (that one is read next, the rest are
+  // not).
+  const state = {run: null, stopped: false, seeking: false, expect: null, starts: 0, target: null, pending: null, timer: null, busy: false, next: null, mse: null}
+  const rangeEnd = (t) => {
+    const r = video.buffered
+    for (let i = 0; i < r.length; i++) if (t >= r.start(i) - 0.5 && t <= r.end(i) + 0.5) return r.end(i)
+    return t
+  }
+  const buffered = (t) => {
+    const r = video.buffered
+    for (let i = 0; i < r.length; i++) if (t >= r.start(i) - 0.5 && t <= r.end(i) + 0.5) return true
+    return false
+  }
 
-  // One read of the file from `from`: a conversion into a fresh MediaSource.
+  // The source and its buffer, made once for a type (and again for another).
+  async function attach(type) {
+    const m = state.mse
+    if (m && m.type === type && m.ms.readyState !== "closed") return m
+    if (m) { try { URL.revokeObjectURL(m.url) } catch (e) {} }
+    const ms = new MS()
+    const url = URL.createObjectURL(ms)
+    // WebKit's ManagedMediaSource attaches only to an element with remote playback off — set
+    // before the source, not after.
+    if ("disableRemotePlayback" in video) video.disableRemotePlayback = true
+    video.src = url
+    await new Promise((res) => ms.addEventListener("sourceopen", res, {once: true}))
+    let sb
+    try { sb = ms.addSourceBuffer(type) } catch (e) { fail(`addSourceBuffer: ${e.message}`); return null }
+    sb.mode = "segments"
+    // The whole film is the seek bar from the start: a duration left unknown (NaN) reads as a
+    // live stream to a native player (iOS shows no scrubber for one).
+    try { if (Number.isFinite(duration) && duration > 0) ms.duration = duration } catch (e) {}
+    state.mse = {ms, sb, type, url, created: true}
+    return state.mse
+  }
+
+  // The place to be at (a resume, a source made afresh): asked for now, and — a seek set before
+  // the source has its metadata can be dropped (iOS) — again when the metadata is in, and once
+  // more if the element is still not there when the place's data has arrived.
+  function pin(t) {
+    state.expect = t
+    const set = () => { if (Math.abs(video.currentTime - t) > 1) video.currentTime = t }
+    set()
+    if (video.readyState < 1) video.addEventListener("loadedmetadata", () => { if (state.expect === t) set() }, {once: true})
+    const check = () => { if (buffered(t)) { video.removeEventListener("progress", check); if (Math.abs(video.currentTime - t) > 1) set() } }
+    video.addEventListener("progress", check)
+  }
+
+  // One read of the file from `from`: a conversion written into the buffer at `from`.
   async function start(from) {
     state.starts++
     if (state.run) await state.run.stop()
@@ -175,32 +230,62 @@ export async function startLocalPlayer(video, url, opts = {}) {
     const type = mime("video", audioCodec ? `${videoCodec}, ${audioCodec}` : videoCodec)
     if (!supportsType(type)) { fail(`this browser does not play ${type}`); return }
 
-    const ms = new MS()
-    const objectUrl = URL.createObjectURL(ms)
-    // WebKit's ManagedMediaSource attaches only to an element with remote playback off — set
-    // before the source, not after.
-    if ("disableRemotePlayback" in video) video.disableRemotePlayback = true
-    video.src = objectUrl
-    await new Promise((res) => ms.addEventListener("sourceopen", res, {once: true}))
-    let sb
-    try { sb = ms.addSourceBuffer(type) } catch (e) { fail(`addSourceBuffer: ${e.message}`); return }
-    sb.mode = "segments"
-    sb.timestampOffset = from
-    try { ms.duration = duration } catch (e) {}
+    const wasPaused = video.paused
+    const m = await attach(type)
+    if (!m) return
+    const {ms, sb} = m
+    const created = m.created
+    m.created = false
+    // The buffer takes this read at its real time. Its parser is reset first (`abort`): an append
+    // still running is cut short, and a chunked append leaves the parser inside a media segment
+    // even when nothing is updating, where the offset may not be changed. A source that had
+    // ended reopens with the offset. Should the offset still be refused, the source is made
+    // afresh rather than the read landing at the wrong time.
+    let placed = false
+    for (let attempt = 0; attempt < 2 && !placed; attempt++) {
+      try { if (ms.readyState === "open") sb.abort() } catch (e) {}
+      try { sb.timestampOffset = from; placed = true } catch (e) { log("timestampOffset: " + e.message); await new Promise((r) => setTimeout(r, 50)) }
+    }
+    if (!placed) {
+      state.mse = null
+      const again = await attach(type)
+      if (!again) return
+      again.created = false
+      try { again.sb.timestampOffset = from } catch (e) { fail("timestampOffset: " + e.message); return }
+      if (from > 0) pin(from)
+      return start_into(again, from, audio, audioOpts, audioCodec, type, wasPaused, true)
+    }
+    return start_into(m, from, audio, audioOpts, audioCodec, type, wasPaused, created)
+  }
 
+  async function start_into(m, from, audio, audioOpts, audioCodec, type, wasPaused, created) {
+    const {ms, sb} = m
     const queue = []
     let finished = false, waiting = null, closed = false, bytes = 0
-    const ahead = () => (video.buffered.length ? video.buffered.end(video.buffered.length - 1) - video.currentTime : 0)
+    // How far ahead of the playhead the buffer runs — in the range the playhead is in. (With one
+    // buffer for the whole play an earlier read may have left a range far ahead; measured from
+    // that, a read held for room would wait for ever.)
+    const ahead = () => {
+      const r = video.buffered, t = video.currentTime
+      for (let i = 0; i < r.length; i++) if (t >= r.start(i) - 0.5 && t <= r.end(i)) return r.end(i) - t
+      return 0
+    }
     const idle = () => new Promise((res) => (sb.updating ? sb.addEventListener("updateend", () => res(), {once: true}) : res()))
     const release = () => { if (waiting) { const w = waiting; waiting = null; w() } }
     const evict = async () => {
       if (closed || !video.buffered.length || sb.updating) return
-      const start = video.buffered.start(0), keepFrom = video.currentTime - BEHIND
-      if (keepFrom - start > 10) { try { sb.remove(start, keepFrom) } catch (e) { return }; await idle() }
+      const r = video.buffered, t = video.currentTime
+      const start = r.start(0), keepFrom = t - BEHIND
+      if (keepFrom - start > 10) { try { sb.remove(start, keepFrom) } catch (e) { return }; await idle(); return }
+      // What earlier reads left far ahead (a seek back leaves its range behind): let go beyond
+      // twice the look-ahead, which this read never reaches before the next look.
+      const far = t + 2 * AHEAD, end = r.end(r.length - 1)
+      if (end - far > 10) { try { sb.remove(far, end) } catch (e) { return }; await idle() }
     }
     const pump = async () => {
       if (closed || sb.updating || !queue.length || video.error) {
-        if (!closed && finished && !queue.length && !sb.updating && ms.readyState === "open") { try { ms.endOfStream() } catch (e) {} }
+        // Read to the end, everything appended: the source is told (it reopens on a later read).
+        if (!closed && finished && !queue.length && !sb.updating && ms.readyState === "open" && state.run === run) { try { ms.endOfStream() } catch (e) {} }
         return
       }
       try { sb.appendBuffer(queue[0]); queue.shift() } catch (e) {
@@ -208,7 +293,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
         log("appendBuffer failed: " + e.message); queue.shift()
       }
     }
-    const onUpdate = () => { pump(); if (waiting && !queue.length && ahead() < AHEAD) release() }
+    const onUpdate = () => { onProgress(); if (closed) return; pump(); if (waiting && !queue.length && ahead() < AHEAD) release() }
     sb.addEventListener("updateend", onUpdate)
     const room = setInterval(() => { evict(); if (waiting && !queue.length && !sb.updating && ahead() < AHEAD) release() }, 500)
 
@@ -243,68 +328,86 @@ export async function startLocalPlayer(video, url, opts = {}) {
         release()
         try { conversion.cancel() } catch (e) {}
         sb.removeEventListener("updateend", onUpdate)
-        try { if (ms.readyState === "open") ms.endOfStream() } catch (e) {}
-        URL.revokeObjectURL(objectUrl)
       },
     }
     state.run = run
-    log(`local: ${type} from ${from.toFixed(0)} s, audio ${audio ? `${audio.codec} ${audio.lang} (${audio.how})` : "none"}`)
+    log(`local: ${type} from ${from.toFixed(0)} s, audio ${audio ? `${audio.codec} ${audio.lang} (${audio.how})` : "none"}${created ? " (new source)" : ""}`)
     conversion.execute().then(() => { finished = true; pump() }).catch((e) => { const m = String(e && e.message || e); if (!/cancel/i.test(m) && !closed) fail("read failed: " + m) })
+    // A source made afresh reset the element: back to the place, and playing if it was.
+    if (created && from > 0) pin(from)
+    if (created && !wasPaused && state.starts > 1) video.play().catch(() => {})
     return run
   }
 
-  // A seek outside what is buffered: read again from there. The seek a restart makes itself
-  // (to where the new read begins, before anything of it is buffered) is not another one.
+  // A seek outside what is buffered: read again from there. A finger dragging the scrubber asks
+  // many times a second (iOS fires `seeking` for every step), so the read begins where it lets
+  // go — the last place asked for, a moment after the asking stops — not where it first passed.
   function onSeeking() {
-    if (state.seeking || !state.run) return
+    if (!state.run && !state.busy) return
     const t = video.currentTime
+    // The pin's own seek (a resume, a source made afresh) is not the viewer's.
     if (state.expect !== null && Math.abs(t - state.expect) < 1.5) return
-    for (let i = 0; i < video.buffered.length; i++) {
-      if (t >= video.buffered.start(i) - 0.5 && t <= video.buffered.end(i) + 0.5) return
+    if (buffered(t)) {
+      state.pending = null
+      clearTimeout(state.timer)
+      // Into a range an earlier read left behind, while the read of the moment is elsewhere: the
+      // film plays from the buffer, but would run dry at the range's end — the read goes on from
+      // there (quietly: nothing is loading as far as the viewer can see).
+      const r = state.run
+      if (r && !state.busy && !(r.from - 0.5 <= t && t <= r.processed() + 0.5)) restartAt(rangeEnd(t), true)
+      return
     }
-    restartAt(t)
+    // A read begun at or just before it is on its way there already — when it is close to it:
+    // further ahead than the read has got in a few seconds, reading from there is quicker.
+    // (`run` is the read of this seek only once it has begun; before that, the one it replaces.)
+    const r = state.run && state.run.from === state.target ? state.run : null
+    if (state.target !== null && t >= state.target - 0.5 && t < Math.max(state.target, r ? r.processed() : 0) + 15) return
+    state.pending = t
+    clearTimeout(state.timer)
+    state.timer = setTimeout(() => {
+      const to = state.pending
+      state.pending = null
+      if (to !== null && !buffered(to)) restartAt(to)
+    }, 220)
   }
   function onProgress() {
-    // Once the new read has reached where it began, seeks are the viewer's again.
-    const e = state.expect
-    if (e === null) return
-    for (let i = 0; i < video.buffered.length; i++) if (e >= video.buffered.start(i) - 0.5 && e <= video.buffered.end(i)) { state.expect = null; return }
+    if (state.expect !== null && buffered(state.expect)) state.expect = null
+    // The new read has reached where it began: the seek is over.
+    if (state.target !== null && buffered(state.target)) {
+      state.target = null
+      if (state.seeking) { state.seeking = false; if (opts.onSeeking) opts.onSeeking(false) }
+    }
   }
-  // The page is told (`onSeeking`) while this runs: until the new read has something to show the
-  // video reads 0:00 and sits paused, so the bar and clock keep to `target` instead, and a seek
-  // asked for meanwhile is not lost, nor does it start a second read on top of the first — when
-  // this one lands, the newest asked-for place is read next.
-  async function restartAt(t) {
-    state.seeking = true
-    if (opts.onSeeking) opts.onSeeking(true)
-    const wasPaused = video.paused
-    let from = Math.max(0, Math.floor(t))
+  // The page is told (`onSeeking`) from the first ask until the read has something to show at
+  // the place: the overlay says where the film is going meanwhile. A seek asked for while a
+  // start is in flight is read next, in place of the one before it — the newest wins.
+  // `quiet`: a read moved to go on feeding the buffer (nothing to show as loading).
+  async function restartAt(t, quiet = false) {
+    if (state.busy) { state.next = {t, quiet}; return }
+    state.busy = true
+    if (!quiet && !state.seeking) { state.seeking = true; if (opts.onSeeking) opts.onSeeking(true) }
     try {
+      let from = Math.max(0, Math.floor(t))
       for (;;) {
         state.target = from
-        state.expect = from
         await start(from)
-        video.currentTime = from
-        if (state.pending === null) break
-        from = Math.max(0, Math.floor(state.pending))
-        state.pending = null
+        if (state.next === null) break
+        const n = state.next
+        state.next = null
+        from = Math.max(0, Math.floor(n.t))
+        if (!n.quiet && !state.seeking) { state.seeking = true; if (opts.onSeeking) opts.onSeeking(true) }
       }
     } finally {
-      state.target = null
-      state.seeking = false
-      if (opts.onSeeking) opts.onSeeking(false)
+      state.busy = false
     }
-    if (!wasPaused) video.play().catch(() => {})
   }
   video.addEventListener("seeking", onSeeking)
   video.addEventListener("progress", onProgress)
   video.addEventListener("timeupdate", onProgress)
 
   const resume = Math.max(0, Number(opts.resume) || 0)
-  state.expect = resume
   if (opts.onPhase) opts.onPhase("first")
   await start(resume)
-  if (resume > 0) video.currentTime = resume
   video.play().catch(() => {})
 
   const ctl = {
@@ -317,22 +420,23 @@ export async function startLocalPlayer(video, url, opts = {}) {
     },
     get subtitleTracks() { return subtitleTracks() },
     onSubtitleTracks(fn) { scanner.onTracks = () => fn(subtitleTracks()); if (scanner.subtitleTracks.length) fn(subtitleTracks()) },
-    seek(t) {
-      const to = Math.max(0, t)
-      if (state.seeking) state.pending = to
-      else video.currentTime = to
-    },
-    get seeking() { return state.seeking },
+    // A seek is the element's: into what is buffered it is immediate, outside it `onSeeking`
+    // reads from there (the newest place asked for wins).
+    seek(t) { video.currentTime = Math.max(0, t) },
+    get seeking() { return state.seeking || state.pending !== null },
     // Where the video is going while a read from a new place has not yet reached it.
     get target() { return state.pending !== null ? state.pending : state.target },
     stats() { const r = state.run; return r ? {from: r.from, bytes: r.bytes(), processed: r.processed(), type: r.type, starts: state.starts, subtitles: scanner.stats} : null },
     async stop() {
       state.stopped = true
+      clearTimeout(state.timer)
       video.removeEventListener("seeking", onSeeking)
       video.removeEventListener("progress", onProgress)
       video.removeEventListener("timeupdate", onProgress)
       if (state.run) await state.run.stop()
       state.run = null
+      const m = state.mse
+      if (m) { try { if (m.ms.readyState === "open") m.ms.endOfStream() } catch (e) {}; try { URL.revokeObjectURL(m.url) } catch (e) {} }
       try { input.dispose && input.dispose() } catch (e) {}
     },
   }
