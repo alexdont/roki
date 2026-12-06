@@ -83,19 +83,25 @@ defmodule RokiWeb.LabController do
 
   @doc "The automatic run's report from a device, kept (`roki_kept`, kind `lab-report`) to be read here."
   def report(conn, params) do
-    with :ok <- owner(conn) do
+    # Any signed-in account (the lab's run-all posts from the owner's phone, signed in as another
+    # of their accounts); the report says who sent it. Reading them back stays the owner's.
+    with :ok <- signed_in(conn) do
       id =
         "#{System.os_time(:second)}-#{:crypto.strong_rand_bytes(3) |> Base.encode16(case: :lower)}"
+
+      user = conn.assigns[:phoenix_kit_current_user]
 
       Roki.Kept.put(
         "lab-report",
         id,
-        Map.take(params, ~w(at ua platform width height managedMediaSource caps results))
+        params
+        |> Map.take(~w(at ua platform width height managedMediaSource caps results kind))
+        |> Map.put("by", user.username || user.email)
       )
 
       json(conn, %{id: id})
     else
-      _ -> send_resp(conn, 403, "owner only")
+      _ -> send_resp(conn, 403, "sign in first")
     end
   end
 

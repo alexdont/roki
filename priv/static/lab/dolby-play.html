@@ -23,7 +23,8 @@ Safari does with Dolby) or <b>transcode</b> (the WASM decoder, re-encoded). Owne
 <table id="caps"></table>
 
 <div class="row" id="picks"></div>
-<div class="row"><button id="stop" disabled>Stop</button><span id="first" style="align-self:center;color:#ccc"></span></div>
+<div class="row"><button id="runall" class="on">▶ Run all and report</button><button id="stop" disabled>Stop</button><span id="first" style="align-self:center;color:#ccc"></span></div>
+<div id="summary"></div>
 <video id="v" controls playsinline x-webkit-airplay="allow"></video>
 <div id="stat"></div>
 <div id="log"></div>
@@ -79,6 +80,56 @@ for (const [name, label] of SAMPLES) {
   b.onclick = () => play(name, `/lab/sample/${name}`)
   $("picks").appendChild(b)
 }
+// Run all: each sample in turn — up to 12 s for a first frame, then 6 s of playback — and what
+// each did (video codec, the audio's path, first frame, frames and drops, bytes, any error) in a
+// table here and posted to /lab/report, to be read on the server.
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+async function runAll() {
+  $("runall").disabled = true
+  const results = []
+  $("summary").innerHTML = ""
+  for (const [name, label] of SAMPLES) {
+    const v = $("v")
+    const t0 = performance.now()
+    const errs = []
+    await play(name, `/lab/sample/${name}`)
+    if (!ctl) { results.push({name, label, error: ($("log").textContent.match(/could not start: .*|FAIL .*/) || ["did not start"])[0]}); continue }
+    const onFail = (l) => { if (/FAIL|ERROR/.test(l)) errs.push(l) }
+    let first = null
+    while (performance.now() - t0 < 12000) {
+      const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {}
+      if (q.totalVideoFrames > 0 && v.currentTime > 0.05) { first = Math.round(performance.now() - t0); break }
+      if (v.error) break
+      await wait(50)
+    }
+    if (first != null) await wait(6000)
+    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {}
+    const s = ctl && ctl.stats()
+    const logText = $("log").textContent
+    results.push({
+      name, label, video: s && s.video, audio: s && s.audio, first_ms: first, played_s: +v.currentTime.toFixed(1),
+      frames: q.totalVideoFrames || 0, dropped: q.droppedVideoFrames || 0, fetched_mb: s ? +(s.bytes / 1e6).toFixed(1) : null,
+      error: v.error ? v.error.message || String(v.error.code) : (logText.match(/FAIL .*/) || [null])[0],
+      ready: v.readyState, size: `${v.videoWidth}×${v.videoHeight}`,
+    })
+    if (ctl) { try { ctl.stop() } catch (e) {} ctl = null }
+    clearInterval(timer)
+  }
+  $("stop").disabled = true
+  for (const b of $("picks").querySelectorAll("button")) b.classList.remove("on")
+  const cell = (r) => r.error ? `<span class="no">✗ ${r.error}</span>` : r.first_ms == null ? `<span class="no">✗ no frame in 12 s</span>` : `<span class="ok">✓</span> ${r.first_ms} ms`
+  $("summary").innerHTML = `<table>${results.map((r) => `<tr><td>${r.label}</td><td>${r.video || ""} / ${r.audio || ""}</td><td>${cell(r)}</td><td>${r.frames != null ? `${r.frames} fr, ${r.dropped} dropped` : ""}</td></tr>`).join("")}</table>`
+  const report = {
+    kind: "dolby-lab", at: new Date().toISOString(), ua: navigator.userAgent, platform: navigator.platform, width: innerWidth, height: innerHeight,
+    managedMediaSource: !!window.ManagedMediaSource, caps: probes.map(([n, t]) => [n, sup(t)]), results,
+  }
+  try {
+    const res = await fetch("/lab/report", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(report)})
+    $("summary").innerHTML += res.ok ? `<p class="ok">Reported ✓ (${(await res.json()).id}) — tell Claude to check.</p>` : `<p class="no">Report refused: ${res.status}</p>`
+  } catch (e) { $("summary").innerHTML += `<p class="no">Report failed: ${e.message}</p>` }
+  $("runall").disabled = false
+}
+$("runall").onclick = runAll
 $("stop").onclick = () => { if (ctl) { ctl.stop(); ctl = null }; clearInterval(timer); $("stop").disabled = true; for (const b of $("picks").querySelectorAll("button")) b.classList.remove("on") }
 // `?src=<url>` plays any file a range server offers (the benchmarks' servers); `?s=<name>&auto=1`
 // starts a sample without the tap (where the browser allows it).
