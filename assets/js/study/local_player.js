@@ -79,8 +79,11 @@ export async function startLocalPlayer(video, url, opts = {}) {
   // first frame: 1150 → 850 ms), one-second fragments and 128 KB chunks so the first fragment
   // reaches the buffer sooner (710 → 670 ms for an MP4). The reader's own prefetch profiles
   // changed nothing and are left off.
-  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true, window: 6 * 1024 * 1024}, opts.tune || {})
-  const source = new MB.UrlSource(url, {maxCacheSize: 96 * 1024 * 1024, prefetchProfile: tune.prefetch})
+  // `passthrough`: audio codecs carried as they are when this media engine takes them in MP4
+  // (beyond AAC, Opus and MP3, always copied); `encoder`: the re-encode target forced ("aac" or
+  // "opus"); `bitrate`: its bitrate; `cacheMB`: the reader's cache. For the benchmarks.
+  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true, window: 6 * 1024 * 1024, passthrough: ["ac3", "eac3", "dts", "flac"], encoder: null, bitrate: 160000, cacheMB: 96}, opts.tune || {})
+  const source = new MB.UrlSource(url, {maxCacheSize: tune.cacheMB * 1024 * 1024, prefetchProfile: tune.prefetch})
   // Every window the reader fetches is shown to the scanner (it only follows the structure and
   // keeps the subtitle blocks; nothing is read twice).
   // The parts of the file read so far, merged: a read returns its cached window again and again, and
@@ -239,19 +242,21 @@ export async function startLocalPlayer(video, url, opts = {}) {
   const videoTrack = await pickVideo(tracks)
   if (!videoTrack) { fail("no video track this browser can take"); return null }
   const videoCodec = await videoTrack.getCodecParameterString()
-  const encoder = await encoderFor(MB)
+  const encoder = tune.encoder || await encoderFor(MB)
   heading = false
   log(`head read in ${Math.round(performance.now() - t0)} ms: ${headReads} reads, ${headHits} from this device`)
 
-  // Audio: every track with how it would be carried; the preferred language first. A Dolby or
-  // DTS track is judged with its decoder in (waited for only then).
+  // Audio: every track with how it would be carried; the preferred language first. A track this
+  // media engine takes in MP4 is copied — AAC, Opus, MP3 everywhere; Dolby, DTS and FLAC where
+  // it says so (Safari plays Dolby itself: no decoder, no re-encode, nothing waited for). A
+  // Dolby or DTS track it does not take is judged with the decoder in (waited for only then).
   const audios = []
-  if (tracks.some((t) => t.type === "audio" && DOLBY_LIKE.test(String(t.codec || t.internalCodecId || "")))) await dolbyReady
   for (const t of tracks) {
     if (t.type !== "audio") continue
     const codecString = await t.getCodecParameterString().catch(() => null)
-    const canDecode = await t.canDecode().catch(() => false)
-    const copyable = ["aac", "opus", "mp3"].includes(t.codec) && codecString && supportsType(mime("audio", codecString))
+    const copyable = ["aac", "opus", "mp3", ...tune.passthrough].includes(t.codec) && codecString && supportsType(mime("audio", codecString))
+    if (!copyable && DOLBY_LIKE.test(String(t.codec || t.internalCodecId || ""))) await dolbyReady
+    const canDecode = copyable || await t.canDecode().catch(() => false)
     const how = copyable ? "copy" : canDecode && encoder ? "transcode" : null
     audios.push({track: t, codecString, how, lang: t.languageCode, name: t.name || "", codec: t.codec || String(t.internalCodecId), channels: t.numberOfChannels})
   }
@@ -338,7 +343,10 @@ export async function startLocalPlayer(video, url, opts = {}) {
     const audio = audioIndex >= 0 ? audios[audioIndex] : null
     let audioOpts = {discard: true}, audioCodec = null
     if (audio && audio.how === "copy") { audioOpts = {}; audioCodec = audio.codecString }
-    else if (audio && audio.how === "transcode") { audioOpts = {codec: encoder, bitrate: 160000, forceTranscode: true}; audioCodec = encoder === "aac" ? "mp4a.40.2" : "opus" }
+    // Opus is a 48 kHz codec: a 44.1 kHz source (FLAC, mostly) re-encoded at its own rate made a
+    // fragment Chromium's demuxer refused ("Opus AudioSampleEntry sample rate mismatches") — the
+    // film never started. Resampled to 48 kHz on the way; AAC takes any rate.
+    else if (audio && audio.how === "transcode") { audioOpts = {codec: encoder, bitrate: tune.bitrate, forceTranscode: true, ...(encoder === "opus" ? {sampleRate: 48000} : {})}; audioCodec = encoder === "aac" ? "mp4a.40.2" : "opus" }
     const type = mime("video", audioCodec ? `${videoCodec}, ${audioCodec}` : videoCodec)
     if (!supportsType(type)) { fail(`this browser does not play ${type}`); return }
 
@@ -545,6 +553,12 @@ export async function startLocalPlayer(video, url, opts = {}) {
       if (r.start(i) > t + 0.05 && r.start(i) - t < 3) { nudged = Date.now(); video.currentTime = r.start(i) + 0.05; return }
     }
   }
+  // A fragment the media engine refuses (a codec it does not take after all, a muxing fault) is
+  // a MediaError on the element: said once, at once, so the page can have the server play it
+  // another way — not after the start timer runs out over a black screen.
+  let errored = false
+  const onError = () => { if (errored || state.stopped || !video.error) return; errored = true; fail(`media error: ${video.error.message || video.error.code}`) }
+  video.addEventListener("error", onError)
   video.addEventListener("waiting", onWaiting)
   video.addEventListener("seeking", onSeeking)
   video.addEventListener("progress", onProgress)
@@ -587,11 +601,12 @@ export async function startLocalPlayer(video, url, opts = {}) {
     get seeking() { return state.seeking || state.pending !== null },
     // Where the video is going while a read from a new place has not yet reached it.
     get target() { return state.pending !== null ? state.pending : state.target },
-    stats() { const r = state.run; return r ? {from: r.from, bytes: r.bytes(), processed: r.processed(), type: r.type, starts: state.starts, subtitles: scanner.stats} : null },
+    stats() { const r = state.run; const a = audioIndex >= 0 ? audios[audioIndex] : null; return r ? {from: r.from, bytes: r.bytes(), processed: r.processed(), type: r.type, starts: state.starts, subtitles: scanner.stats, audio: a ? `${a.codec} ${a.how}${a.how === "transcode" ? " → " + encoder : ""}` : "none", video: videoTrack.codec} : null },
     async stop() {
       state.stopped = true
       clearTimeout(state.timer)
       video.removeEventListener("seeking", onSeeking)
+      video.removeEventListener("error", onError)
       video.removeEventListener("waiting", onWaiting)
       video.removeEventListener("progress", onProgress)
       video.removeEventListener("timeupdate", onProgress)

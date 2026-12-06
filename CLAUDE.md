@@ -865,6 +865,38 @@ request log. `restore_default_logger` in `application.ex` now sets `filter_defau
 removes those filters (the running node was repaired by erpc the same way). Laev's side is filed
 as a pezu proposal: install the quiet handler only when running as the CLI.
 
+## Formats in the device player, benchmarked (2026-12-06)
+`test/e2e/player_codec_bench.js` (Chromium, a local range server, 20 s of playback per run): the
+CPU seconds of the whole browser process tree, the main thread's task time, dropped frames and the
+first frame, for H.264 with AAC / E-AC-3 / AC-3 / DTS / FLAC / Opus audio and AV1 with AAC
+(60 s testsrc2 films). What the device does per format, and what the five tuning variants did:
+
+| release | first frame | CPU / 20 s | main thread | path |
+|---|---|---|---|---|
+| H.264 + AAC, Opus | 650–675 ms | 3.7 s | 0.37 s | copy, copy |
+| AV1 + AAC | 776 ms | 3.9 s | 0.37 s | copy (software AV1 decode in this Chromium) |
+| H.264 + E-AC-3 / AC-3 | 890–930 ms | 4.5 s | 0.63 s | WASM decode → re-encode |
+| H.264 + DTS | 1090 ms | 4.8 s | 0.82 s | WASM decode → re-encode |
+| H.264 + FLAC | **never played** | — | — | see below |
+
+Fragment 0.5 s / 2 s, output chunk 512 KB, reader cache 32 MB, 96 kbps: all within noise of
+the defaults (±20 ms, ±0.1 s CPU) — the knobs stay as they were (`opts.tune` keeps them for the
+next measurement). The audio re-encode costs ≈0.9 s CPU per 20 s (4–5 % of a core) and +250–400 ms
+to the first frame: nothing a worker would earn back. What did change:
+- **Passthrough** (`tune.passthrough`, default `ac3 eac3 dts flac`): a track the media engine
+  takes in MP4 (`MediaSource.isTypeSupported`) is copied, the decoder not even waited for. Chromium
+  takes FLAC; Safari takes Dolby (AC-3, E-AC-3) itself — an iPhone's Dolby release should now
+  read `eac3 copy` in its play report (the report carries the codecs since this day), with no
+  WASM decode, no re-encode, no decoder wait.
+- **FLAC never played**: the WASM decoder claimed FLAC and produced nothing (every browser decodes
+  FLAC itself — dropped from `dolby-decoder.mjs` `NAMES`), and re-encoded to Opus a 44.1 kHz
+  source made a fragment Chromium refused ("Opus AudioSampleEntry sample rate mismatches") —
+  Opus is 48 kHz only, the conversion resamples to it now. Copied 639 ms, re-encoded 842 ms.
+- A **MediaError** on the element is reported at once (`onFail`), not after the start timer.
+In device mode the server's weight is the link alone; its only heavy work remains the libx264
+re-encode of HEVC/AV1 for a device that cannot decode them (`Direct.Caps`), which is the device's
+hardware, not ours to change.
+
 ## The seek guard (Safari's throw back to 0:00)
 - `guardSeeks` in sidebar.js (native HLS only): a seek that lands at 0:00 although it went far in is asked again when the element says something new (`seeked`, `progress`, `durationchange`, `canplay`) and on a timer, not more than twice a second, for 20 s (60 s while the place is past what is written); a snap after the landing re-arms it; a seek that needed more than one ask, or never landed, is reported once (`seek_report` → `Logger.info` on the watch page, with the device) — whoever asked: the page (`landAt`) or the browser's own controls, which on a phone are the fullscreen player's and never pass through the page (`seeking` records their aim; ALEX-158). Safari's snap can come as a seek of its own: one to the start within 4 s of a seek far in keeps the aim; a seek to the start later is meant and clears it. After landing the aim is kept until replaced or 20 s old. `seek_guard.test.mjs` simulates the four cases with a fake video element.
 

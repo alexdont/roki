@@ -2016,7 +2016,7 @@ export const StudySidebar = {
     try {
       this.pushEvent("play_report", {
         since_page: Math.round(now - (this.mountedAt || now)), since_source: Math.round(now - (this.mediaAt || now)),
-        player: (this.local ? "device" : this.hls ? "hlsjs" : "native") + (this.playNeededTap ? " (after a tap)" : "") + (this.warmAdopted ? ` (${this.warmAdopted})` : ""), bytes: st ? st.bytes : null, reads: st ? st.starts : null,
+        player: (this.local ? "device" : this.hls ? "hlsjs" : "native") + (this.playNeededTap ? " (after a tap)" : "") + (this.warmAdopted ? ` (${this.warmAdopted})` : ""), bytes: st ? st.bytes : null, reads: st ? st.starts : null, media: st ? `${st.video}, audio ${st.audio}` : null,
         ua: navigator.userAgent.slice(0, 120),
       })
     } catch (e) {}

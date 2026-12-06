@@ -15,7 +15,9 @@ function loadModule() {
   return modulePromise
 }
 
-const NAMES = {ac3: "ac3", eac3: "eac3", dts: "dca", flac: "flac"}
+// Not FLAC: every browser decodes it itself (WebCodecs), and claimed here it produced nothing —
+// a FLAC release never played in the device player until 2026-12-06.
+const NAMES = {ac3: "ac3", eac3: "eac3", dts: "dca"}
 
 export function makeDolbyDecoder(MB) {
   return class DolbyDecoder extends MB.CustomAudioDecoder {
