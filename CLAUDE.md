@@ -850,7 +850,15 @@ the right to play on the *element* a tap once played, so a click on any link int
 one; a player that played hands its element on the same way when it leaves (`handOnVideo` in
 `destroyed`) for the next episode. The play report says "(unlocked by the tap)". Not verifiable
 here: Chromium's activation is per document and Playwright's Linux WebKit plays cold without a
-gesture — only an iPhone can confirm it, by the report line.
+gesture — confirmed on the owner's iPhone the same evening: it autoplayed with no tap.
+
+**The server log dropped every application line** until 2026-12-06: laev's application start
+removes every logger handler (`Laev.Log.install`, for the terminal's screen) and the `:default`
+handler that came back carried OTP's `filter_default: :stop` and domain filters — only OTP/SASL
+reports passed (14,000 "supervisor:" progress lines), no `Logger.info` of roki's, no Phoenix
+request log. `restore_default_logger` in `application.ex` now sets `filter_default: :log` and
+removes those filters (the running node was repaired by erpc the same way). Laev's side is filed
+as a pezu proposal: install the quiet handler only when running as the CLI.
 
 ## The seek guard (Safari's throw back to 0:00)
 - `guardSeeks` in sidebar.js (native HLS only): a seek that lands at 0:00 although it went far in is asked again when the element says something new (`seeked`, `progress`, `durationchange`, `canplay`) and on a timer, not more than twice a second, for 20 s (60 s while the place is past what is written); a snap after the landing re-arms it; a seek that needed more than one ask, or never landed, is reported once (`seek_report` → `Logger.info` on the watch page, with the device) — whoever asked: the page (`landAt`) or the browser's own controls, which on a phone are the fullscreen player's and never pass through the page (`seeking` records their aim; ALEX-158). Safari's snap can come as a seek of its own: one to the start within 4 s of a seek far in keeps the aim; a seek to the start later is meant and clears it. After landing the aim is kept until replaced or 20 s old. `seek_guard.test.mjs` simulates the four cases with a fake video element.

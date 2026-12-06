@@ -65,11 +65,23 @@ defmodule Roki.Application do
     Supervisor.start_link(children, opts) |> PhoenixKit.boot()
   end
 
+  # The handler put back must pass the application's own lines: added with OTP's defaults, or
+  # by OTP itself, it comes with `filter_default: :stop` and domain filters that let only OTP and
+  # SASL reports through — so every `Logger.info` of roki's (play reports, seek reports, the
+  # cache sweeps) and Phoenix's request logs were dropped, while 14,000 supervisor progress
+  # reports got in (found 2026-12-06, when a phone's play reports never arrived). Elixir's own
+  # setting is `filter_default: :log` with the remote-group-leader filter alone.
   defp restore_default_logger do
-    unless :default in :logger.get_handler_ids() do
+    if :default in :logger.get_handler_ids() do
+      :logger.remove_handler_filter(:default, :domain)
+      :logger.remove_handler_filter(:default, :no_domain)
+      :logger.set_handler_config(:default, :filter_default, :log)
+    else
       :logger.add_handler(:default, :logger_std_h, %{
         config: %{type: :standard_io},
-        formatter: Logger.default_formatter()
+        formatter: Logger.default_formatter(),
+        filter_default: :log,
+        filters: [remote_gl: {&:logger_filters.remote_gl/2, :stop}]
       })
     end
 
