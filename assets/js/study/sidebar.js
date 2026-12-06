@@ -1878,7 +1878,7 @@ export const StudySidebar = {
           onPlayRefused: () => { if (this.playerUrl === p.url) { this.playNeededTap = true; this.loader.playRefused() } },
         })
         // The release's own subtitle tracks arrive as the file is read; each time, into the list.
-        if (this.local && this.playerUrl === p.url) { const ctl = this.local; ctl.onSubtitleTracks(() => { if (this.local === ctl) this.addLocalSubtitles(ctl) }) }
+        if (this.local && this.playerUrl === p.url) { const ctl = this.local; ctl.onSubtitleTracks(() => { if (this.local === ctl) this.addLocalSubtitles(ctl) }); this.watchFirstFrame() }
         else if (this.local) { this.local.stop(); this.local = null }
       } catch (e) {
         if (this.playerUrl === p.url) this.pushEvent("player_failed", {why: String(e && e.message || e), local: true, ua: navigator.userAgent.slice(0, 160)})
@@ -1947,6 +1947,21 @@ export const StudySidebar = {
     // May be refused without a gesture; the controls are right there.
     v.play().catch(() => { if (this.playerUrl === p.url) { this.playNeededTap = true; this.loader.playRefused() } })
     this.watchPicture()
+  },
+
+  // The device player's first frame, for the play report only (the "no picture" check below is
+  // for streams: this player's own failures come through `onFail`). Device plays went without a
+  // report until 2026-12-06 — the measure of "press Play, it plays" was never written for them.
+  watchFirstFrame() {
+    const v = this.video
+    clearInterval(this.pictureTimer)
+    this.pictureTimer = setInterval(() => {
+      if (this.gone) return clearInterval(this.pictureTimer)
+      if (v.paused || v.readyState < 2) return
+      const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null
+      const frames = q && q.totalVideoFrames > 0 ? q.totalVideoFrames : v.videoWidth && v.currentTime > 0.3 ? 1 : 0
+      if (frames > 0) { clearInterval(this.pictureTimer); this.playReport() }
+    }, 250)
   },
 
   // Sound with no picture is what a video the browser cannot decode looks like: the clock runs,
