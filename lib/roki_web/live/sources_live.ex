@@ -278,6 +278,9 @@ defmodule RokiWeb.SourcesLive do
       cached_at: nil
     )
     |> start_async(:pipeline, fn ->
+      # A run the title page began (Prefetch) still going: joined, not repeated.
+      if not force?, do: Roki.Watch.Prefetch.await(uuid, title, season, episode, 30_000)
+
       Resolver.run(
         parent,
         token,

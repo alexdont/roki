@@ -175,6 +175,7 @@ export const StudySidebar = {
   isKuromojiReady() { return !!tokenizer },
 
   mounted() {
+    this.mountedAt = performance.now()
     // `?diag=1` (kept for the tab by app.js, since the page rewrites its own address): the
     // numbers on the page and a report home, for a device that is not at hand.
     this.flags = readFlags()
@@ -1804,6 +1805,8 @@ export const StudySidebar = {
   async startMedia(p) {
     const v = this.video
     this.sendDiagnostics(p)
+    this.mediaAt = performance.now()
+    this.playReported = false
     this.ready = !(p.resume > 0)
     // Where the stream begins in the film (a conversion begun where you left off), see `abs()`.
     this.base = p.start > 0 ? p.start : 0
@@ -1947,8 +1950,25 @@ export const StudySidebar = {
       last = v.currentTime
       if (v.error) return this.playerFailed(`media error ${v.error.code}`)
       if (running && frames === 0) { if (++silent >= 3) this.playerFailed("no picture") } else silent = 0
-      if (frames > 0) clearInterval(this.pictureTimer)
+      if (frames > 0) { clearInterval(this.pictureTimer); this.playReport() }
     }, 1000)
+  },
+
+  // One line to the server when the picture first moves: how long from the page opening and from
+  // the source arriving to the first frame, and which player — what "press Play, it plays" is
+  // measured by.
+  playReport() {
+    if (this.playReported) return
+    this.playReported = true
+    const now = performance.now()
+    const st = this.local && this.local.stats ? this.local.stats() : null
+    try {
+      this.pushEvent("play_report", {
+        since_page: Math.round(now - (this.mountedAt || now)), since_source: Math.round(now - (this.mediaAt || now)),
+        player: this.local ? "device" : this.hls ? "hlsjs" : "native", bytes: st ? st.bytes : null, reads: st ? st.starts : null,
+        ua: navigator.userAgent.slice(0, 120),
+      })
+    } catch (e) {}
   },
 
   playerFailed(why) {

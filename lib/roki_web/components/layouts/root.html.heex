@@ -82,6 +82,10 @@
       rel="stylesheet"
       href={"https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Instrument+Serif:ital@0;1&" <> Enum.map_join(Roki.Mood.fonts(), "&", &("family=" <> &1)) <> "&display=swap"}
     />
+    <%!-- The player's libraries (the device player, hls.js), fetched on a title page and the watch
+          page before Play, so the first frame does not wait for them (loaded on demand, from cache). --%>
+    <link :if={assigns[:preload_player]} rel="modulepreload" href="/vendor/mediabunny.min.mjs" />
+    <link :if={assigns[:preload_player]} rel="preload" as="script" href="/vendor/hls.min.js" />
     <!-- PhoenixKit JS Hooks -->
     <script src={~p"/assets/vendor/phoenix_kit.js"}>
     </script>

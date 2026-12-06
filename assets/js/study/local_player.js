@@ -22,24 +22,31 @@ import {heads} from "./heads.js"
 const load = (url) => import(url)
 
 let libs = null
+// Mediabunny now; the Dolby/DTS decoder (a WebAssembly the size of the player) begins loading
+// beside it but holds nothing up — a release with such a track waits for it (`dolbyReady`),
+// the usual AAC or Opus release plays without it.
 function loadLibs() {
   if (!libs) {
     libs = (async () => {
       const MB = await load("/vendor/mediabunny.min.mjs")
-      let Dolby = null
-      try {
-        const {makeDolbyDecoder} = await load("/vendor/dolby-decoder.mjs")
-        Dolby = makeDolbyDecoder(MB)
-        await Dolby.ready()
-        MB.registerDecoder(Dolby)
-      } catch (e) {
-        console.warn("local player: Dolby decoder unavailable", e)
-      }
-      return {MB, Dolby}
+      const dolbyReady = (async () => {
+        try {
+          const {makeDolbyDecoder} = await load("/vendor/dolby-decoder.mjs")
+          const Dolby = makeDolbyDecoder(MB)
+          await Dolby.ready()
+          MB.registerDecoder(Dolby)
+          return Dolby
+        } catch (e) {
+          console.warn("local player: Dolby decoder unavailable", e)
+          return null
+        }
+      })()
+      return {MB, dolbyReady}
     })()
   }
   return libs
 }
+const DOLBY_LIKE = /^(ac-?3|eac-?3|e-ac-3|dts|dca|truehd|mlp)/i
 
 const supportsType = (t) => { const MS = window.ManagedMediaSource || window.MediaSource; return !!(MS && MS.isTypeSupported && MS.isTypeSupported(t)) }
 const mime = (kind, codecs) => `${kind}/mp4; codecs="${codecs}"`
@@ -61,7 +68,7 @@ const AHEAD = 60, BEHIND = 30
  * read), `onRead(bytes)` (each read of the file, for the loading overlay).
  */
 export async function startLocalPlayer(video, url, opts = {}) {
-  const {MB, Dolby} = await loadLibs()
+  const {MB, dolbyReady} = await loadLibs()
   const log = opts.onLog || (() => {})
   const fail = (why) => { log("local player failed: " + why); if (opts.onFail) opts.onFail(why) }
 
@@ -135,8 +142,10 @@ export async function startLocalPlayer(video, url, opts = {}) {
   heading = false
   log(`head read in ${Math.round(performance.now() - t0)} ms: ${headReads} reads, ${headHits} from this device`)
 
-  // Audio: every track with how it would be carried; the preferred language first.
+  // Audio: every track with how it would be carried; the preferred language first. A Dolby or
+  // DTS track is judged with its decoder in (waited for only then).
   const audios = []
+  if (tracks.some((t) => t.type === "audio" && DOLBY_LIKE.test(String(t.codec || t.internalCodecId || "")))) await dolbyReady
   for (const t of tracks) {
     if (t.type !== "audio") continue
     const codecString = await t.getCodecParameterString().catch(() => null)

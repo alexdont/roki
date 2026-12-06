@@ -64,6 +64,11 @@ defmodule RokiWeb.TitleLive do
         id: id,
         uuid: uuid,
         linked?: uuid != nil and Roki.Laev.connected?(uuid),
+        # Play opens the player page itself (the browser's player, auto-pick on) — set once the
+        # title is read; until then, and otherwise, the sources page as before.
+        direct?: false,
+        # The player's libraries fetched now, cached for the play (root layout).
+        preload_player: uuid != nil and Roki.Laev.connected?(uuid),
         mode: mode_param(socket),
         cached: MapSet.new(),
         lib: %{saved?: false, held?: false, watched?: false, all_watched?: false},
@@ -195,6 +200,24 @@ defmodule RokiWeb.TitleLive do
       for(m <- Roki.Laev.public(uuid, fn -> Laev.AnimeMap.mal_ids("movie", id) end), do: {nil, m})
 
   defp mal_sections(_uuid, _title, _sections), do: []
+
+  # Play goes straight to the player page — one wait, the loading card over the title's picture,
+  # then the film — when this browser plays here (not an external app) and laev's auto-pick is on;
+  # otherwise the sources page (the list, or the external player's panel) as before.
+  defp direct_play?(%{assigns: %{linked?: true, mode: :browser, uuid: uuid}}) do
+    Watch.auto_start?(uuid)
+  rescue
+    _ -> false
+  end
+
+  defp direct_play?(_socket), do: false
+
+  @doc false
+  def play_href(title_id, season, episode, direct?) do
+    if direct?,
+      do: ~p"/watch/tv/#{title_id}/#{season}/#{episode}",
+      else: ~p"/sources/tv/#{title_id}/#{season}/#{episode}?#{[auto: 1]}"
+  end
 
   defp load_title(type, id, uuid) do
     with {:ok, title} <- Watch.title(type, id, uuid) do
@@ -393,8 +416,14 @@ defmodule RokiWeb.TitleLive do
 
   # Play opens the next page of the flow; nothing starts here.
   @impl true
-  def handle_event("play", _params, %{assigns: %{type: "movie", id: id}} = socket),
-    do: {:noreply, push_navigate(socket, to: ~p"/sources/movie/#{id}?#{[auto: 1]}")}
+  def handle_event("play", _params, %{assigns: %{type: "movie", id: id}} = socket) do
+    to =
+      if socket.assigns[:direct?],
+        do: ~p"/watch/movie/#{id}",
+        else: ~p"/sources/movie/#{id}?#{[auto: 1]}"
+
+    {:noreply, push_navigate(socket, to: to)}
+  end
 
   def handle_event("play", _params, %{assigns: %{id: id}} = socket),
     do: {:noreply, push_navigate(socket, to: ~p"/title/tv/#{id}/episodes")}
@@ -674,6 +703,7 @@ defmodule RokiWeb.TitleLive do
         title: title,
         sections: sections,
         play: play,
+        direct?: direct_play?(socket),
         resume: resume,
         resume_secs: secs,
         cached: cached,
@@ -1041,6 +1071,7 @@ defmodule RokiWeb.TitleLive do
 
           <div :if={@title && @live_action == :show} class="space-y-8">
             <.cinema_hero
+              direct?={@direct?}
               mal={@rate_mal}
               link_state={@link_state}
               trailer={@trailer}
@@ -1196,6 +1227,7 @@ defmodule RokiWeb.TitleLive do
                 watched={@watched}
                 season_counts={@season_counts}
                 cached={@cached}
+                direct?={@direct?}
                 title_id={@id}
                 can_play?={@linked?}
                 rating={@rating}
@@ -1382,6 +1414,7 @@ defmodule RokiWeb.TitleLive do
   attr :study, :map, default: nil
   attr :signed_in?, :boolean, default: false
   attr :recommended?, :boolean, default: false
+  attr :direct?, :boolean, default: false
 
   # The title at the top of the page on a wide screen. The backdrop runs edge to edge under the
   # floating header; after a couple of seconds the trailer plays in its place, muted, with
@@ -1508,6 +1541,7 @@ defmodule RokiWeb.TitleLive do
             resume_secs={@resume_secs}
             busy?={match?({:working, _}, @phase)}
             cached?={@cached?}
+            direct?={@direct?}
             start_only?
             class={
               if(@title.type == "movie",
@@ -1563,6 +1597,7 @@ defmodule RokiWeb.TitleLive do
               resume_secs={@resume_secs}
               busy?={match?({:working, _}, @phase)}
               cached?={@cached?}
+              direct?={@direct?}
               class="h-14 min-w-[14rem] rounded-full rounded-r-none text-xl [&>*:last-child]:rounded-r-none"
             />
             <.watch_ways
@@ -2289,6 +2324,7 @@ defmodule RokiWeb.TitleLive do
   attr :split?, :boolean, default: false
   attr :start_only?, :boolean, default: false, doc: "a series: only the Start half (a phone)"
   attr :cached?, :boolean, default: false
+  attr :direct?, :boolean, default: false, doc: "Play opens the player page itself"
   attr :class, :string, default: nil
 
   # The big button. A film: one button, Start / Continue mm:ss. A series: two halves of one pill
@@ -2331,7 +2367,7 @@ defmodule RokiWeb.TitleLive do
   defp play_button(%{start_only?: true, title: %{type: type}} = assigns) when type != "movie" do
     ~H"""
     <.link
-      navigate={~p"/sources/tv/#{@title.id}/#{@play.season}/#{@play.episode}?#{[auto: 1]}"}
+      navigate={play_href(@title.id, @play.season, @play.episode, @direct?)}
       class={[
         "btn btn-primary btn-lg min-h-0 gap-1.5 border-0 shadow-md text-[length:inherit]",
         @busy? && "btn-disabled",
@@ -2357,7 +2393,7 @@ defmodule RokiWeb.TitleLive do
         <.icon name="hero-queue-list" class="h-6 w-6" /> Episodes
       </.link>
       <.link
-        navigate={~p"/sources/tv/#{@title.id}/#{@play.season}/#{@play.episode}?#{[auto: 1]}"}
+        navigate={play_href(@title.id, @play.season, @play.episode, @direct?)}
         class={[
           "btn btn-primary btn-lg h-full min-h-0 flex-[3] gap-2 rounded-l-none rounded-r-full border-0 border-l !border-l-white/40 px-3 shadow-md text-[length:inherit]",
           @busy? && "btn-disabled"
@@ -2395,6 +2431,7 @@ defmodule RokiWeb.TitleLive do
   attr :season_counts, :map, default: %{}
   attr :cached, :any, required: true
   attr :title_id, :integer, required: true
+  attr :direct?, :boolean, default: false
   attr :can_play?, :boolean, default: false
   attr :rating, :map, default: %{state: :loading, value: nil, provider: :tmdb}
 
@@ -2604,7 +2641,7 @@ defmodule RokiWeb.TitleLive do
             <%!-- A source already found for this episode: the bolt in place of the play mark, as
                   on the film's own Play (no separate "cached" chip). --%>
             <.link
-              navigate={~p"/sources/tv/#{@title_id}/#{@season}/#{e.number}?#{[auto: 1]}"}
+              navigate={play_href(@title_id, @season, e.number, @direct?)}
               class="btn btn-primary h-12 w-12 rounded-full px-0 text-base sm:w-auto sm:px-6"
               aria-label={
                 if MapSet.member?(@cached, {"tv", @title_id, @season, e.number}),

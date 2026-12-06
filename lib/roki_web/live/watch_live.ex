@@ -42,6 +42,8 @@ defmodule RokiWeb.WatchLive do
         assign(socket,
           study: study,
           audio: audio,
+          # The player's libraries fetched while the release is found (root layout).
+          preload_player: true,
           page_title: "Watch",
           type: type,
           id: n,
@@ -191,6 +193,13 @@ defmodule RokiWeb.WatchLive do
     |> start_async(
       :resolve,
       Roki.Study.wrap(fn ->
+        # A run the title page began for this (Prefetch) may still be going: its answer, in the
+        # source cache, is a moment away — joined rather than searched and checked again beside.
+        case Roki.Watch.Prefetch.await(uuid, title, season, episode, 30_000) do
+          :joined -> Trace.log({parent, token}, "joined prefetch")
+          _ -> :ok
+        end
+
         with {:ok, res} <-
                Resolver.run(
                  parent,
@@ -1003,6 +1012,16 @@ defmodule RokiWeb.WatchLive do
   end
 
   def handle_event("seek_back", _params, socket), do: {:noreply, socket}
+
+  # The player's word when the picture first moves: from the page opening, and from the source
+  # arriving, to the first frame (sidebar.js `playReport`). Logged: the measure of Play.
+  def handle_event("play_report", params, socket) when is_map(params) do
+    Logger.info(
+      "play report #{socket.assigns.type}/#{socket.assigns.id}: first frame #{params["since_page"]} ms after the page, #{params["since_source"]} ms after the source, #{params["player"]} player#{if params["bytes"], do: ", #{div(params["bytes"], 1_000_000)} MB read in #{params["reads"]} read(s)"}, #{params["ua"]}"
+    )
+
+    {:noreply, socket}
+  end
 
   # The player's word on a seek that took more than one ask, or never landed (sidebar.js
   # `seekReport`): logged, so a phone that cannot seek leaves evidence here.

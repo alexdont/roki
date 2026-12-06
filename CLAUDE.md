@@ -617,7 +617,21 @@ come from where the pages take them (TMDB's picture server, the media library vi
 
 ## The watch flow (replaces the single-page Play described above)
 
-Pages, in order — nothing plays on the title page any more:
+Pages, in order — nothing plays on the title page any more. **Since 2026-12-06 Play skips the
+sources page** when this browser plays here (`mode == :browser`) and laev's auto-pick is on
+(`direct?` on the title page, `play_href/4`): the film's Play, a show's Start and an episode row's
+Play open `/watch/...` straight away, one wait on the player page's loading card; an external
+player, or auto-pick off, keeps the sources page. The title page prefetches what Play would start
+(`Roki.Watch.Prefetch.warm`, now the quick path) and registers the run in flight
+(`{:warming, …}` in TTLCache); the watch page's resolve and the sources page's pipeline **join** a
+run in flight (`Prefetch.await/5`, up to 30 s) rather than search and check again beside it (a
+Play two seconds into a title page used to wait 17 s on a second search). The root layout preloads
+`mediabunny.min.mjs` and `hls.min.js` on a linked title page and on the watch page
+(`preload_player`), and the device player no longer waits for the Dolby/DTS decoder unless the
+release has such a track. The player logs one `play report` line per play (first frame, ms after
+the page and after the source, which player) — the measure of all this. Laev's side is filed as
+pezu ALEX-174 (search: fast indexers first), ALEX-175 (probe timings, shorter first segments),
+ALEX-176 (one stream of progress events for console and web).
 
 1. `/title/:type/:id` (`TitleLive`) — the title. A film's Play → sources; a series' Play → episodes.
 2. `/title/tv/:id/episodes` (`TitleLive`, `:episodes`) — season picker, episodes with watched marks, per-episode Play → that episode's sources (`?auto=1`).
