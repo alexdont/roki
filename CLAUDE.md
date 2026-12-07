@@ -1150,7 +1150,21 @@ body, a picture already there under another name refused) and are labelled at
 `/lab/panel-label.html` (the detector's panels as a draft; `LabController.panel_*`, signed-in
 accounts; saving writes the truth file). `node test/panels/pd_eval.mjs` scores shapes (IoU ≥ 0.75,
 page-correct, by tag and series; `PD_OUT`/`PD_BASE` for before/after); `pd_bench.mjs` is the old
-count score. Tried and left off (still there behind options): a smaller dilation, steeper
+count score.
+
+**Gutters of the other colour** (approach A of the plan, `bands`, `toneBands` in panel_detect.js;
+2026-12-07): a page decided white at its border can have black gutters inside (ch. 2 p. 15). Runs
+of extreme tone ≥ 18% of the page, row by row and column by column, grouped into bands, plus
+slanted ones (a thick drawn divider, slopes to 0.3); a band is gutter when it is thicker than a
+frame line (0.6% of the page), even, long, both its ends lead to gutter / another band / the
+page's edge (crossing some art on the way: a head over a gutter), the page's gutter does not run
+along one of its long sides (a black panel beside the gutter), there is room for a panel beyond
+it on each side (≥ 10% of the page to the edge — the king's robe on p. 10 was 7%) or it is a
+margin along most of an edge, and (slanted) it is not one of a fan of slopes over one place (a
+dark block). The cut finder reads a band as wide as it is (`bandReach`). Shapes: baseline 23/39 →
+24/39, p. 15 mended, none broken; bands still fire, harmlessly so far, on black strips inside
+panels on One-Punch Man pp. 8, 11, 17 — more black-gutter pages are needed before tuning that.
++180 ms a page (the slanted pass). Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank

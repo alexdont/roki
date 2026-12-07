@@ -265,5 +265,11 @@ realistic, and they should be revised with numbers, not hope.
    `test/panels/pd_eval.mjs`, pages moved to `/root/panel-bench/pages`, the OCR lab's **+ Bench**
    adds pages). Still to do: **label** the 39 bench pages (the owner, in the labeller), then grow
    the set toward the coverage list in Step 0, and decide the dev/test split by series.
-3. Implement A; re-run; commit with the table.
+3. ~~Implement A~~ (first cut 2026-12-07, `bands` in panel_detect.js; see CLAUDE.md). Shapes
+   baseline (39 hand-drawn truths): **23/39 page-correct, panel F1 0.751** → with A **24/39, F1
+   0.771**; p. 15 mended, nothing broken. Kept results: `/root/panel-bench/eval-baseline.json`,
+   `eval-A.json` (use as `PD_BASE`). Open: the set has ONE black-gutter page — add more
+   (black, mixed, white-on-black) before trusting or tuning A further; bands still fire on black
+   strips inside panels (One-Punch Man pp. 8, 11, 17) without changing their result. No page in
+   the set has tags yet: tag them in the labeller so `pd_eval` reports by category.
 4. Phase 3's off-the-shelf evaluation, to choose D or E before any training.

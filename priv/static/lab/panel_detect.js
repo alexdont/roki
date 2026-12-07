@@ -76,6 +76,7 @@ export const DEFAULTS = {
   thinCross: 2,                             // a sealed band crossed by thin lines is drawn (a pilaster)
   escalateUnlessFrames: true, insetFrames: true, // a page-wide picture with a box in it: the box is a panel, no strict re-read
   fragmented: 0.6,                          // a sealed band scattered in pieces along the cut is the drawing's white
+  bands: true, // straight bands of the other tone (black gutters on a white page) are gutter
   restLine: true, // a peeled frame's bottom line is followed into the sibling columns
   seenCorner: true, // a frame side with picture beyond it needs a visible corner
   strictInPicture: true, strictInPictureMin: 0.1 // a frame of some size inside a page-wide piece: no blank column through it
@@ -210,10 +211,38 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
       if (opts.trace) console.log(`  neck: ${ids} sealed area(s), ${kept} kept sealed, ${reopened} opened again`);
     }
   }
+  // (A) Gutters of the other colour: a page decided white (or black) at its border can still
+  // have gutters of the opposite colour inside (Kenja no Mago ch. 2 p. 15: white margins, black
+  // gutters between the panels — the black read as ink, the whole page one region). A gutter
+  // whatever its colour is a straight band of flat extreme tone, long, of even thickness, that
+  // joins the gutter already found or the page's edge; such bands are made gutter too.
+  let bandsMask = null, bandReach = 0, bandsFound = null, gutterBefore = null;
+  if (opts && opts.bands) {
+    gutterBefore = gutter.slice();
+    const found = toneBands(lum, gutter, W, H, bgDark, opts);
+    bandsFound = found;
+    bandsMask = found && found.mask;
+    if (found) bandReach = Math.ceil(found.thick / 2) + 8;
+    if (bandsMask) {
+      let n = 0;
+      for (let i = 0; i < N; i++) if (bandsMask[i] && !gutter[i]) { gutter[i] = 1; n++; }
+      if (opts.trace) console.log(`  bands: ${(n / N * 100).toFixed(1)}% of the page made gutter`);
+    }
+  }
   let { label, regions } = labelRegions(gutter, W, H, N);
+  if (bandsMask && bandsFound) {
+    const kept = bandSides(bandsFound.list, label, regions, W, H, opts);
+    if (kept.length < bandsFound.list.length) {
+      for (const b of bandsFound.list) if (!kept.includes(b)) for (const i of b.cells) if (!gutterBefore[i]) gutter[i] = 0;
+      for (const b of kept) for (const i of b.cells) gutter[i] = 1;
+      bandsMask = new Uint8Array(N); for (const b of kept) for (const i of b.cells) bandsMask[i] = 1;
+      if (!kept.length) bandsMask = null;
+      ({ label, regions } = labelRegions(gutter, W, H, N));
+    }
+  }
 
   // 5. split regions that art / SFX bridged across a gutter
-  const geo = { W, H, label, paper, inkRaw, inkD: ink, halo: r, lum, bgDark, opts };
+  const geo = { W, H, label, paper, inkRaw, inkD: ink, halo: r, lum, bgDark, opts, bands: bandsMask, bandReach };
   if (opts && opts.trace) console.log(`  flood: ${regions.length} regions, bgDark ${bgDark}, dilation ${r}, biggest ${(Math.max(...regions.map((q) => q.area)) / N * 100).toFixed(0)}%`);
   // (N) A caption box drawn across a panel's border opens the panel to the page: the flood runs
   // in through the box and the panel's blank inside reads as gutter, leaving only its ink as the
@@ -439,6 +468,240 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
   for (const sh of [...shapes, ...pool]) { delete sh.rows; delete sh.frameRest; delete sh.restLine; delete sh.floating; delete sh.paperShare; }
   return debug ? { panels, bits, bgDark, gutter, W, H, framesInside } : { panels, bits, bgDark, framesInside };
 }
+
+// ── Tone bands (gutters of the other colour) ───────────────────────────────────────────────
+//
+// Runs of extreme tone (near black on a white page, near white on a black one) at least
+// BAND_RUN of the page long, row by row and column by column, grouped into bands; a band is a
+// gutter when it is thin and even (its thickness along its length barely changes — dark art
+// is ragged, a black panel is thick), long, and one of its ends meets the gutter flood or the
+// page's edge (a gutter leads somewhere; a black bar drawn inside a panel stops in the art).
+const BAND_RUN = 0.18;      // a run along the band, share of the page's extent
+const BAND_THICK = 0.06;    // the band's thickness at most this share of the page
+const BAND_MIN = 2;         // ...and at least this many px
+const BAND_EVEN = 0.25;     // thickness spread (p90 − p10) at most this share of its median, + 2 px
+const BAND_DARK = 50, BAND_LIGHT = 215;
+const BAND_REACH = 0.4;     // how far past its end a band may cross art to reach gutter…
+const BAND_TONE = 0.25;     // …with its tone along this much of the way
+
+function toneBands(lum, gutter, W, H, bgDark, opts) {
+  const N = W * H;
+  const extreme = new Uint8Array(N);
+  for (let i = 0; i < N; i++) extreme[i] = bgDark ? (lum[i] > BAND_LIGHT ? 1 : 0) : (lum[i] < BAND_DARK ? 1 : 0);
+  const out = new Uint8Array(N);
+  let any = false, maxThick = 0;
+  const list = [];
+  for (const horizontal of [true, false]) {
+    const along = horizontal ? W : H, across = horizontal ? H : W;
+    const at = (a, c) => (horizontal ? c * W + a : a * W + c); // a: along, c: across
+    // the long runs on each line across
+    const cand = new Uint8Array(N);
+    const minRun = Math.round(BAND_RUN * along);
+    for (let c = 0; c < across; c++) {
+      let start = -1;
+      for (let a = 0; a <= along; a++) {
+        const on = a < along && extreme[at(a, c)];
+        if (on && start < 0) start = a;
+        if (!on && start >= 0) { if (a - start >= minRun) for (let k = start; k < a; k++) cand[at(k, c)] = 1; start = -1; }
+      }
+    }
+    // bands: connected candidates
+    const seen = new Uint8Array(N), stack = new Int32Array(N);
+    for (let s0 = 0; s0 < N; s0++) {
+      if (!cand[s0] || seen[s0]) continue;
+      const px = []; seen[s0] = 1; stack[0] = s0; let sp = 1;
+      while (sp) {
+        const i = stack[--sp]; px.push(i);
+        const x = i % W, y = (i / W) | 0;
+        if (x > 0 && cand[i - 1] && !seen[i - 1]) { seen[i - 1] = 1; stack[sp++] = i - 1; }
+        if (x < W - 1 && cand[i + 1] && !seen[i + 1]) { seen[i + 1] = 1; stack[sp++] = i + 1; }
+        if (y > 0 && cand[i - W] && !seen[i - W]) { seen[i - W] = 1; stack[sp++] = i - W; }
+        if (y < H - 1 && cand[i + W] && !seen[i + W]) { seen[i + W] = 1; stack[sp++] = i + W; }
+      }
+      // thickness at each place along it
+      const thick = new Map();
+      let a0 = Infinity, a1 = -1;
+      for (const i of px) {
+        const a = horizontal ? i % W : (i / W) | 0;
+        thick.set(a, (thick.get(a) || 0) + 1);
+        if (a < a0) a0 = a; if (a > a1) a1 = a;
+      }
+      const ts = [...thick.values()].sort((p, q) => p - q);
+      const med = ts[ts.length >> 1], p10 = ts[Math.floor(ts.length * 0.1)], p90 = ts[Math.floor(ts.length * 0.9)];
+      const len = a1 - a0 + 1;
+      // a margin strip along the page's edge may be wider than a gutter
+      let edgeSide = 0;
+      for (const i of px) { const c = horizontal ? (i / W) | 0 : i % W; if (c <= 1 || c >= across - 2) edgeSide++; }
+      const margin = edgeSide >= 0.7 * thick.size;
+      const thin = med >= Math.max(BAND_MIN, Math.round(SLANT_MIN_THICK * Math.min(W, H))) && med <= (margin ? 2 * BAND_THICK : BAND_THICK) * across;
+      // even: most of its length within a quarter of the median (art crossing a gutter thins it
+      // in places, which is fine; dark art is uneven everywhere)
+      const near = ts.filter((t) => Math.abs(t - med) <= BAND_EVEN * med + 2).length;
+      const even = near >= 0.7 * ts.length;
+      const long = len >= minRun && thick.size >= 0.85 * len;
+      // its ends: BOTH must lead somewhere — the gutter flood, a band already taken, or the
+      // page's edge — straight away, or along its centre line across some art (a head crossing
+      // a gutter) as long as the band's tone keeps showing on the way. A dark area inside a
+      // panel touches the page's edge at one end at most and stops in the art at the other.
+      let cSum = 0, cN = 0;
+      for (const i of px) { cSum += horizontal ? (i / W) | 0 : i % W; cN++; }
+      const cMid = Math.round(cSum / cN);
+      const leads = (from, dir) => {
+        const reach = Math.round(BAND_REACH * along);
+        let tone = 0;
+        // (from a few px inside its own end: a band ending where it meets another band of the
+        // other direction shares those last rows with it)
+        for (let d = -4; d <= reach; d++) {
+          const a = from + dir * d;
+          if (a < 0 || a >= along) return true;
+          const j = at(a, cMid);
+          if (gutter[j] || out[j]) return d <= 10 || tone >= BAND_TONE * d;
+          if (d > 0 && extreme[j]) tone++;
+        }
+        return false;
+      };
+      const joins = leads(a0, -1) && leads(a1, 1);
+      // its long sides: per place along it, the gutter flood just beyond either side
+      const ext = new Map();
+      for (const i of px) {
+        const a = horizontal ? i % W : (i / W) | 0, c = horizontal ? (i / W) | 0 : i % W;
+        const e = ext.get(a); if (!e) ext.set(a, [c, c]); else { if (c < e[0]) e[0] = c; if (c > e[1]) e[1] = c; }
+      }
+      const byWhite = sideFlood(ext, gutter, W, H, horizontal);
+      const ok = thin && even && long && joins && !byWhite;
+      if (opts.trace && px.length > 0.001 * N) console.log(`  band ${horizontal ? "h" : "v"} ${a0}–${a1} ${horizontal ? `y≈${Math.round(px.reduce((s, i) => s + ((i / W) | 0), 0) / px.length)}` : `x≈${Math.round(px.reduce((s, i) => s + (i % W), 0) / px.length)}`} len ${len} thick ${med} (p10 ${p10} p90 ${p90}) ${margin ? "margin " : ""}even ${(near / ts.length).toFixed(2)} ${thin ? "" : "THICK "}${even ? "" : "RAGGED "}${long ? "" : "SHORT "}${joins ? "" : "CLOSED "}${byWhite ? "BESIDE-GUTTER " : ""}→ ${ok ? "gutter" : "art"}`);
+      if (ok) { any = true; maxThick = Math.max(maxThick, med); for (const i of px) out[i] = 1; list.push({cells: px, ext, horizontal}); }
+    }
+  }
+  // (A2) slanted bands: a thick drawn divider between two panels (Kenja no Mago ch. 2 p. 15: a
+  // black bar sloped 1 in 10 between the shouting boy and the king, ~18 px where frame lines
+  // are 3). Lines x = o + s·(y − mid) (and y = o + s·(x − mid)) are walked for their longest
+  // dark run; neighbouring offsets with long overlapping runs make a band. A slanted band must
+  // be thicker than a frame line, and BOTH its ends must reach gutter (the flood, a band found
+  // above) or the page's edge: a long straight dark stroke inside a panel stops in the art.
+  if (opts.slantBands !== false) {
+    const gut = (x, y) => x < 1 || y < 1 || x >= W - 1 || y >= H - 1 || gutter[y * W + x] || out[y * W + x];
+    const minT = Math.max(3, Math.round(SLANT_MIN_THICK * Math.min(W, H)));
+    const slants = [];
+    for (const vertical of [true, false]) {
+      const along = vertical ? H : W, across = vertical ? W : H, maxS = vertical ? 0.3 : 0.15, mid = along / 2;
+      const minRun = Math.round(0.25 * along);
+      for (let s = -maxS; s <= maxS + 1e-9; s += 0.02) {
+        if (Math.abs(s) < 0.01) continue; // the row / column pass has these
+        const lo = Math.floor(-Math.abs(s) * mid) - 1, hi = across + Math.ceil(Math.abs(s) * mid) + 1;
+        const runs = new Map(); // offset → [a0, a1] of its longest dark run
+        for (let o = lo; o < hi; o++) {
+          let best = 0, b0 = 0, start = -1;
+          for (let a = 0; a <= along; a++) {
+            let on = false;
+            if (a < along) {
+              const c = Math.round(o + s * (a - mid));
+              if (c >= 0 && c < across) on = !!extreme[vertical ? a * W + c : c * W + a];
+            }
+            if (on && start < 0) start = a;
+            if (!on && start >= 0) { if (a - start > best) { best = a - start; b0 = start; } start = -1; }
+          }
+          if (best >= minRun) runs.set(o, [b0, b0 + best - 1]);
+        }
+        // groups of neighbouring offsets
+        const offs = [...runs.keys()].sort((p, q) => p - q);
+        for (let k = 0; k < offs.length; ) {
+          let e = k;
+          while (e + 1 < offs.length && offs[e + 1] === offs[e] + 1) e++;
+          const group = offs.slice(k, e + 1);
+          k = e + 1;
+          const t = group.length;
+          if (t < minT || t > BAND_THICK * across) continue;
+          // the stretch all of the group shares
+          let a0 = -Infinity, a1 = Infinity;
+          for (const o of group) { const [p, q] = runs.get(o); a0 = Math.max(a0, p); a1 = Math.min(a1, q); }
+          if (a1 - a0 + 1 < minRun) continue;
+          const mo = group[group.length >> 1];
+          const ptAt = (a) => { const c = Math.round(mo + s * (a - mid)); return vertical ? [c, a] : [a, c]; };
+          const endJoins = (a, dir) => {
+            for (let d = 0; d <= 10; d++) { const [x, y] = ptAt(a + dir * d); if (gut(x, y)) return true; }
+            return false;
+          };
+          const ext = new Map();
+          for (let a = a0; a <= a1; a++) ext.set(a, [Math.round(group[0] + s * (a - mid)), Math.round(group[group.length - 1] + s * (a - mid))]);
+          const ends = endJoins(a0, -1) && endJoins(a1, 1), byWhite = ends && sideFlood(ext, gutter, W, H, !vertical);
+          const ok = ends && !byWhite;
+          if (opts.trace) console.log(`  slant band ${vertical ? "v" : "h"} s${s.toFixed(2)} at ${mo} ${a0}–${a1} thick ${t} → ${ok ? "gutter" : byWhite ? "art (the gutter along a side)" : "art (an end in the art)"}`);
+          if (!ok) continue;
+          const cells = [];
+          for (const o of group) for (let a = a0; a <= a1; a++) {
+            const c = Math.round(o + s * (a - mid));
+            if (c >= 0 && c < across) cells.push(vertical ? a * W + c : c * W + a);
+          }
+          slants.push({s, t, cells, vertical});
+        }
+      }
+    }
+    // a dark block gives a band at a whole fan of slopes; a drawn divider at one or two
+    const owner = new Int32Array(N).fill(-1);
+    const parent = slants.map((_, k) => k);
+    const find = (k) => (parent[k] === k ? k : (parent[k] = find(parent[k])));
+    slants.forEach((b, k) => { for (const i of b.cells) { if (owner[i] >= 0) parent[find(k)] = find(owner[i]); else owner[i] = k; } });
+    const fans = new Map();
+    slants.forEach((b, k) => { const r = find(k); const f = fans.get(r) || {lo: Infinity, hi: -Infinity}; f.lo = Math.min(f.lo, b.s); f.hi = Math.max(f.hi, b.s); fans.set(r, f) });
+    slants.forEach((b, k) => {
+      const f = fans.get(find(k));
+      if (f.hi - f.lo > SLANT_FAN) { if (opts.trace && b === slants.find((q, j) => find(j) === find(k))) console.log(`  slant bands over slopes ${f.lo.toFixed(2)}…${f.hi.toFixed(2)}: a dark block, not a divider`); return }
+      any = true; maxThick = Math.max(maxThick, b.t);
+      for (const i of b.cells) out[i] = 1;
+      list.push({cells: b.cells, slant: b});
+    });
+  }
+  return any ? {mask: out, thick: maxThick, list} : null;
+}
+const SLANT_MIN_THICK = 0.006;
+const SLANT_FAN = 0.05;        // bands at slopes further apart than this over one place: a block
+
+// A band is kept when there is room for a panel on each side of it: a strip of dark clothing
+// near the foot of the page has only a sliver of page beyond it (Kenja no Mago ch. 2 p. 10: the
+// king's robe, 7% of the page from the bottom edge); a gutter has a panel on each side. A band
+// lying on the page's edge (a margin) has the edge for its outer side. (Measuring the art beyond
+// a band instead failed where a panel's white inside is flooded.)
+const BAND_SIDE_ROOM = 0.1;
+const BAND_MARGIN_LEN = 0.6; // a margin band runs along this much of its edge
+function bandSides(list, label, regions, W, H, opts) {
+  const kept = [];
+  for (const b of list) {
+    let x0 = W, x1 = 0, y0 = H, y1 = 0;
+    for (const i of b.cells) { const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const horizontal = x1 - x0 >= y1 - y0;
+    const lo = horizontal ? y0 : x0, hi = horizontal ? H - 1 - y1 : W - 1 - x1, extent = horizontal ? H : W;
+    // on the page's edge it is a margin only when it runs along most of that edge; a dark
+    // patch of art bleeding off the page is shorter
+    const length = horizontal ? x1 - x0 + 1 : y1 - y0 + 1, edgeLong = length >= BAND_MARGIN_LEN * (horizontal ? W : H);
+    const room = (gap) => (gap <= 1 && edgeLong) || gap >= BAND_SIDE_ROOM * extent;
+    const ok = room(lo) && room(hi);
+    if (opts.trace) console.log(`  band ${x0},${y0}-${x1},${y1}: ${lo} / ${hi} px to the page's edges → ${ok ? "kept" : "dropped, a sliver beyond it"}`);
+    if (ok) kept.push(b);
+  }
+  return kept;
+}
+
+// A band with the page's gutter just beyond one of its long sides over much of its length is
+// the inside of a dark panel lying by the gutter (One-Punch Man p. 8: a black panel round a white
+// balloon), not a gutter of its own: a gutter band has panels on both sides. `ext`: place along
+// → [first, last] across.
+function sideFlood(ext, gutter, W, H, horizontal) {
+  let n = 0, lo = 0, hi = 0;
+  for (const [a, [c0, c1]] of ext) {
+    n++;
+    let l = false, h = false;
+    for (let d = 1; d <= 6 && !(l && h); d++) {
+      const p0 = c0 - d, p1 = c1 + d;
+      const i0 = horizontal ? p0 * W + a : a * W + p0, i1 = horizontal ? p1 * W + a : a * W + p1;
+      const in0 = p0 >= 0 && (horizontal ? p0 < H : p0 < W), in1 = p1 >= 0 && (horizontal ? p1 < H : p1 < W);
+      if (in0 && gutter[i0]) l = true;
+      if (in1 && gutter[i1]) h = true;
+    }
+    if (l) lo++; if (h) hi++;
+  }
+  return n > 0 && Math.max(lo, hi) > 0.5 * n;
+} // a slanted band is thicker than this share of the page (frame lines are thinner)
 
 // ── Splitting merged panels ────────────────────────────────────────────
 //
@@ -1234,9 +1497,12 @@ function findCut(geo, g, minPanelPx) {
   // blank inside runs along the inside of its own frame line, and that line (ink, so the
   // piece) with the art beside it read as two panels facing across a gutter (Kenja no Mago
   // p. 30: the top panel cut just inside its left frame).
+  const farSandwich = geo.bands ? [...SANDWICH, ...Array.from({length: Math.max(0, Math.ceil((geo.bandReach - 15) / 5))}, (_, k) => 20 + 5 * k)] : SANDWICH;
   const sandwiched = (x, y, nx, ny, deep = 0) => {
     let pos = false, neg = false;
-    for (const d of SANDWICH) {
+    const xi = Math.round(x), yi = Math.round(y);
+    const onBand = geo.bands && xi >= 0 && yi >= 0 && xi < geo.W && yi < geo.H && geo.bands[yi * geo.W + xi];
+    for (const d of onBand ? farSandwich : SANDWICH) {
       if (!pos && hit(Math.round(x + nx * d), Math.round(y + ny * d)) && (!deep || hit(Math.round(x + nx * (d + deep)), Math.round(y + ny * (d + deep))))) pos = true;
       if (!neg && hit(Math.round(x - nx * d), Math.round(y - ny * d)) && (!deep || hit(Math.round(x - nx * (d + deep)), Math.round(y - ny * (d + deep))))) neg = true;
       if (pos && neg) return true;

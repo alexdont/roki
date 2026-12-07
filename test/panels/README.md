@@ -42,6 +42,9 @@ node test/panels/pd_dump.mjs out.json                 # hulls, for drawing over 
 true panel is matched and nothing extra was found. It reports page-correct, panel precision /
 recall / F1, mean IoU, reading order on the correct pages, and each by tag and by series.
 
+Shapes, 39 pages (2026-12-07): before approach A 23/39 page-correct, F1 0.751
+(`/root/panel-bench/eval-baseline.json`); with A 24/39, F1 0.771 (`eval-A.json`).
+
 `PD_VARIANT` is the options object `detectFromImage` takes; `{"trace": true}` logs what the
 flood, the cut search, the frame finder and the corner-rectangle search decide on each page.
 
