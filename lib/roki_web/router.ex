@@ -273,6 +273,11 @@ defmodule RokiWeb.Router do
     post "/lab/report", LabController, :report
     get "/lab/reports", LabController, :reports
     get "/lab/links", LabController, :links
+    # The manga OCR lab (ALEX-183): a rawkuma chapter's pages, one page's picture through the
+    # server, and the page read by the OCR worker on request.
+    get "/lab/manga/chapter", LabController, :manga_chapter
+    get "/lab/manga/img", LabController, :manga_img
+    post "/lab/manga/ocr", LabController, :manga_ocr
     # PhoenixKit's own account page (profile picture, name, email, password) is the account
     # menu's "Settings". This site's playback and services page is /:username/settings, reached
     # from the menu by this address, which only needs to know who is signed in.

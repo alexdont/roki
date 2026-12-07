@@ -166,6 +166,141 @@ defmodule RokiWeb.LabController do
     end
   end
 
+  # ── the manga OCR lab (ALEX-183) ───────────────────────────────────────────────────────────
+  # A raw manga page from rawkuma, read on request: the chapter's page pictures are listed from
+  # its HTML (`cdn.rawkuma.com/.../<n>.jpeg`), one picture is passed through here (the CDN wants a
+  # referer and sends no CORS), and `manga_ocr` hands the picture to the OCR worker on
+  # 127.0.0.1:4790 (`/root/ocr/server.py`: comic-text-detector + manga-ocr through mokuro) — the
+  # boxes, lines and text come back and are kept by the picture's hash under /tmp/lab-ocr, never
+  # the picture itself for longer than the read. Signed-in accounts only.
+  @ua "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+  @rawkuma_hosts ~w(rawkuma.net www.rawkuma.net cdn.rawkuma.com)
+  @ocr_dir "/tmp/lab-ocr"
+  @ocr_worker "http://127.0.0.1:4790"
+
+  def manga_chapter(conn, %{"u" => url}) do
+    with :ok <- signed_in(conn),
+         true <- rawkuma?(url) || {:error, :host},
+         {:ok, %{status: 200, body: html}} <-
+           Req.get(url, headers: [{"user-agent", @ua}], retry: false, receive_timeout: 20_000) do
+      pages =
+        Regex.scan(~r{https://cdn\.rawkuma\.com/[^"'\s)]+?/(\d+)\.(?:jpe?g|webp|png)}, html)
+        |> Enum.uniq_by(&hd/1)
+        |> Enum.sort_by(fn [_, n] -> String.to_integer(n) end)
+        |> Enum.map(&hd/1)
+
+      title =
+        case Regex.run(~r|<title>([^<]*)</title>|, html) do
+          [_, t] ->
+            t
+            |> String.replace(["&#8211;", "&ndash;"], "–")
+            |> String.replace("&amp;", "&")
+            |> String.replace(~r/\s*[-–]\s*Rawkuma.*$/u, "")
+            |> String.trim()
+
+          _ ->
+            nil
+        end
+
+      json(conn, %{pages: pages, title: title})
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
+      {:error, :host} -> send_resp(conn, 400, "a rawkuma.net chapter address only")
+      _ -> send_resp(conn, 502, "could not read the chapter page")
+    end
+  end
+
+  def manga_chapter(conn, _params), do: send_resp(conn, 400, "u= missing")
+
+  def manga_img(conn, %{"u" => url}) do
+    with :ok <- signed_in(conn),
+         true <- rawkuma?(url) || {:error, :host},
+         {:ok, %{status: 200, body: body} = resp} <- fetch_page_image(url) do
+      conn
+      |> put_resp_content_type(List.first(resp.headers["content-type"] || ["image/jpeg"]), nil)
+      |> put_resp_header("cache-control", "private, max-age=3600")
+      |> send_resp(200, body)
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
+      {:error, :host} -> send_resp(conn, 400, "a rawkuma picture only")
+      _ -> send_resp(conn, 502, "could not fetch the picture")
+    end
+  end
+
+  def manga_img(conn, _params), do: send_resp(conn, 400, "u= missing")
+
+  def manga_ocr(conn, %{"u" => url}) do
+    with :ok <- signed_in(conn),
+         true <- rawkuma?(url) || {:error, :host},
+         {:ok, %{status: 200, body: body}} <- fetch_page_image(url) do
+      sha = :crypto.hash(:sha256, body) |> Base.encode16(case: :lower)
+      File.mkdir_p!(@ocr_dir)
+      kept = Path.join(@ocr_dir, sha <> ".json")
+
+      case File.read(kept) do
+        {:ok, json} ->
+          kept = json |> Jason.decode!() |> Map.put("kept", true) |> Jason.encode!()
+          conn |> put_resp_content_type("application/json") |> send_resp(200, kept)
+
+        _ ->
+          picture = Path.join(@ocr_dir, sha <> ".jpeg")
+          File.write!(picture, body)
+          t0 = System.monotonic_time(:millisecond)
+
+          result =
+            Req.post(@ocr_worker <> "/ocr",
+              json: %{path: picture},
+              retry: false,
+              receive_timeout: 180_000
+            )
+
+          File.rm(picture)
+
+          case result do
+            {:ok, %{status: 200, body: %{} = page}} ->
+              page = Map.put(page, "total_ms", System.monotonic_time(:millisecond) - t0)
+              json = Jason.encode!(page)
+              File.write(kept, json)
+              conn |> put_resp_content_type("application/json") |> send_resp(200, json)
+
+            {:ok, %{status: status, body: body}} ->
+              send_resp(conn, 502, "the OCR worker answered #{status}: #{inspect(body)}")
+
+            {:error, reason} ->
+              send_resp(
+                conn,
+                503,
+                "the OCR worker is not running (#{inspect(reason)}) — start it: /root/ocr/venv/bin/python /root/ocr/server.py"
+              )
+          end
+      end
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
+      {:error, :host} -> send_resp(conn, 400, "a rawkuma picture only")
+      _ -> send_resp(conn, 502, "could not fetch the picture")
+    end
+  end
+
+  def manga_ocr(conn, _params), do: send_resp(conn, 400, "u= missing")
+
+  defp rawkuma?(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{scheme: "https", host: host} when host in @rawkuma_hosts -> true
+      _ -> false
+    end
+  end
+
+  defp rawkuma?(_), do: false
+
+  defp fetch_page_image(url) do
+    Req.get(url,
+      headers: [{"user-agent", @ua}, {"referer", "https://rawkuma.net/"}],
+      retry: false,
+      receive_timeout: 30_000,
+      decode_body: false
+    )
+  end
+
   defp signed_in(conn) do
     if conn.assigns[:phoenix_kit_current_user], do: :ok, else: {:error, :forbidden}
   end

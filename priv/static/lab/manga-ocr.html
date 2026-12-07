@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Manga OCR lab</title>
+<style>
+:root{color-scheme:dark}
+body{background:#111;color:#eee;font:15px system-ui;margin:0}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid #222;position:sticky;top:0;background:#111;z-index:5}
+header input{flex:1;min-width:260px;font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #444;background:#1a1a1a;color:#eee}
+button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid #444;background:#222;color:#eee;cursor:pointer}
+button:disabled{opacity:.5;cursor:default} button.on{background:#f60;border-color:#f60;color:#000}
+#pages{display:flex;gap:4px;flex-wrap:wrap;padding:8px 14px}
+#pages button{padding:4px 8px;font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;padding:0 14px 20px}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+#stage{position:relative;display:inline-block;max-width:100%;line-height:0;background:#000;border-radius:6px;overflow:hidden}
+#stage img{max-width:100%;height:auto;display:block}
+.box{position:absolute;border:1.5px solid rgba(255,102,0,.85);border-radius:3px;background:rgba(255,102,0,.06);box-sizing:border-box;cursor:pointer;overflow:hidden;line-height:1.05;letter-spacing:.02em;color:transparent;font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;white-space:nowrap;user-select:text;-webkit-user-select:text}
+.box::selection,.box *::selection{background:rgba(255,102,0,.55);color:#000}
+.box.v{writing-mode:vertical-rl;text-orientation:upright}
+.box:hover{background:rgba(255,102,0,.18)} .box.pick{border-color:#fff;background:rgba(255,255,255,.12)}
+.box.show{color:#fff;background:rgba(0,0,0,.72)}
+.box.low{border-style:dashed;border-color:rgba(255,102,0,.5)}
+aside{font-size:14px} aside h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#999;margin:14px 0 6px}
+#text{font-size:22px;line-height:1.5;font-family:"Noto Sans JP","Hiragino Sans",sans-serif;user-select:text;background:#1a1a1a;border-radius:8px;padding:10px;min-height:2.5em;white-space:pre-wrap}
+#text .w{cursor:pointer;border-bottom:1px dotted #777} #text .w:hover{background:#333}
+#words{display:flex;flex-direction:column;gap:6px} .def{background:#1a1a1a;border-radius:8px;padding:8px 10px} .def b{color:#fc9} .def small{color:#aaa}
+#stat{color:#9f9;font:13px ui-monospace,monospace;white-space:pre-wrap;padding:6px 14px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+a.btn{display:inline-block;font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #444;color:#eee;text-decoration:none}
+#hint{color:#999;font-size:13px;padding:0 14px 8px}
+</style></head>
+<body>
+<header>
+  <input id="url" value="https://rawkuma.net/manga/kenja-no-mago/chapter-1.102762/" spellcheck="false">
+  <button id="load">Load chapter</button>
+  <button id="detect" class="on" disabled>Detect</button>
+  <button id="toggle" disabled title="Show the recognised text in the boxes (T)">Text</button>
+  <span id="title" style="color:#aaa"></span>
+</header>
+<div id="hint">A rawkuma chapter address → its pages. <b>Detect</b> reads the page you are on (comic-text-detector + manga-ocr on this server, a few seconds on CPU; a page read once is instant after). Boxes are selectable text — drag over one, or click it for the words. ← → pages, D detects, T shows the text.</div>
+<div id="pages"></div>
+<div id="stat"></div>
+<main>
+  <div><div id="stage"><img id="img" alt=""></div></div>
+  <aside>
+    <h2>Bubble</h2>
+    <div id="text">Click a box.</div>
+    <div class="row" id="links"></div>
+    <h2>Words</h2>
+    <div id="words"></div>
+  </aside>
+</main>
+<script src="/vendor/kuromoji.js" defer></script>
+<script>
+const $ = (id) => document.getElementById(id)
+let pages = [], current = 0, result = null, tok = null
+const stat = (m) => { $("stat").textContent = m }
+
+// Kuromoji, the player's own: cuts a bubble into words, the dictionary form for the lookup.
+const tokenizer = () => new Promise((res) => {
+  if (tok) return res(tok)
+  const go = () => window.kuromoji.builder({dicPath: "/kuromoji/dict/"}).build((err, t) => { tok = err ? null : t; res(tok) })
+  if (window.kuromoji) go(); else document.querySelector('script[src="/vendor/kuromoji.js"]').addEventListener("load", go)
+})
+
+async function loadChapter() {
+  const u = $("url").value.trim()
+  stat("reading the chapter page…")
+  const r = await fetch("/lab/manga/chapter?u=" + encodeURIComponent(u))
+  if (!r.ok) { stat(`chapter: ${r.status} ${await r.text()}`); return }
+  const d = await r.json()
+  pages = d.pages || []
+  $("title").textContent = d.title || ""
+  $("pages").innerHTML = ""
+  pages.forEach((p, i) => { const b = document.createElement("button"); b.textContent = i + 1; b.onclick = () => show(i); $("pages").appendChild(b) })
+  stat(`${pages.length} pages`)
+  if (pages.length) show(0)
+}
+
+function show(i) {
+  current = i; result = null
+  for (const [k, b] of [...$("pages").children].entries()) b.classList.toggle("on", k === i)
+  clearBoxes(); $("text").textContent = "Click a box."; $("words").innerHTML = ""; $("links").innerHTML = ""
+  $("img").src = "/lab/manga/img?u=" + encodeURIComponent(pages[i])
+  $("detect").disabled = false; $("toggle").disabled = true; $("toggle").classList.remove("on")
+  history.replaceState(null, "", "#p" + (i + 1))
+}
+
+function clearBoxes() { for (const b of $("stage").querySelectorAll(".box")) b.remove() }
+
+async function detect() {
+  if (!pages[current]) return
+  const page = current
+  $("detect").disabled = true; $("detect").textContent = "Reading the page…"
+  const t0 = performance.now()
+  const r = await fetch("/lab/manga/ocr", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({u: pages[page]})})
+  $("detect").textContent = "Detect"; $("detect").disabled = false
+  if (!r.ok) { stat(`detect: ${r.status} ${await r.text()}`); return }
+  const d = await r.json()
+  if (page !== current) return
+  result = d
+  const ms = Math.round(performance.now() - t0)
+  stat(`${(d.blocks || []).length} boxes · ${d.kept ? "kept from before, " : d.ms + " ms in the OCR worker, "}${ms} ms in all · ${d.img_width}×${d.img_height}`)
+  draw(); $("toggle").disabled = false
+}
+
+// The boxes, scaled from the picture's own pixels to how large it is drawn here; vertical text
+// written vertically, the font size the detector's, the text transparent and selectable.
+function draw() {
+  clearBoxes()
+  if (!result) return
+  const img = $("img"), sx = img.clientWidth / result.img_width, sy = img.clientHeight / result.img_height
+  result.blocks.forEach((blk, i) => {
+    const [x1, y1, x2, y2] = blk.box
+    const el = document.createElement("div")
+    el.className = "box" + (blk.vertical ? " v" : "") + ((blk.lines || []).join("").length < 2 ? " low" : "")
+    el.style.left = (x1 * sx) + "px"; el.style.top = (y1 * sy) + "px"
+    el.style.width = Math.max(8, (x2 - x1) * sx) + "px"; el.style.height = Math.max(8, (y2 - y1) * sy) + "px"
+    el.style.fontSize = Math.max(8, (blk.font_size || 16) * (blk.vertical ? sx : sy)) + "px"
+    el.textContent = (blk.lines || []).join("\n")
+    el.title = (blk.lines || []).join(" / ")
+    el.dataset.i = i
+    el.addEventListener("click", () => pick(i))
+    $("stage").appendChild(el)
+  })
+  if ($("toggle").classList.contains("on")) for (const b of $("stage").querySelectorAll(".box")) b.classList.add("show")
+}
+
+async function pick(i) {
+  for (const b of $("stage").querySelectorAll(".box")) b.classList.toggle("pick", +b.dataset.i === i)
+  const text = (result.blocks[i].lines || []).join("")
+  $("text").textContent = text
+  const enc = encodeURIComponent(text)
+  $("links").innerHTML = `<a class="btn" target="_blank" rel="noopener" href="https://jisho.org/search/${enc}">Jisho</a>` +
+    `<a class="btn" target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google Translate</a>` +
+    `<a class="btn" target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a>`
+  $("words").innerHTML = `<div class="def"><small>cutting into words…</small></div>`
+  const t = await tokenizer()
+  if (!t) { $("words").innerHTML = `<div class="def"><small>Kuromoji did not load</small></div>`; return }
+  const words = t.tokenize(text).filter((w) => !/^(記号|助詞|助動詞)/.test(w.pos) && w.surface_form.trim())
+  // The bubble as clickable words.
+  $("text").innerHTML = t.tokenize(text).map((w) => /^(記号|助詞|助動詞)/.test(w.pos) ? esc(w.surface_form) : `<span class="w" data-q="${esc(w.basic_form === "*" ? w.surface_form : w.basic_form)}">${esc(w.surface_form)}</span>`).join("")
+  for (const s of $("text").querySelectorAll(".w")) s.addEventListener("click", () => lookup(s.dataset.q, true))
+  $("words").innerHTML = ""
+  const seen = new Set()
+  for (const w of words) {
+    const q = w.basic_form === "*" ? w.surface_form : w.basic_form
+    if (seen.has(q)) continue; seen.add(q)
+    lookup(q, false)
+    if (seen.size >= 12) break
+  }
+}
+
+// The site's own dictionary (Jisho through /dict/ja, cached a day on the server).
+async function lookup(q, top) {
+  const box = document.createElement("div"); box.className = "def"; box.innerHTML = `<b>${esc(q)}</b> <small>…</small>`
+  if (top) $("words").prepend(box); else $("words").appendChild(box)
+  try {
+    const r = await fetch("/dict/ja?q=" + encodeURIComponent(q))
+    if (!r.ok) { box.innerHTML = `<b>${esc(q)}</b> <small>${r.status}</small>`; return }
+    const d = await r.json()
+    // `Roki.Dictionary`: {entries: [{word, reading, pos, meanings}]}, meanings a list (of lists) of glosses.
+    const e = (d.entries || [])[0]
+    if (!e) { box.innerHTML = `<b>${esc(q)}</b> <small>nothing known</small>`; return }
+    const meanings = (e.meanings || []).flat().slice(0, 6).join(", ")
+    box.innerHTML = `<b>${esc(e.word || q)}</b> <small>${esc(e.reading || "")}${e.pos ? " · " + esc(e.pos) : ""}</small><div>${esc(meanings)}</div>`
+  } catch (err) { box.innerHTML = `<b>${esc(q)}</b> <small>${esc(err.message)}</small>` }
+}
+
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
+
+$("load").onclick = loadChapter
+$("detect").onclick = detect
+$("toggle").onclick = () => { const on = $("toggle").classList.toggle("on"); for (const b of $("stage").querySelectorAll(".box")) b.classList.toggle("show", on) }
+$("img").addEventListener("load", draw)
+window.addEventListener("resize", draw)
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return
+  if (e.key === "ArrowRight" && current < pages.length - 1) show(current + 1)
+  if (e.key === "ArrowLeft" && current > 0) show(current - 1)
+  if (e.key === "d" || e.key === "D") detect()
+  if (e.key === "t" || e.key === "T") $("toggle").click()
+})
+const wanted = /#p(\d+)/.exec(location.hash)
+loadChapter().then(() => { if (wanted && pages[wanted[1] - 1]) show(wanted[1] - 1) })
+</script>
+</body></html>

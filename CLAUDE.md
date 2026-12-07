@@ -1051,6 +1051,27 @@ hardware, not ours to change.
 - The clean forms share routes with the old `/manga/<source>/<slug>[/<chapter>]`: `MangaController.index`/`show` tell them apart by whether the first segment is a source (`Sources.valid?`). `/manga/:name` is the last route under /manga. Links inside the site still use the old forms; the page shows the clean address (`clean_url`/`clean_base` assigns → `roki-clean-url`/`roki-clean-base` meta in the root layout → `history.replaceState` in app.js).
 - Chapters open in the packaged reader at `/manga/v3/...` (a dep; it writes its own addresses from `data-settings-base`, which its requests use too; its paged page loads this app's app.js, which is how the fresco board starts plain: Etcher owns the dot grid as a per-browser preference (`etcher:prefs` in localStorage, `grid`, its "Hide background dots" button; on by default, applied after it mounts, so a bare `setGridVisible(false)` is undone), and app.js seeds `grid: false` where nobody has chosen and tells fresco on `onViewerReady` — no fresco or etcher release needed; a host default for the grid, as Etcher has for connectors and snapping, would be the proper fix upstream): `show` passes the clean name as `?n=` (and the page), and app.js wraps `history.pushState/replaceState` on that page to write the clean form.
 
+## The manga OCR lab (ALEX-183, 2026-12-07)
+
+`/lab/manga-ocr.html` (signed-in accounts): a rawkuma chapter address → its pages
+(`GET /lab/manga/chapter?u=`, the `cdn.rawkuma.com/.../<n>.jpeg` list out of the chapter HTML),
+the page's picture through `GET /lab/manga/img?u=` (the CDN wants a referer and sends no CORS), and
+**Detect** (`POST /lab/manga/ocr` `{u}`): the picture is fetched, hashed, handed to the **OCR worker**
+on 127.0.0.1:4790 — `/root/ocr/server.py`, a stdlib HTTP server over mokuro's `MangaPageOcr`
+(comic-text-detector for the boxes, manga-ocr for the text; CPU) in the venv `/root/ocr/venv`
+(Python 3.13, pip bootstrapped from get-pip since the image has no ensurepip; PyTorch CPU wheels;
+`/root` is a bind mount, so it survives a recreate) — and the answer (boxes, `vertical`, `font_size`,
+`lines`) is kept by the picture's hash under `/tmp/lab-ocr/` (RAM; the picture itself only for the
+read). Start/restart the worker with `/root/ocr/restart.sh` (**not** a `pkill -f` typed in a shell
+whose command line holds the pattern — that killed the shell twice); the models load in ~5–15 s;
+nothing under supervisord yet. The page draws each box scaled to the drawn picture, vertical text
+in `writing-mode: vertical-rl`, the text transparent and selectable (mokuro's trick), **T** shows it;
+a click gives the bubble's words cut by Kuromoji (`/vendor/kuromoji.js`) with `/dict/ja` (Jisho)
+definitions, and Jisho / Google Translate / DeepL links for the whole bubble (no translation key on
+the server). Measured: a sparse page 1.3 s, a dense page (9 vertical bubbles, 158 characters)
+**4.0 s** in the worker on this CPU; the same page again ≈1 s (the picture is fetched again to hash
+it). The flow is the owner's: open a page, press Detect — no background job over a chapter.
+
 ## Nuvio (third source collection — switched off)
 - **Off since 2026-11-20:** its providers do not play. `config :roki, :nuvio_enabled` is false
   (`NUVIO_ENABLED=1` turns it back on; the suite keeps it true so its tests still run). While
