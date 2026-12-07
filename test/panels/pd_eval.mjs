@@ -10,7 +10,8 @@
 //   PD_IOU=0.75                                         the overlap a match needs (default 0.75)
 //   PD_PRED=preds/model.json                            score another detector's saved panels instead
 //                                                       ({page: {panels: [{pts}], ms}}; put in reading
-//                                                       order right to left, top to bottom here)
+//                                                       order right to left, top to bottom here;
+//                                                       PD_KEEP_ORDER=1 keeps the file's own order)
 //
 // A page is correct when every true panel is matched and nothing extra was found. Reported:
 // page-correct (the headline), panel precision / recall / F1, mean IoU of the matches, reading
@@ -77,7 +78,7 @@ for (const name of names) {
   const px = new Uint8ClampedArray(buf.buffer, buf.byteOffset + 8, w * h * 4)
   const t0 = performance.now()
   let pred
-  if (PRED) { if (!PRED[name]) { console.log(`${name}: not in ${process.env.PD_PRED} — skipped`); continue } pred = readingOrder(PRED[name].panels.map((p) => p.pts || p), h) }
+  if (PRED) { if (!PRED[name]) { console.log(`${name}: not in ${process.env.PD_PRED} — skipped`); continue } pred = PRED[name].panels.map((p) => p.pts || p); if (process.env.PD_KEEP_ORDER !== "1") pred = readingOrder(pred, h) }
   else try { pred = detectFromImage(px, w, h, "rtl", opts).panels.map((p) => p.hull) } catch (e) { console.log(name, "threw", e.message); pred = [] }
   const t = PRED ? PRED[name].ms || 0 : performance.now() - t0
   ms += t

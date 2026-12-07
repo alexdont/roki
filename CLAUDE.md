@@ -1164,7 +1164,20 @@ margin along most of an edge, and (slanted) it is not one of a fan of slopes ove
 dark block). The cut finder reads a band as wide as it is (`bandReach`). Shapes: baseline 23/39 →
 24/39, p. 15 mended, none broken; bands still fire, harmlessly so far, on black strips inside
 panels on One-Punch Man pp. 8, 11, 17 — more black-gutter pages are needed before tuning that.
-+180 ms a page (the slanted pass). Tried and left off (still there behind options): a smaller dilation, steeper
++180 ms a page (the slanted pass).
+
+**The model engine** (2026-12-07; phase 3 of the plan): the OCR lab's **Rules / Model** button
+(`localStorage["roki:panels:engine"]`) switches Detect to a learned model run in the browser —
+`priv/static/lab/panel_model.js` in the panel worker, chiqui7/yolo11-manga-seg quantised to 8-bit
+(11.4 MB) by onnxruntime-web 1.31.1's WebAssembly build (vendored in `priv/static/vendor/ort/`,
+MIT). The model file is **not in the repo**: `/root/panel-bench/models/chiqui7-int8.onnx`, served
+to signed-in accounts by `GET /lab/panels/model/:file` (its "MIT" card sits on Ultralytics' AGPL
+YOLO11 — see the README beside it). Letterbox to 1024 px (stride 32, grey 114), panel anchors
+≥ 0.25, NMS 0.7, each mask's largest piece → convex hull in page pixels, a panel ≥ 60% inside a
+bigger one dropped, `orderPanels` (exported from panel_detect.js) for the order, nothing found →
+the whole page. On the 40 bench pages in Chromium: **30/40 page-correct, F1 0.914, order 30/30,
+~1 s a page** (one WASM thread: the page is not cross-origin isolated); the rules give 24/40.
+`test/panels/eval/model_lab.js` re-runs it (`PD_KEEP_ORDER=1` to score its own order). Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank

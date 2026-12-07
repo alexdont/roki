@@ -511,6 +511,25 @@ defmodule RokiWeb.LabController do
 
   def panel_add(conn, _params), do: send_resp(conn, 400, "u= and name= wanted")
 
+  # A panel model for the lab's in-browser detector (dev_docs/panel-detection-plan.md, phase 3):
+  # kept under the bench's models/ on the bind mount, not in the repo — its licence is unsettled
+  # (see the README there) — and given to signed-in accounts only.
+  def panel_model(conn, %{"file" => file}) do
+    path = Path.join([bench_dir(), "models", file])
+
+    with :ok <- signed_in(conn),
+         true <- Regex.match?(~r/^[a-z0-9][a-z0-9_.-]{0,79}\.onnx$/, file) || {:error, :name},
+         true <- File.regular?(path) || {:error, :name} do
+      conn
+      |> put_resp_content_type("application/octet-stream", nil)
+      |> put_resp_header("cache-control", "private, max-age=604800")
+      |> send_file(200, path)
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
+      _ -> send_resp(conn, 404, "no such model")
+    end
+  end
+
   # the same picture under another name would count twice and could sit in both splits
   defp not_in_bench(picture, name) do
     sha = :crypto.hash(:sha256, picture)

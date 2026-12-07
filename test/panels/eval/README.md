@@ -17,3 +17,7 @@ PD_PRED=/root/panel-eval/preds/<name>.json node test/panels/pd_eval.mjs   # scor
 Three repos ship `.safetensors` Ultralytics will not load: they were rebuilt from the
 architecture yaml (`SegmentationModel(cfg, nc)`, `load_state_dict`, 0 keys missing) and saved as
 `models/<name>.pt`. Oliverdsfdsf's class names are Panel = 1 (its card lists them the other way).
+
+The lab's own model engine (`priv/static/lab/panel_model.js`) over the bench, in Chromium:
+`NAMES='[…]' OUT=/root/panel-eval/preds/browser-chiqui7-int8.json node test/panels/eval/model_lab.js`,
+then `PD_KEEP_ORDER=1 PD_PRED=… node test/panels/pd_eval.mjs` (its own reading order kept).

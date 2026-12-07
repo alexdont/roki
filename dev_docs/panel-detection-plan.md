@@ -334,3 +334,9 @@ Consequences for the plan:
    beat the rule set — under its licence question (AGPL lineage), the owner's call.
 4. Next measurements: speed with threads (COOP/COEP) and on a real phone; more labelled pages
    with a held-out split before any further threshold is chosen.
+
+**In the lab (2026-12-07):** chiqui7 int8 runs in the OCR lab as the **Model** engine
+(`panel_model.js`, onnxruntime-web WASM, the model served from `/root/panel-bench/models/`, not
+committed). Re-scored in Chromium through the lab's own code: 30/40 page-correct, F1 0.914, reading
+order 30/30 (panel_detect.js's `orderPanels`), ~0.97 s a page on this CPU with one thread
+(`/root/panel-eval/scores/browser.json`).

@@ -70,6 +70,7 @@ button:disabled{opacity:.5;cursor:default} button.on{background:#f60;border-colo
   <button id="furi" title="Readings beside the kanji (F)">Furigana</button>
   <button id="debug" title="Every panel outlined and numbered (B)">Panels</button>
   <button id="bench" disabled title="Add this page to the panel bench, to label its panels">+ Bench</button>
+  <button id="engine" title="Which panel detector: the rules (classical) or the model (learned, runs here in the browser)">Rules</button>
 </header>
 <div id="pages"></div>
 <div id="stat">Load a chapter, open a page, press Detect: the panels are found and the words read; the first panel opens with its words laid back in place — tap a word for its meaning, tap the picture for the next panel.</div>
@@ -108,19 +109,25 @@ function panelWorker() {
   } catch (e) { workerBroken = true }
   return worker
 }
+// the panel engine: "rules" or "model", per device
+let engine = (() => { try { return localStorage.getItem("roki:panels:engine") || "rules" } catch (e) { return "rules" } })()
+function showEngine() { $("engine").textContent = engine === "model" ? "Model" : "Rules"; $("engine").classList.toggle("on", engine === "model") }
 async function detectPanels(image) {
   const t0 = performance.now()
   const nw = image.naturalWidth, nh = image.naturalHeight
   const cv = document.createElement("canvas"); cv.width = nw; cv.height = nh
   const ctx = cv.getContext("2d", {willReadFrequently: true}); ctx.drawImage(image, 0, 0)
   const px = ctx.getImageData(0, 0, nw, nh).data
-  const local = async () => { const m = await import("/lab/panel_detect.js"); return {...m.detectFromImage(px, nw, nh, "rtl"), ms: Math.round(performance.now() - t0)} }
+  const local = async () => {
+    if (engine === "model") { const m = await import("/lab/panel_model.js"); const r = await m.detectWithModel(px, nw, nh, {direction: "rtl"}); return {...r, msParts: r.ms, ms: Math.round(performance.now() - t0)} }
+    const m = await import("/lab/panel_detect.js"); return {...m.detectFromImage(px, nw, nh, "rtl"), ms: Math.round(performance.now() - t0)}
+  }
   const w = panelWorker()
   if (!w) return local()
   return new Promise((resolve, reject) => {
     const id = ++jobId
-    jobs.set(id, {resolve: (r) => resolve({...r, ms: Math.round(performance.now() - t0)}), reject, retry: () => local().then(resolve, reject)})
-    w.postMessage({id, px, nw, nh, direction: "rtl"}, [px.buffer])
+    jobs.set(id, {resolve: (r) => resolve({...r, msParts: r.ms, ms: Math.round(performance.now() - t0)}), reject, retry: () => local().then(resolve, reject)})
+    w.postMessage({id, px, nw, nh, direction: "rtl", engine}, [px.buffer])
   })
 }
 
@@ -201,7 +208,8 @@ async function detect(then = "first") {
   if (panRes.status === "fulfilled") { panels = panRes.value.panels || []; drawPanels() } else { panels = []; console.warn("panels", panRes.reason) }
   $("page").disabled = false; $("toggle").disabled = !ocr
   const o = ocr ? `${(ocr.blocks || []).length} bubbles (${ocr.kept ? "kept" : ocr.ms + " ms"})` : "no words"
-  const pn = panRes.status === "fulfilled" ? `${panels.length} panels (${panRes.value.ms} ms)` : "panels failed"
+  const mp = panRes.status === "fulfilled" && panRes.value.msParts && typeof panRes.value.msParts === "object" ? panRes.value.msParts : null
+  const pn = panRes.status === "fulfilled" ? `${panels.length} panels by the ${engine === "model" ? "model" : "rules"} (${panRes.value.ms} ms${mp ? `: load ${mp.load}, run ${mp.prep_run}, outline ${mp.post}` : ""})` : `panels failed (${engine}): ${panRes.reason && panRes.reason.message || panRes.reason}`
   stat(`${pn} · ${o} · ${ms} ms in all`)
   if (then === "first" && panels.length) focus(0)
   else if (then === "last" && panels.length) focus(panels.length - 1)
@@ -352,6 +360,13 @@ function closeCard() { $("card").classList.remove("open"); for (const s of stage
 // ── Buttons, taps, keys ─────────────────────────────────────────────────────────────────────────
 $("load").onclick = loadChapter
 $("detect").onclick = () => detect("first")
+showEngine()
+$("engine").onclick = () => {
+  engine = engine === "model" ? "rules" : "model"
+  try { localStorage.setItem("roki:panels:engine", engine) } catch (e) {}
+  showEngine()
+  if (pages.length && $("img").naturalWidth) detect("first")
+}
 $("page").onclick = () => fitPage()
 $("toggle").onclick = () => { const on = $("toggle").classList.toggle("on"); frame.classList.toggle("hide", on) }
 const setFuri = (on) => { $("furi").classList.toggle("on", on); frame.classList.toggle("furi", on); try { localStorage.setItem("roki:lab:furi", on ? "1" : "0") } catch (e) {}; if (ocr) drawBoxes() }

@@ -2902,7 +2902,7 @@ function convexHull(flat) {
 // boxes graze each other still separate.
 const GROUP_OVERLAP = 0.35;
 
-function orderPanels(panels, direction) {
+export function orderPanels(panels, direction) {
   if (panels.length <= 1) return panels;
   const rows = group(panels, (p) => [p.y, p.y + p.h]);
   if (rows.length > 1) return rows.flatMap((r) => orderPanels(r, direction));
