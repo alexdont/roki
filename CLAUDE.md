@@ -1113,8 +1113,13 @@ of any size over a tenth of a page-wide piece is held to the plain blank-column 
 **Benchmark on the browser's pixels when a page disagrees with the lab**: Chromium and PIL
 decode a JPEG a little differently and a page can read differently in the two —
 `grab_px.js` in the session scratchpad saves the lab page's `getImageData` as the bench's
-`.rgba`. With pp. 42, ch. 2 p. 2 and the ch. 2 building page in the set: exact 21/35, within ±1
-31/35, mean error 0.57. Tried and left off (still there behind options): a smaller dilation, steeper
+A frame side with the picture going on beyond it is a divider only where one of its corners can
+be seen — the side meeting it there drawn as a line up to it (85% of its first 24 px); with one
+end under a figure and the other on the page's edge it is a line of the drawing (`seenCorner`:
+ch. 2 p. 4's bottom panel was cut in two down a jacket's edge, the woman's head over the corner
+where the panel's top border would have been seen running on).
+`.rgba`. With pp. 42, ch. 2 pp. 2 and 4 and the ch. 2 building page in the set: exact 22/36,
+within ±1 32/36, mean error 0.56. Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank

@@ -76,6 +76,7 @@ export const DEFAULTS = {
   thinCross: 2,                             // a sealed band crossed by thin lines is drawn (a pilaster)
   escalateUnlessFrames: true, insetFrames: true, // a page-wide picture with a box in it: the box is a panel, no strict re-read
   fragmented: 0.6,                          // a sealed band scattered in pieces along the cut is the drawing's white
+  seenCorner: true, // a frame side with picture beyond it needs a visible corner
   strictInPicture: true, strictInPictureMin: 0.1 // a frame of some size inside a page-wide piece: no blank column through it
 };
 
@@ -1509,6 +1510,8 @@ const FRAME_INTERIOR_GUTTER = 0.85; // a row / column of the inside this blank =
 const FRAME_BOUND = 0.7;        // a side bounds the piece when this much beyond it is outside
 const FRAME_IN = 0.9;           // a frame splits a piece when this much of it lies in the piece
 const FRAME_ALL = 0.85;         // ...but not when it is (nearly) the whole piece
+const FRAME_TIP = 24;           // px of a side, from its corner, read to tell whether the corner is drawn
+const FRAME_TIP_DRAWN = 0.85;    // ...and how much of it must be line (a figure over the corner leaves hair and folds, not a line)
 const FRAME_REST = 0.1;         // a single frame needs this much art left beside it
 const REST_ROW_WIDE = 1.6;     // ...or wider than this × the body's median row
 const REST_ROW_MIN = 0.03;      // leftover rows narrower than this (of page width) are slivers
@@ -1878,7 +1881,16 @@ function findFrames(geo, leaky = false) {
           // the plain test too (any blank column or row through the frame): a frame set into a
           // page-wide picture is held to it in splitByFrames, where a long speed line can pass
           // for a frame's fourth side (Kenja no Mago ch. 2 p. 2)
-          quads.push({ pts, area, cov, runs, blankThrough: interiorGutter(pts, true) });
+          // how well each side is drawn over its first and last stretch: a corner can be seen
+          // when the side meeting it there is drawn up to it (splitByFrames, `seenCorner`)
+          const tips = pts.map((p, k) => {
+            if (edges[k]) return [0, 0];
+            const q = pts[(k + 1) % 4], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+            const f = Math.min(0.25, FRAME_TIP / len);
+            const along = (t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+            return [cover(along(0.02), along(f)), cover(along(1 - f), along(0.98))];
+          });
+          quads.push({ pts, area, cov, runs, tips, blankThrough: interiorGutter(pts, true) });
         }
       }
     }
@@ -1932,7 +1944,7 @@ function splitByFrames(geo, g, frames, minPanelPx) {
     // the piece ends (page, gutter, a cut). A window or doorway drawn
     // inside a panel has more of the panel beyond every side.
     const cx = xs.reduce((a, v) => a + v, 0) / 4, cy = ys.reduce((a, v) => a + v, 0) / 4;
-    let bounding = 0;
+    let bounding = 0, blind = false;
     for (let k = 0; k < 4; k++) {
       const [ax, ay] = f.pts[k], [bx, by] = f.pts[(k + 1) % 4];
       const mx = (ax + bx) / 2, my = (ay + by) / 2;
@@ -1950,6 +1962,15 @@ function splitByFrames(geo, g, frames, minPanelPx) {
           if (qx < 0 || qy < 0 || qx >= W || qy >= geo.H || !inside(geo, g, qx, qy)) out++;
         }
       }
+      // (C) a side with the picture going on beyond it is a divider only where a corner of it
+      // can be seen: the side meeting it at one end drawn up to it. With neither (one end under
+      // a figure, the other on the page's edge) it is a line of the drawing — a jacket's edge
+      // down the bottom panel of Kenja no Mago ch. 2 p. 4 made a frame with the panel's border.
+      if (geo.opts && geo.opts.seenCorner && f.tips && out < 0.3 * n) {
+        const before = f.tips[(k + 3) % 4][1], after = f.tips[(k + 1) % 4][0];
+        if (geo.opts.trace) console.log(`  frame [${f.pts.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`).join(" ")}] side ${k} inside the piece: corners drawn ${before.toFixed(2)}/${after.toFixed(2)}`);
+        if (before < FRAME_TIP_DRAWN && after < FRAME_TIP_DRAWN) blind = true;
+      }
       if (out >= FRAME_BOUND * n) {
         bounding++;
         // its line runs on past a corner: it's that panel's own border,
@@ -1962,6 +1983,7 @@ function splitByFrames(geo, g, frames, minPanelPx) {
     // into it (the boy at the foot of the building, Kenja no Mago ch. 2 p. 2), not a window
     const inset = geo.opts && geo.opts.insetFrames && g.area >= 0.6 * W * geo.H && area <= 0.2 * g.area && bounding >= 0;
     if (bounding < 2 && !inset) continue;
+    if (blind && !inset) { if (geo.opts && geo.opts.trace) console.log(`  frame skipped: a side inside the piece with no corner to be seen`); continue; }
     if (area < minPanelPx || area >= FRAME_ALL * g.area) continue;
     cands.push({ f, area });
   }
