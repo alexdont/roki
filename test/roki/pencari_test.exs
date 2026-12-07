@@ -125,6 +125,19 @@ defmodule Roki.PencariTest do
   end
 
   test "with no link anywhere the collection is not configured and says so" do
+    # The site's link is application env, which three async test modules set and restore around
+    # their own tests; two of them overlapping restore each other's value and leave the example
+    # link behind, and this test — run after them — found the collection configured (one failure
+    # in three or four runs). It says what it needs itself.
+    prior = Application.get_env(:roki, :pencari_url)
+    Application.delete_env(:roki, :pencari_url)
+
+    on_exit(fn ->
+      if prior,
+        do: Application.put_env(:roki, :pencari_url, prior),
+        else: Application.delete_env(:roki, :pencari_url)
+    end)
+
     refute Pencari.configured?(Ecto.UUID.generate())
     assert {:error, :not_configured} = Pencari.streams(nil, "tt0133093")
     assert {:error, :no_imdb_id} = Pencari.streams(nil, nil)
