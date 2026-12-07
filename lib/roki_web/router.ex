@@ -288,6 +288,7 @@ defmodule RokiWeb.Router do
     post "/lab/panels/add", LabController, :panel_add
     get "/lab/panels/model/:file", LabController, :panel_model
     get "/lab/panels/bundle", LabController, :panel_bundle
+    post "/lab/panels/upload", LabController, :panel_upload
     # PhoenixKit's own account page (profile picture, name, email, password) is the account
     # menu's "Settings". This site's playback and services page is /:username/settings, reached
     # from the menu by this address, which only needs to know who is signed in.

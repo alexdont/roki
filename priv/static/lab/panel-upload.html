@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Panel upload</title>
+<style>:root{color-scheme:dark}body{background:#111;color:#eee;font:15px system-ui;margin:0;padding:24px;max-width:640px}
+input,button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid #444;background:#222;color:#eee}button{cursor:pointer;background:#1f6f43;border-color:#2a9d5c}
+#log{margin-top:16px;font:13px ui-monospace,monospace;white-space:pre-wrap;color:#9f9}</style></head>
+<body>
+<!-- Files back from the training machine (dev_docs/panel-detection-plan.md, phase 4): checkpoints
+     and score files into /root/panel-eval/incoming/ on the server. Owner only. -->
+<h2>Send training results to the server</h2>
+<p>Pick the checkpoint (<code>runs/&lt;run&gt;/model-&lt;step&gt;.pt</code>) and its <code>score-&lt;step&gt;.json</code> — several at once is fine.</p>
+<input type="file" id="files" multiple> <button id="go">Upload</button>
+<div id="log"></div>
+<script>
+const log = (t) => { document.getElementById("log").textContent += t + "\n" }
+document.getElementById("go").onclick = async () => {
+  const files = [...document.getElementById("files").files]
+  if (!files.length) return log("pick a file first")
+  for (const f of files) {
+    log(`${f.name}: sending ${(f.size / 1e6).toFixed(1)} MB…`)
+    const r = await fetch(`/lab/panels/upload?name=${encodeURIComponent(f.name)}`, {method: "POST", headers: {"content-type": "application/octet-stream"}, body: f})
+    log(r.ok ? `${f.name}: received (${(await r.json()).bytes} bytes)` : `${f.name}: ${r.status} ${await r.text()}`)
+  }
+}
+</script>
+</body></html>

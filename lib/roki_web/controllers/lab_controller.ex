@@ -533,6 +533,27 @@ defmodule RokiWeb.LabController do
     end
   end
 
+  # A file back from the owner's training machine (a checkpoint, a score file) into
+  # /root/panel-eval/incoming/ — the raw request body, so a checkpoint is not held to the
+  # multipart limit. Owner only.
+  def panel_upload(conn, %{"name" => name}) do
+    with :ok <- owner(conn),
+         true <- Regex.match?(~r/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/, name) || {:error, :name},
+         {:ok, body, conn} <- read_all(conn, []),
+         true <- byte_size(body) > 0 || {:error, :empty} do
+      dir = "/root/panel-eval/incoming"
+      File.mkdir_p!(dir)
+      File.write!(Path.join(dir, name), body)
+      json(conn, %{ok: true, name: name, bytes: byte_size(body)})
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "owner only")
+      {:error, :name} -> send_resp(conn, 400, "a file name of letters, digits, - _ . only")
+      _ -> send_resp(conn, 400, "nothing received")
+    end
+  end
+
+  def panel_upload(conn, _params), do: send_resp(conn, 400, "name= wanted")
+
   def panel_model(conn, %{"file" => file}) do
     path = Path.join([bench_dir(), "models", file])
 
