@@ -773,6 +773,12 @@ Hex once published (the user publishes; Hex asks for a 2FA code).
 - **Captions:** no box by default (`CAP_DEFAULT.bg` 0, a soft shadow edge); Settings still rule box, colour, edge, size, and "Translation size" (`--cap-trans`, 65% of the studied line).
 - **`#study-ui` is `phx-update="ignore"`, and LiveView removes any `data-*` on it the server did not send** — so the player's own marks (`data-peek`, theater, panel, sheet) are carried over a patch by `keep` in polish.js. A new client-set attribute there must be added to that list.
 
+**A tap is not a hover** (2026-12-07): on a phone a tap is followed by emulated mouse events, and
+`mouseover` on a subtitle word started the word card's dwell, which paused the video 300 ms after a
+tap that had just resumed it ("plays half a second and stops"). `bindWords` ignores mouseover/mouseout
+after a touch pointer (`lastPointer`); a tap acts through its click only. A pause within two seconds
+of a play is reported with its caller's stack (`pause_report`, three a visit) in case it comes back.
+
 ## Dialogue on the timeline, skip intro/credits
 - The bar's white marks are where the studied track's lines fall (`dialogueSpans` in `cues.js`, drawn on a canvas by `transport.js`); sound/music lines (`[..]`, `(..)`, anything with ♪) don't count. Player setting "Dialogue on timeline" (`roki:study:talk`).
 - Skip button (`assets/js/study/skip.js`, setting `roki:study:skip`): AniSkip times for anime (`Roki.AniSkip`, MAL id + MAL-local episode, cached a day, 60/min site-wide, off in tests via `aniskip_offline`; sent as `skips` in the player data, dropped when measured on a cut of another length), else gaps in the dialogue (`findSkips`): intro = longest 50–150 s gap starting in the first 10 min, credits = a 45–240 s gap in the last quarter with a line after it, or the silence to the end (only from a complete track, never one still read out of the release on this device). Credits to the end become "Next episode" for a series and nothing for a film. Shown 1.5 s after entering the gap (a growing track may still fill it).

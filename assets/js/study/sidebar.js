@@ -347,6 +347,17 @@ export const StudySidebar = {
       loop()
     })
     for (const ev of ["pause", "ended"]) v.addEventListener(ev, () => { cancelAnimationFrame(this.raf); tick() })
+    // A pause that follows a play within two seconds, with who asked for it: reported to the
+    // server (three a visit), for a phone where "tap to resume plays half a second and stops".
+    const origPause = v.pause.bind(v)
+    v.pause = () => { this.lastPauseBy = String((new Error().stack || "")).split("\n").slice(2, 5).map((l) => l.trim().slice(0, 90)).join(" | "); return origPause() }
+    v.addEventListener("play", () => { this.lastPlayAt = performance.now() })
+    v.addEventListener("pause", () => {
+      const since = this.lastPlayAt ? performance.now() - this.lastPlayAt : null
+      if (since == null || since > 2000 || (this.pauseReports || 0) >= 3) return
+      this.pauseReports = (this.pauseReports || 0) + 1
+      try { this.pushEvent("pause_report", {ms: Math.round(since), by: this.lastPauseBy || "no stack", at: +v.currentTime.toFixed(1), pointer: this.lastPointer, tip: !!this.tipFor, hovering: !!this.hovering, study: !!this.study, ua: navigator.userAgent.slice(0, 120)}) } catch (e) {}
+    })
     for (const ev of ["seeked", "timeupdate", "loadedmetadata"]) v.addEventListener(ev, tick)
     // Where the lines go depends on the picture's shape and the screen's: settled when either changes.
     const place = () => this.placeOverlay()
@@ -729,11 +740,21 @@ export const StudySidebar = {
   bindWords() {
     const wordOf = (e) => e.target.closest && e.target.closest(".study-word")
 
+    // A finger is not a pointer that hovers: a tap on a phone is followed by emulated mouse
+    // events — mouseover on whatever is under it, a subtitle word included — and the dwell below
+    // then paused the video 300 ms after a tap that had just played it (every tap to resume on an
+    // iPhone played half a second and stopped, 2026-12-07). Hover is for a mouse; a touch only
+    // acts through its click.
+    this.lastPointer = "mouse"
+    this.el.addEventListener("pointerdown", (e) => { this.lastPointer = e.pointerType || "mouse" }, {capture: true, passive: true})
+    this.el.addEventListener("pointerover", (e) => { if (e.pointerType) this.lastPointer = e.pointerType }, {capture: true, passive: true})
     this.el.addEventListener("mouseover", (e) => {
+      if (this.lastPointer === "touch") return
       const w = wordOf(e)
       if (w) this.wordEnter(w)
     })
     this.el.addEventListener("mouseout", (e) => {
+      if (this.lastPointer === "touch") return
       if (wordOf(e)) this.wordLeave()
     })
     this.el.addEventListener("click", (e) => {

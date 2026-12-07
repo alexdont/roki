@@ -1319,6 +1319,16 @@ defmodule RokiWeb.WatchLive do
 
   # The player's word on a seek that took more than one ask, or never landed (sidebar.js
   # `seekReport`): logged, so a phone that cannot seek leaves evidence here.
+  # A pause within two seconds of a play, and who asked for it (sidebar.js): the phone's "tap to
+  # resume plays half a second and stops" left its reasons here.
+  def handle_event("pause_report", params, socket) when is_map(params) do
+    Logger.info(
+      "pause report #{socket.assigns.type}/#{socket.assigns.id}: paused #{params["ms"]} ms after play at #{params["at"]}s by #{params["by"]} — pointer #{params["pointer"]}, card #{params["tip"]}, hovering #{params["hovering"]}, study #{params["study"]}, #{params["ua"]}"
+    )
+
+    {:noreply, socket}
+  end
+
   def handle_event("seek_report", params, socket) when is_map(params) do
     Logger.info(
       "seek report #{socket.assigns.type}/#{socket.assigns.id}: #{params["how"]} — asked #{params["asked"]}s, at #{params["at"]}s after #{params["tries"]} asks in #{params["ms"]} ms, reach #{inspect(params["reach"])}, ready #{params["ready"]}, #{if params["native"], do: "native", else: "page"} player#{if params["detail"], do: " — #{params["detail"]}"}, #{params["ua"]}"
