@@ -8,6 +8,9 @@
 //   PD_OUT=now.json node …                              keep the per-page results
 //   PD_BASE=before.json node …                          …and say which pages changed since
 //   PD_IOU=0.75                                         the overlap a match needs (default 0.75)
+//   PD_PRED=preds/model.json                            score another detector's saved panels instead
+//                                                       ({page: {panels: [{pts}], ms}}; put in reading
+//                                                       order right to left, top to bottom here)
 //
 // A page is correct when every true panel is matched and nothing extra was found. Reported:
 // page-correct (the headline), panel precision / recall / F1, mean IoU of the matches, reading
@@ -20,6 +23,7 @@ const IOU = +(process.env.PD_IOU || 0.75)
 const GRID = 4 // polygons are compared on a grid of 4 px cells
 const opts = process.env.PD_VARIANT ? JSON.parse(process.env.PD_VARIANT) : {}
 const only = process.argv.slice(2)
+const PRED = process.env.PD_PRED ? JSON.parse(readFileSync(process.env.PD_PRED, "utf8")) : null
 const {detectFromImage} = await import(new URL("../../priv/static/lab/panel_detect.js", import.meta.url).href + "?" + Date.now())
 
 // a polygon's cells on the grid (centre-of-cell inside, even-odd rule)
@@ -45,6 +49,18 @@ function iou(a, b) {
   for (let k = 0; k < a.length; k++) { if (a[k] & b[k]) i++; if (a[k] | b[k]) u++ }
   return u ? i / u : 0
 }
+// right to left, top to bottom: of the panels nothing else lies wholly above, the rightmost (the
+// labeller's "Auto order"), for detectors that give no order
+function readingOrder(list, h) {
+  const box = (p) => { const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]); return {l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys)} }
+  const rest = list.map((p) => ({p, b: box(p)})), out = []
+  while (rest.length) {
+    const top = rest.filter((r) => !rest.some((o) => o !== r && o.b.b <= r.b.t + 0.02 * h && Math.min(o.b.r, r.b.r) - Math.max(o.b.l, r.b.l) > 0.3 * Math.min(o.b.r - o.b.l, r.b.r - r.b.l)))
+    const pick = (top.length ? top : rest).reduce((a, c) => (c.b.r > a.b.r ? c : a))
+    out.push(pick.p); rest.splice(rest.indexOf(pick), 1)
+  }
+  return out
+}
 const seriesOf = (name) => name.split("_")[0].replace(/\d+$/, "") || name
 
 const names = (existsSync(TRUTH) ? readdirSync(TRUTH) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5))
@@ -61,8 +77,9 @@ for (const name of names) {
   const px = new Uint8ClampedArray(buf.buffer, buf.byteOffset + 8, w * h * 4)
   const t0 = performance.now()
   let pred
-  try { pred = detectFromImage(px, w, h, "rtl", opts).panels.map((p) => p.hull) } catch (e) { console.log(name, "threw", e.message); pred = [] }
-  const t = performance.now() - t0
+  if (PRED) { if (!PRED[name]) { console.log(`${name}: not in ${process.env.PD_PRED} — skipped`); continue } pred = readingOrder(PRED[name].panels.map((p) => p.pts || p), h) }
+  else try { pred = detectFromImage(px, w, h, "rtl", opts).panels.map((p) => p.hull) } catch (e) { console.log(name, "threw", e.message); pred = [] }
+  const t = PRED ? PRED[name].ms || 0 : performance.now() - t0
   ms += t
   const gw = Math.ceil(w / GRID), gh = Math.ceil(h / GRID)
   const T = truth.panels.map((p) => raster(p.pts, gw, gh)), P = pred.map((p) => raster(p, gw, gh))
@@ -98,7 +115,7 @@ if (only.length || process.env.PD_ROWS) {
 }
 const P = tp / (tp + fp || 1), R = tp / (tp + fn || 1)
 const correct = rows.filter(([, r]) => r.correct)
-console.log(`${JSON.stringify(opts)} at IoU ≥ ${IOU}:`)
+console.log(`${PRED ? process.env.PD_PRED.split("/").pop() : JSON.stringify(opts)} at IoU ≥ ${IOU}:`)
 console.log(`  page-correct     ${pct(correct.length, rows.length)}`)
 console.log(`  panels           precision ${P.toFixed(3)} recall ${R.toFixed(3)} F1 ${((2 * P * R) / (P + R || 1)).toFixed(3)}, mean IoU of matches ${(iouSum / (tp || 1)).toFixed(3)}`)
 console.log(`  reading order    ${pct(correct.filter(([, r]) => r.order).length, correct.length)} of the correct pages`)

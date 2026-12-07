@@ -279,4 +279,58 @@ realistic, and they should be revised with numbers, not hope.
      slash's accepted samples are steady 7–9 px, p. 10's real gutter 8–17). Nothing the
      classical cut finder measures separates them: a case for the learned proposals (Phase 3–4),
      not another rule. With it the set is 24/40.
-4. Phase 3's off-the-shelf evaluation, to choose D or E before any training.
+4. ~~Phase 3's off-the-shelf evaluation~~ — done 2026-12-07, results below.
+
+## Phase 3 results (2026-12-07): published models on our 40 labelled pages
+
+Same metric (`pd_eval`, IoU ≥ 0.75, a page correct when every panel matches and nothing is
+extra); models give no reading order, so their panels are put right to left, top to bottom by
+the labeller's rule. Speeds are this server's CPU (16 cores) in Python unless marked.
+Scripts and how to re-run: `test/panels/eval/README.md`; everything else in `/root/panel-eval`.
+
+| detector | pages correct | panel F1 | size | licence (as stated → what it really is) |
+|---|---|---|---|---|
+| **Magi v2** (ragavsachdeva/magiv2) | **31/40 (78%)** | **0.934** | 2 GB, 3 s/page | personal / research / non-commercial only |
+| **chiqui7/yolo11-manga-seg** + nested-drop 0.6 | **30/40 (75%)** | 0.922 | 41 MB (11 MB int8) | "MIT" — a fine-tune of Ultralytics' AGPL YOLO11; training data not named |
+| same, int8, 1024 px | 30/40 | 0.925 | 11.4 MB, **~1.0 s/page in Chromium** (WASM, 1 thread) | |
+| same, int8, 640 px | 27/40 | 0.916 | ~0.42 s/page in Chromium | |
+| chiqui7 as published (no post-processing) | 27/40 | 0.907 | | |
+| anonimkaq4 yolo11m-seg (synthetic ckpt), boxes + nested-drop | 28/40 | 0.896 | 90 MB | "other" (MangaSeg / Manga109-s) |
+| ShadowB yolo26s-seg (Manga109) | 23/40 | 0.892 | 23 MB | "MIT" — Ultralytics + Manga109 terms |
+| **ours (classical, with approach A)** | **24/40 (60%)** | 0.769 | 0, ~0.8 s/page in Node | ours |
+| inkwell yolov8n | 16/40 | 0.866 | 12 MB | "other" |
+| Oliverdsfdsf yolo26n-seg (class ids fixed) | 15/40 | 0.741 | 12 MB | Apache-2.0 (Ultralytics-trained) |
+| leoxs22 yolo26n | 9/40 | 0.721 | 15 MB | AGPL-3.0 (its "Apache" ONNX copy is the same AGPL model) |
+
+What this says:
+- **Learned models already beat the rules.** Panel F1 0.92–0.93 against our 0.77; the best
+  page-correct is 75–78% against 60%. The rule set's ceiling is visible: it gets the counts of
+  the easy pages and misses on shapes.
+- **They fail on different pages from ours.** Ours or chiqui7 per page (an oracle): 34/40;
+  anything at all: 36/40; nobody gets berserk_10, berserk_19, kenja2_bldg, kenja_6. Ours is right
+  where chiqui7 is not on kenja_3, kenja_15, kenja_25, spy_25 (chiqui7 splits a panel or draws
+  it too small) — the hybrid (F) has something to combine.
+- **Their misses** are mostly a panel split in two (an art line read as a border), a nested box
+  kept as a panel (the nested-drop fixes most: 27 → 30), and wide gutters merged on Berserk.
+- **Confidence threshold barely matters** (0.15–0.55 within one page): the extras are confident.
+- **Mask outlines can be worse than boxes** (anonimkaq4's masks trace the border ring: 4/40 →
+  28/40 with boxes).
+- **Speed** is the gap to the plan's 300 ms target: ~1 s a page at 1024 px int8 on a desktop
+  CPU, single-threaded (the lab page is not cross-origin isolated, so WASM threads are off;
+  COOP/COEP headers on the reader page would allow them); ~0.4 s at 640 px for three pages less.
+  A phone will be 2–4× slower; WebGPU not measured.
+- **Caveat:** the nested-drop threshold was chosen on these same 40 pages, and there is no
+  held-out split yet — read 30/40 as optimistic until more pages are labelled.
+
+Consequences for the plan:
+1. **D vs E: E (an instance segmenter) is the proven shape** — every strong result here is a
+   YOLO-style seg model. Train our own small one (phase 4) with an Apache/MIT trainer, because
+   none of the strong published weights can be redistributed cleanly (AGPL lineage or
+   non-commercial). These numbers are the bar it has to clear.
+2. **Magi v2 as teacher** for auto-labelling pages to train on is the strongest option, but its
+   licence is non-commercial; whether labels it proposes (corrected by hand in the labeller)
+   may train a model that is then published is a question for the owner.
+3. For roki itself (not the package), running chiqui7's int8 model in the lab would already
+   beat the rule set — under its licence question (AGPL lineage), the owner's call.
+4. Next measurements: speed with threads (COOP/COEP) and on a real phone; more labelled pages
+   with a held-out split before any further threshold is chosen.
