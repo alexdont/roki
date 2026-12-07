@@ -84,6 +84,11 @@
     />
     <%!-- The player's libraries (the device player, hls.js), fetched on a title page and the watch
           page before Play, so the first frame does not wait for them (loaded on demand, from cache). --%>
+    <%!-- Mediabunny's extension bundles (`/vendor/mediabunny-truehd.min.mjs`) import the bare name
+          `mediabunny`; this names the one copy the player loads, so both resolve to the same module. --%>
+    <script type="importmap">
+      {"imports": {"mediabunny": "/vendor/mediabunny.min.mjs"}}
+    </script>
     <link :if={assigns[:preload_player]} rel="modulepreload" href="/vendor/mediabunny.min.mjs" />
     <link :if={assigns[:preload_player]} rel="preload" as="script" href="/vendor/hls.min.js" />
     <!-- PhoenixKit JS Hooks -->

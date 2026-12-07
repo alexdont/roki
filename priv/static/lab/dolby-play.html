@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dolby in the device player</title>
+<script type="importmap">{"imports": {"mediabunny": "/vendor/mediabunny.min.mjs"}}</script>
 <script defer src="/assets/js/app.js"></script>
 <style>
 body{background:#111;color:#eee;font:15px system-ui;margin:16px;max-width:720px}
@@ -34,13 +35,13 @@ const $ = (id) => document.getElementById(id)
 const params = new URLSearchParams(location.search)
 const SAMPLES = [
   ["h264-eac3", "H.264 + E-AC-3 5.1"], ["h264-ac3", "H.264 + AC-3 5.1"], ["h264-dts", "H.264 + DTS 5.1"],
-  ["hevc-eac3", "HEVC + E-AC-3 5.1"], ["h264-flac", "H.264 + FLAC"], ["h264-aac", "H.264 + AAC"],
+  ["hevc-eac3", "HEVC + E-AC-3 5.1"], ["h264-truehd", "H.264 + TrueHD 5.1"], ["h264-flac", "H.264 + FLAC"], ["h264-aac", "H.264 + AAC"],
 ]
 // What this media engine takes in MP4, as it says itself — the device player copies these.
 const MS = window.ManagedMediaSource || window.MediaSource
 const sup = (t) => !!(MS && MS.isTypeSupported && MS.isTypeSupported(t))
 const probes = [
-  ["E-AC-3 (ec-3)", 'audio/mp4; codecs="ec-3"'], ["AC-3 (ac-3)", 'audio/mp4; codecs="ac-3"'], ["DTS (dtsc)", 'audio/mp4; codecs="dtsc"'],
+  ["E-AC-3 (ec-3)", 'audio/mp4; codecs="ec-3"'], ["AC-3 (ac-3)", 'audio/mp4; codecs="ac-3"'], ["DTS (dtsc)", 'audio/mp4; codecs="dtsc"'], ["TrueHD (mlpa)", 'audio/mp4; codecs="mlpa"'],
   ["FLAC", 'audio/mp4; codecs="flac"'], ["AAC", 'audio/mp4; codecs="mp4a.40.2"'], ["Opus", 'audio/mp4; codecs="opus"'],
   ["HEVC", 'video/mp4; codecs="hvc1.1.6.L120.B0"'], ["HEVC 10-bit", 'video/mp4; codecs="hvc1.2.4.L153.B0"'], ["AV1", 'video/mp4; codecs="av01.0.08M.08"'],
 ]

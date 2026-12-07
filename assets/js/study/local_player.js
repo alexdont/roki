@@ -41,7 +41,22 @@ function loadLibs() {
           return null
         }
       })()
-      return {MB, dolbyReady}
+      // TrueHD (a Blu-ray remux's lossless track, often the only original-language one): the
+      // official extension (@mediabunny/truehd 1.66.5, FFmpeg's decoder in WebAssembly, run in a
+      // worker of its own), loaded only when a release carries such a track.
+      let trueHd = null
+      const trueHdReady = () => (trueHd ||= (async () => {
+        try {
+          globalThis[Symbol.for("@mediabunny/truehd:workerUrl")] = "/vendor/mediabunny-truehd.worker.js"
+          const ext = await load("/vendor/mediabunny-truehd.min.mjs")
+          ext.registerTrueHdDecoder()
+          return true
+        } catch (e) {
+          console.warn("local player: TrueHD decoder unavailable", e)
+          return false
+        }
+      })())
+      return {MB, dolbyReady, trueHdReady}
     })()
   }
   return libs
@@ -68,7 +83,7 @@ const AHEAD = 60, BEHIND = 30
  * read), `onRead(bytes)` (each read of the file, for the loading overlay).
  */
 export async function startLocalPlayer(video, url, opts = {}) {
-  const {MB, dolbyReady} = await loadLibs()
+  const {MB, dolbyReady, trueHdReady} = await loadLibs()
   const log = opts.onLog || (() => {})
   const fail = (why) => { log("local player failed: " + why); if (opts.onFail) opts.onFail(why) }
 
@@ -323,6 +338,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     const codecString = await t.getCodecParameterString().catch(() => null)
     const copyable = ["aac", "mp3", ...(tune.copyOpus ? ["opus"] : []), ...tune.passthrough].includes(t.codec) && codecString && supportsType(mime("audio", codecString))
     if (!copyable && DOLBY_LIKE.test(String(t.codec || t.internalCodecId || ""))) await dolbyReady
+    if (!copyable && t.codec === "truehd") await trueHdReady()
     const canDecode = copyable || await t.canDecode().catch(() => false)
     const how = copyable ? "copy" : canDecode && encoder ? "transcode" : null
     audios.push({track: t, codecString, how, lang: t.languageCode, name: t.name || "", codec: t.codec || String(t.internalCodecId), channels: t.numberOfChannels})

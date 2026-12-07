@@ -866,9 +866,16 @@ demux + copy into fMP4 + MSE), and what was done about it:
 - **#549 (fixed)**: AAC in MP4 needs a `roll` group or AVFoundation trims 2112 frames — Safari
   playing our re-encoded AAC. **#621 (fixed 1.65.2)**: `getKeyPacket` after `getPacket` rescanned
   from the start with sparse keyframes.
-- **Available, not taken yet**: official `@mediabunny/ac3`, `@mediabunny/dts`, `@mediabunny/truehd`
-  (1.66.5, libavcodec; TrueHD is what our own `dolby.wasm` shim lacks — a remux whose only original
-  track is TrueHD has no audio in the device player today); `@hevcjs/mediabunny-plugin` (#592), a WASM
+- **TrueHD** (same day): the official `@mediabunny/truehd` 1.66.5 (FFmpeg's decoder in WebAssembly, in
+  a worker of its own) is vendored at `/vendor/mediabunny-truehd.min.mjs` + `.worker.js` (+ LICENSE,
+  MPL-2.0 and FFmpeg's LGPL) and loaded only when a release carries a TrueHD track (`trueHdReady` in
+  local_player.js); the bundle imports the bare name `mediabunny`, so the root layout (and the lab pages)
+  carry an **import map** naming `/vendor/mediabunny.min.mjs` — the same URL the player imports, hence one
+  module instance. A page without the import map gets `audio none` on such a release. Checked on the
+  `h264-truehd` sample (ffmpeg's `truehd -strict -2`, 5.1 s32 48 kHz): `truehd transcode → opus`, 808 ms.
+  Our own `dolby.wasm` shim still does AC-3 / E-AC-3 / DTS; `@mediabunny/ac3` and `@mediabunny/dts` exist
+  (libavcodec) if it is ever retired.
+- **Available, not taken yet**: `@hevcjs/mediabunny-plugin` (#592), a WASM
   HEVC decoder — with WebCodecs' H.264 encoder it would move the HEVC re-encode for Firefox/Linux
   Chrome off the server onto desktops that can carry it; #680 (FLAC files seek from the start) is
   about `.flac` files, not FLAC in Matroska; #602/#528 (AVC parameter sets changing mid-stream) is
