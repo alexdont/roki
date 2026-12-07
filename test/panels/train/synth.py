@@ -56,7 +56,9 @@ def _layout(W, H, rng):
     if rng.random() < 0.15: b = H
     page = [(l, t), (r, t), (r, b), (l, b)]
     if rng.random() < 0.05: return [page], m
-    g = W * rng.choice([rng.uniform(0.004, 0.012), rng.uniform(0.012, 0.035)], p=[0.35, 0.65])
+    # gutter: none at all (two panels sharing one ruled line — round 2 merged most of these),
+    # thin, or ordinary
+    g = W * rng.choice([0.0, rng.uniform(0.002, 0.006), rng.uniform(0.006, 0.012), rng.uniform(0.012, 0.035)], p=[0.15, 0.15, 0.2, 0.5])
     rows = int(rng.choice([1, 2, 3, 3, 4, 4, 5]))
     if rows == 1: rows = 2
     cuts = sorted(rng.uniform(0.15, 0.85, rows - 1)) if rows > 1 else []
@@ -128,6 +130,9 @@ def make_page(textures, rng, size=(1129, 1600)):
         x0, y0 = allp.min(0).astype(int); x1, y1 = allp.max(0).astype(int)
         canvas[max(0, y0 - 2):y1 + 2, max(0, x0 - 2):x1 + 2] = 0
     border_w = int(rng.choice([0, 1, 2, 3, 4, 6], p=[0.12, 0.13, 0.3, 0.25, 0.12, 0.08]) * W / 1129 + 0.5)
+    shared = all(len(p) >= 3 for p in panels) and len(panels) > 1 and min(
+        min(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a in p for q in panels if q is not p for b in q) for p in panels) < 2
+    if shared and border_w == 0: border_w = max(1, int(2 * W / 1129 + 0.5))
     for poly in panels:
         _fill(canvas, poly, textures[rng.integers(len(textures))], rng)
         borderless = border_w == 0 or rng.random() < 0.08

@@ -2,7 +2,7 @@
    python fetch_pool.py series:chapter_no [...]   → /root/panel-bench/pool/<series>_c<ch>_p<n>.<ext>"""
 import sys, re, time, os, urllib.request
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-OUT = "/root/panel-bench/pool"
+OUT = os.environ.get("POOL_OUT", "/root/panel-bench/pool")
 def get(url, ref=None):
     h = {"User-Agent": UA}
     if ref: h["Referer"] = ref
@@ -21,6 +21,6 @@ for arg in sys.argv[1:]:
         dst = f"{OUT}/{series}_c{ch}_p{no}.{ext}"
         if os.path.exists(dst): continue
         time.sleep(1)
-        try: open(dst, "wb").write(get(u, "https://rawkuma.net/")); n += 1
+        try: data = get(u, "https://rawkuma.net/"); open(dst, "wb").write(data); n += 1
         except Exception as e: print(" ", u, e)
     print(arg, len(imgs), "pages,", n, "fetched", flush=True)

@@ -29,7 +29,8 @@ PDEVAL = os.environ.get("PE_PDEVAL", "/www/app/test/panels/pd_eval.mjs")
 DEV = os.environ.get("DEVICE") or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
 OUT = f"{BASE}/runs/{RUN}"; os.makedirs(OUT, exist_ok=True)
 IN_W, IN_H, BAND = 352, 512, 3
-BATCH, LR, EVAL_EVERY, REAL_SHARE = 8, 1e-3, 500, 0.3
+BATCH, LR, EVAL_EVERY = 8, 1e-3, 500
+REAL_SHARE = float(os.environ.get("REAL_SHARE", 0.5))  # round 2 used 0.3
 torch.set_num_threads(int(os.environ.get("THREADS", 6)))
 rng = np.random.default_rng(int(os.environ.get("SEED", 0))); random.seed(0); torch.manual_seed(0)
 
@@ -40,6 +41,17 @@ def rgba(path):
     b = open(path, "rb").read(); w, h = struct.unpack("<II", b[:8])
     return cv2.cvtColor(np.frombuffer(b[8:], np.uint8).reshape(h, w, 4), cv2.COLOR_RGBA2GRAY)
 real = [(rgba(f"{POOL}/{n}.rgba"), [p["pts"] for p in pool_pred[n]["panels"]]) for n in agree]
+# round 3: review pages the owner marked good (their panels: roki's model's draft, checked)
+REVIEW = os.environ.get("PE_REVIEW", "/root/panel-bench/review"); REVIEW_TRUTH = os.environ.get("PE_REVIEW_TRUTH", "/www/app/test/panels/review")
+for f in sorted(glob.glob(f"{REVIEW_TRUTH}/*.json")):
+    t = json.load(open(f))
+    if t.get("status") != "accepted" or not t.get("panels"): continue
+    name = os.path.basename(f)[:-5]
+    pic = next((f"{REVIEW}/{name}.{e}" for e in ("jpg", "jpeg", "png", "webp") if os.path.exists(f"{REVIEW}/{name}.{e}")), None)
+    if not pic: continue
+    g = cv2.imdecode(np.fromfile(pic, np.uint8), cv2.IMREAD_GRAYSCALE)
+    if g is None or g.shape != (t["h"], t["w"]): continue
+    real.append((g, [p["pts"] for p in t["panels"]]))
 print(f"{len(textures)} textures, {len(real)} agreed real pages, device {DEV}", flush=True)
 
 def to_input(gray):

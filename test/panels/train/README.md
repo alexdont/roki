@@ -30,3 +30,16 @@ sh train/mac_bundle.sh        # → /root/panel-eval/panel-train.tar.gz (host: d
 On the Mac: `tar xzf panel-train.tar.gz && cd panel-train && sh setup_mac.sh`, then
 `. venv/bin/activate && sh run.sh r2-mac 6000` (Node needed for the scoring). The script uses
 the M1's GPU (`mps`) when PyTorch offers it. Untested there yet.
+
+## Round 3: the review (2026-12-07)
+
+About 500 new pages from 13 more series (`fetch_pool.py` with `POOL_OUT=/root/panel-bench/review`)
+are drafted by roki's round-2 model (`review_drafts.py` → `/root/panel-bench/review-drafts.json`)
+and judged by the owner at **`/lab/panel-review.html`**: ✓ Good keeps the model's panels as the
+page's label, ✗ Bad leaves the page out (→ / ← or G / B; U back). Labels go to
+`test/panels/review/<name>.json` (`status` accepted / rejected), never into the test set.
+`train.py` takes every accepted page as a real page (`PE_REVIEW`, `PE_REVIEW_TRUTH`), real pages
+are half of each batch (`REAL_SHARE`, 0.3 in round 2), and the synthetic pages now include panels
+sharing a single ruled line and very thin gutters (round 2 merged those). `mac_bundle.sh` carries
+the accepted pages. Rebuild the bundle after the review, then download it at
+`/lab/panels/bundle` and train as before.

@@ -296,6 +296,48 @@ defmodule RokiWeb.LabController do
   defp bench_pages, do: Path.join(bench_dir(), "pages")
   defp truth_dir, do: Path.join(File.cwd!(), "test/panels/truth")
 
+  # Two sets of pages: "bench" (the test pages: <name>.img in pages/, truths in test/panels/truth)
+  # and "review" (training pages fetched for round 3, drafted by roki's model and checked by the
+  # owner: pictures as fetched in review/, labels in test/panels/review — never mixed with the
+  # test set's). `?set=review` picks the second.
+  defp set_of(params), do: if(params["set"] == "review", do: :review, else: :bench)
+  defp truth_dir(:bench), do: truth_dir()
+  defp truth_dir(:review), do: Path.join(File.cwd!(), "test/panels/review")
+
+  defp page_file(:bench, name), do: Path.join(bench_pages(), name <> ".img")
+
+  defp page_file(:review, name) do
+    Enum.find_value(~w(jpg jpeg png webp), fn ext ->
+      f = Path.join([bench_dir(), "review", name <> "." <> ext])
+      if File.regular?(f), do: f
+    end) || Path.join([bench_dir(), "review", name <> ".jpg"])
+  end
+
+  defp page_names(:bench) do
+    bench_pages()
+    |> File.ls!()
+    |> Enum.filter(&String.ends_with?(&1, ".img"))
+    |> Enum.map(&String.replace_suffix(&1, ".img", ""))
+  end
+
+  defp page_names(:review) do
+    case File.ls(Path.join(bench_dir(), "review")) do
+      {:ok, files} ->
+        for f <- files, Path.extname(f) in ~w(.jpg .jpeg .png .webp), do: Path.rootname(f)
+
+      _ ->
+        []
+    end
+  end
+
+  # the drafts for the review set, worked out on the server (roki's model, chiqui7, the rules)
+  defp review_drafts do
+    case File.read(Path.join(bench_dir(), "review-drafts.json")) do
+      {:ok, json} -> Jason.decode!(json)
+      _ -> %{}
+    end
+  end
+
   defp manifest do
     case File.read(Path.join(bench_dir(), "pages.json")) do
       {:ok, json} -> Jason.decode!(json)
@@ -303,7 +345,9 @@ defmodule RokiWeb.LabController do
     end
   end
 
-  def panel_pages(conn, _params) do
+  def panel_pages(conn, params) do
+    set = set_of(params)
+
     with :ok <- signed_in(conn) do
       counts =
         case File.read(Path.join(File.cwd!(), "test/panels/truth.json")) do
@@ -312,16 +356,14 @@ defmodule RokiWeb.LabController do
         end
 
       known = manifest()
+      drafts = if set == :review, do: review_drafts(), else: %{}
 
       pages =
-        bench_pages()
-        |> File.ls!()
-        |> Enum.filter(&String.ends_with?(&1, ".img"))
-        |> Enum.map(&String.replace_suffix(&1, ".img", ""))
+        page_names(set)
         |> Enum.sort_by(&sort_key/1)
         |> Enum.map(fn name ->
           truth =
-            case File.read(Path.join(truth_dir(), name <> ".json")) do
+            case File.read(Path.join(truth_dir(set), name <> ".json")) do
               {:ok, json} -> Jason.decode!(json)
               _ -> nil
             end
@@ -332,11 +374,15 @@ defmodule RokiWeb.LabController do
             labelled: truth != nil,
             panels: truth && length(truth["panels"] || []),
             tags: (truth && truth["tags"]) || [],
-            src: get_in(known, [name, "src"])
+            src: get_in(known, [name, "src"]),
+            status: truth && truth["status"],
+            draft: get_in(drafts, [name, "roki"]),
+            agree: get_in(drafts, [name, "agree"]),
+            counts: get_in(drafts, [name, "n"])
           }
         end)
 
-      json(conn, %{pages: pages})
+      json(conn, %{pages: pages, set: set})
     else
       _ -> send_resp(conn, 403, "sign in first")
     end
@@ -350,8 +396,8 @@ defmodule RokiWeb.LabController do
     end
   end
 
-  def panel_img(conn, %{"name" => name}) do
-    path = Path.join(bench_pages(), name <> ".img")
+  def panel_img(conn, %{"name" => name} = params) do
+    path = page_file(set_of(params), name)
 
     with :ok <- signed_in(conn),
          true <- Regex.match?(@name_re, name) || {:error, :name},
@@ -373,10 +419,10 @@ defmodule RokiWeb.LabController do
     end
   end
 
-  def panel_truth(conn, %{"name" => name}) do
+  def panel_truth(conn, %{"name" => name} = params) do
     with :ok <- signed_in(conn),
          true <- Regex.match?(@name_re, name) || {:error, :name},
-         {:ok, json} <- File.read(Path.join(truth_dir(), name <> ".json")) do
+         {:ok, json} <- File.read(Path.join(truth_dir(set_of(params)), name <> ".json")) do
       conn |> put_resp_content_type("application/json") |> send_resp(200, json)
     else
       {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
@@ -385,11 +431,13 @@ defmodule RokiWeb.LabController do
   end
 
   def panel_truth_save(conn, %{"name" => name} = params) do
+    set = set_of(params)
+
     with :ok <- signed_in(conn),
          true <- Regex.match?(@name_re, name) || {:error, :name},
-         true <- File.exists?(Path.join(bench_pages(), name <> ".img")) || {:error, :name},
+         true <- File.exists?(page_file(set, name)) || {:error, :name},
          {:ok, truth} <- clean_truth(params) do
-      File.mkdir_p!(truth_dir())
+      File.mkdir_p!(truth_dir(set))
       user = conn.assigns.phoenix_kit_current_user
 
       truth =
@@ -398,7 +446,7 @@ defmodule RokiWeb.LabController do
           "at" => DateTime.utc_now() |> DateTime.truncate(:second)
         })
 
-      File.write!(Path.join(truth_dir(), name <> ".json"), encode_truth(truth))
+      File.write!(Path.join(truth_dir(set), name <> ".json"), encode_truth(truth))
       json(conn, %{ok: true, panels: length(truth["panels"])})
     else
       {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
@@ -429,6 +477,7 @@ defmodule RokiWeb.LabController do
 
     tags = for t <- List.wrap(params["tags"]), is_binary(t), t =~ ~r/^[a-z0-9-]{1,24}$/, do: t
     note = if is_binary(params["note"]), do: String.slice(params["note"], 0, 500), else: nil
+    status = if params["status"] in ~w(accepted fixed rejected), do: params["status"]
 
     if Enum.all?(cleaned, &match?({:ok, _}, &1)) do
       {:ok,
@@ -438,7 +487,8 @@ defmodule RokiWeb.LabController do
          "panels" => Enum.map(cleaned, &elem(&1, 1)),
          "tags" => tags
        }
-       |> then(&if(note && note != "", do: Map.put(&1, "note", note), else: &1))}
+       |> then(&if(note && note != "", do: Map.put(&1, "note", note), else: &1))
+       |> then(&if(status, do: Map.put(&1, "status", status), else: &1))}
     else
       {:error, "a panel needs three points or more, each [x, y]"}
     end
