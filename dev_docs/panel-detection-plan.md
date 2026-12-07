@@ -272,4 +272,11 @@ realistic, and they should be revised with numbers, not hope.
    (black, mixed, white-on-black) before trusting or tuning A further; bands still fire on black
    strips inside panels (One-Punch Man pp. 8, 11, 17) without changing their result. No page in
    the set has tags yet: tag them in the labeller so `pd_eval` reports by category.
+   - Kenja no Mago ch. 1 p. 2 (`kenja-no-mago_c1_p2`, added 2026-12-07): the big middle panel is
+     cut down a white SFX slash outlined in black (a "sealed" cut, no open gutter along it, score
+     0.55). Tried and left out: `sealedCutMin` 0.6 (mends it, `kenja_40`, `spy_12`; breaks
+     `kenja2_10`, `kenja2_2` — the cut p. 10 needs scores 0.50) and constant gutter width (the
+     slash's accepted samples are steady 7–9 px, p. 10's real gutter 8–17). Nothing the
+     classical cut finder measures separates them: a case for the learned proposals (Phase 3–4),
+     not another rule. With it the set is 24/40.
 4. Phase 3's off-the-shelf evaluation, to choose D or E before any training.
