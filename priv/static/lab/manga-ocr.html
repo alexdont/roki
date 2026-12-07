@@ -159,7 +159,9 @@ async function draw() {
     const needAcross = lines.length * font * (furiOn ? (blk.vertical ? 1.75 : 1.7) : 1.12) + 4, needAlong = longest * font * 1.12 + 4
     const bw = blk.vertical ? Math.max(w, needAcross) : Math.max(w, needAlong)
     const bh = blk.vertical ? Math.max(h, needAlong) : Math.max(h, needAcross)
-    el.style.left = (x1 * sx - (bw - w) / 2) + "px"; el.style.top = (y1 * sy - (bh - h) / 2) + "px"
+    // A card grown past the page's edge is pushed back inside it.
+    const left = Math.max(0, Math.min(x1 * sx - (bw - w) / 2, img.clientWidth - bw)), top = Math.max(0, Math.min(y1 * sy - (bh - h) / 2, img.clientHeight - bh))
+    el.style.left = left + "px"; el.style.top = top + "px"
     el.style.width = bw + "px"; el.style.height = bh + "px"
     el.style.fontSize = font + "px"
     el.dataset.i = i
