@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><title>Panel labeller</title>
+<!-- The panel bench's labeller (dev_docs/panel-detection-plan.md, Step 0): a bench page with the
+     detector's panels drawn as a draft, corrected by hand and saved as the page's truth
+     (test/panels/truth/<name>.json: {w, h, panels: [{pts}], tags}). Panels are polygons in the
+     picture's own pixels, in reading order. -->
+<style>
+:root{color-scheme:dark}
+html,body{height:100%}
+body{margin:0;background:#111;color:#eee;font:14px system-ui;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid #2a2a2a}
+button,select,input[type=text]{font:inherit;font-size:13px;padding:6px 9px;border-radius:8px;border:1px solid #444;background:#222;color:#eee}
+button{cursor:pointer} button:disabled{opacity:.45;cursor:default}
+button.on{background:#f60;border-color:#f60;color:#000}
+button.save{background:#1f6f43;border-color:#2a9d5c}
+button.save.dirty{background:#2a9d5c;color:#000}
+.sep{width:1px;height:22px;background:#333;margin:0 2px}
+#main{flex:1;display:flex;min-height:0}
+#side{width:250px;flex:0 0 auto;border-right:1px solid #2a2a2a;display:flex;flex-direction:column;min-height:0}
+#list{flex:1;overflow:auto;padding:4px}
+#list .it{display:flex;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:13px}
+#list .it:hover{background:#1d1d1d} #list .it.cur{background:#333}
+#list .dot{width:9px;height:9px;border-radius:50%;background:#555;flex:0 0 auto}
+#list .it.done .dot{background:#36d399}
+#list .n{margin-left:auto;color:#888;font:12px ui-monospace,monospace}
+#filter{margin:6px;display:flex;gap:6px;align-items:center;font-size:12px;color:#aaa}
+#wrap{flex:1;overflow:auto;position:relative;background:#000}
+#stage{position:relative;margin:0 auto}
+#stage img{display:block;width:100%;height:100%;user-select:none;-webkit-user-drag:none}
+#ov{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#ov polygon{fill:rgba(255,59,107,.13);stroke:#ff3b6b;vector-effect:non-scaling-stroke;stroke-width:2;cursor:pointer}
+#ov polygon.sel{fill:rgba(54,211,153,.2);stroke:#36d399;stroke-width:3}
+#ov polygon.draft{stroke-dasharray:6 4}
+#ov circle{fill:#fff;stroke:#000;vector-effect:non-scaling-stroke;stroke-width:1.5;cursor:move}
+#ov circle.sel{fill:#f60}
+#ov text{fill:#fff;paint-order:stroke;stroke:#000;font-weight:800;pointer-events:none}
+#ov .rubber{fill:rgba(255,160,0,.12);stroke:#fa0;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;stroke-width:2;pointer-events:none}
+#ov line.cut{stroke:#fa0;stroke-width:2;vector-effect:non-scaling-stroke;stroke-dasharray:6 4;pointer-events:none}
+#right{width:240px;flex:0 0 auto;border-left:1px solid #2a2a2a;padding:8px;overflow:auto;font-size:13px}
+#right h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#999;margin:12px 0 6px}
+#tags{display:flex;flex-wrap:wrap;gap:4px}
+#tags button{font-size:12px;padding:3px 8px;border-radius:999px}
+#note{width:100%;box-sizing:border-box}
+#stat{font:12px ui-monospace,monospace;color:#9f9;padding:3px 8px;border-top:1px solid #222;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+kbd{font:11px ui-monospace,monospace;background:#2a2a2a;border:1px solid #444;border-radius:4px;padding:0 4px}
+.keys{color:#aaa;line-height:1.75}
+@media (max-width:900px){#side,#right{display:none}#side.open,#right.open{display:flex;position:absolute;z-index:9;background:#151515;top:46px;bottom:24px}#side.open{left:0}#right.open{right:0;display:block}}
+</style></head>
+<body>
+<header>
+  <button id="bSide" title="Pages">☰</button>
+  <button id="bPrev" title="Previous page ([)">‹</button>
+  <strong id="title">—</strong>
+  <button id="bNext" title="Next page (])">›</button>
+  <span class="sep"></span>
+  <button data-mode="edit" class="on" title="Select and drag points (V)">Edit</button>
+  <button data-mode="rect" title="Draw a rectangle panel (R)">Rect</button>
+  <button data-mode="poly" title="Click the corners, Enter to finish (P)">Poly</button>
+  <button data-mode="split" title="Click two points across a panel (S)">Split</button>
+  <button data-mode="order" title="Click the panels in reading order (O)">Order</button>
+  <button id="bMerge" title="Merge the selected panels (M)">Merge</button>
+  <button id="bDel" title="Delete the selected point or panels (Del)">Delete</button>
+  <span class="sep"></span>
+  <button id="bUndo" title="Undo (Ctrl+Z)">↶</button>
+  <button id="bRedo" title="Redo (Ctrl+Shift+Z)">↷</button>
+  <button id="bZoom" title="Zoom: fit / 1:1 (Z)">Fit</button>
+  <span class="sep"></span>
+  <button id="bSave" class="save" title="Save (Ctrl+S)">Save</button>
+  <button id="bSaveNext" title="Save and go to the next page not yet labelled (Enter)">Save → next</button>
+  <button id="bRight" title="Tags and keys">⚙</button>
+</header>
+<div id="main">
+  <aside id="side">
+    <label id="filter"><input type="checkbox" id="onlyTodo"> only pages not labelled</label>
+    <div id="list"></div>
+  </aside>
+  <div id="wrap"><div id="stage"><img id="img" alt=""><svg id="ov"></svg></div></div>
+  <aside id="right">
+    <h3>This page</h3>
+    <div id="info" class="keys"></div>
+    <button id="bAuto" title="Number the panels right to left, top to bottom">Auto order</button>
+    <button id="bWhole" title="One panel: the whole page">Whole page</button>
+    <button id="bDetect" title="Throw the panels away and take the detector's again">Detector draft</button>
+    <h3>Tags</h3>
+    <div id="tags"></div>
+    <h3>Note</h3>
+    <input type="text" id="note" placeholder="anything odd about this page">
+    <h3>Keys</h3>
+    <div class="keys">
+      <kbd>V</kbd> edit · <kbd>R</kbd> rect · <kbd>P</kbd> poly · <kbd>S</kbd> split · <kbd>O</kbd> order<br>
+      <kbd>M</kbd> merge selected · <kbd>Del</kbd> delete<br>
+      click a panel: select · <kbd>Shift</kbd>+click: add to selection<br>
+      drag a point: move it · drag a selected panel: move it<br>
+      double-click an edge: add a point<br>
+      <kbd>Alt</kbd>+click a point: remove it<br>
+      <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>S</kbd> save · <kbd>Enter</kbd> save → next<br>
+      <kbd>[</kbd> <kbd>]</kbd> previous / next page · <kbd>Z</kbd> zoom · <kbd>Esc</kbd> cancel<br>
+      Split: a vertical cut puts the right part first (right to left), a level cut the top part.
+    </div>
+  </aside>
+</div>
+<div id="stat">loading…</div>
+<script type="module">
+const $ = (id) => document.getElementById(id)
+const NS = "http://www.w3.org/2000/svg"
+const TAGS = ["white-gutter", "black-gutter", "mixed-gutter", "thin-gutter", "borderless", "slanted", "shared-line",
+  "art-over-border", "overlap", "inset", "splash", "4koma", "spread", "colour", "scan-noise", "webtoon"]
+
+let pages = [], cur = null           // the page list, the page shown
+let w = 0, h = 0                      // the picture's natural size
+let panels = []                       // [{pts: [[x, y]…]}] in reading order
+let tags = new Set(), note = ""
+let draft = false, dirty = false
+let sel = new Set(), selPt = null     // selected panels (indexes), selected point [panel, point]
+let mode = "edit", zoom = "fit"
+let undo = [], redo = []
+let temp = null                       // the shape being drawn: rect / poly / split / order state
+
+const stat = (t) => { $("stat").textContent = t }
+const snap = () => JSON.stringify({panels, tags: [...tags], note})
+const push = () => { undo.push(snap()); if (undo.length > 200) undo.shift(); redo = []; setDirty(true) }
+const restore = (s) => { const d = JSON.parse(s); panels = d.panels; tags = new Set(d.tags); note = d.note; sel.clear(); selPt = null; drawTags(); draw() }
+function setDirty(v) { dirty = v; $("bSave").classList.toggle("dirty", v); $("bSave").textContent = v ? "Save •" : "Save" }
+
+// ── geometry ───────────────────────────────────────────────────────────────────────────────────
+const area = (p) => Math.abs(p.reduce((a, [x, y], i) => { const [x2, y2] = p[(i + 1) % p.length]; return a + x * y2 - x2 * y }, 0)) / 2
+const box = (p) => { const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]); return {l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys)} }
+function hull(points) {
+  const p = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  if (p.length < 3) return p
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+  const lo = [], up = []
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q) }
+  for (const q of p.slice().reverse()) { while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q) }
+  return lo.slice(0, -1).concat(up.slice(0, -1))
+}
+// Ramer–Douglas–Peucker on a closed outline: a detector hull has a point for every row step
+function simplify(pts, eps) {
+  if (pts.length <= 4) return pts
+  const rdp = (seg) => {
+    const [a, b] = [seg[0], seg[seg.length - 1]]
+    let far = 0, at = 0
+    for (let i = 1; i < seg.length - 1; i++) {
+      const [x, y] = seg[i], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1
+      const d = Math.abs(dy * x - dx * y + b[0] * a[1] - b[1] * a[0]) / L
+      if (d > far) { far = d; at = i }
+    }
+    return far > eps ? rdp(seg.slice(0, at + 1)).slice(0, -1).concat(rdp(seg.slice(at))) : [a, b]
+  }
+  // split the ring at its two most distant points
+  let i0 = 0, i1 = 0, best = -1
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    const d = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]); if (d > best) { best = d; i0 = i; i1 = j }
+  }
+  const one = pts.slice(i0, i1 + 1), two = pts.slice(i1).concat(pts.slice(0, i0 + 1))
+  const out = rdp(one).slice(0, -1).concat(rdp(two).slice(0, -1))
+  return out.length >= 3 ? out : pts
+}
+// the part of a polygon on one side of the line a→b (Sutherland–Hodgman against a half-plane)
+function clip(poly, a, b, keepLeft) {
+  const side = ([x, y]) => ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) * (keepLeft ? 1 : -1)
+  const out = []
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length], sp = side(p), sq = side(q)
+    if (sp >= 0) out.push(p)
+    if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]) }
+  }
+  return out
+}
+function inside(poly, x, y) {
+  let c = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j]
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c
+  }
+  return c
+}
+// right to left, top to bottom: of the panels nothing else sits wholly above, the rightmost
+function autoOrder(list) {
+  const rest = list.map((p) => ({p, b: box(p.pts)})), out = []
+  while (rest.length) {
+    const top = rest.filter((r) => !rest.some((o) => o !== r && o.b.b <= r.b.t + 0.02 * h && Math.min(o.b.r, r.b.r) - Math.max(o.b.l, r.b.l) > 0.3 * Math.min(o.b.r - o.b.l, r.b.r - r.b.l)))
+    const pick = (top.length ? top : rest).reduce((a, c) => (c.b.r > a.b.r ? c : a))
+    out.push(pick.p); rest.splice(rest.indexOf(pick), 1)
+  }
+  return out
+}
+
+// ── drawing ────────────────────────────────────────────────────────────────────────────────────
+const ov = $("ov"), img = $("img")
+function el(name, attrs, parent = ov) { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e }
+function scale() { return ov.getBoundingClientRect().width / w || 1 }
+function draw() {
+  ov.innerHTML = ""
+  ov.setAttribute("viewBox", `0 0 ${w} ${h}`)
+  const s = scale(), r = Math.max(3, 6 / s), fs = Math.max(18, 22 / s)
+  panels.forEach((p, i) => {
+    const g = el("polygon", {points: p.pts.map((q) => q.join(",")).join(" "), "data-i": i})
+    if (sel.has(i)) g.classList.add("sel")
+    if (draft) g.classList.add("draft")
+  })
+  panels.forEach((p, i) => {
+    const b = box(p.pts)
+    const t = el("text", {x: b.l + fs * 0.4, y: b.t + fs * 1.1, "font-size": fs, "stroke-width": fs / 5})
+    t.textContent = temp && temp.kind === "order" ? (temp.done.includes(i) ? temp.done.indexOf(i) + 1 : "·") : i + 1
+  })
+  // points of the selected panels (all of them when one panel is selected or none)
+  panels.forEach((p, i) => {
+    if (mode !== "edit" || (sel.size && !sel.has(i))) return
+    p.pts.forEach(([x, y], k) => {
+      const c = el("circle", {cx: x, cy: y, r, "data-i": i, "data-k": k})
+      if (selPt && selPt[0] === i && selPt[1] === k) c.classList.add("sel")
+    })
+  })
+  if (temp && temp.kind === "rect" && temp.b) {
+    const {a, b} = temp
+    el("polygon", {points: `${a[0]},${a[1]} ${b[0]},${a[1]} ${b[0]},${b[1]} ${a[0]},${b[1]}`, class: "rubber"})
+  }
+  if (temp && temp.kind === "poly" && temp.pts.length) {
+    el("polygon", {points: [...temp.pts, temp.hover || temp.pts[temp.pts.length - 1]].map((q) => q.join(",")).join(" "), class: "rubber"})
+  }
+  if (temp && temp.kind === "split" && temp.a) el("line", {x1: temp.a[0], y1: temp.a[1], x2: (temp.hover || temp.a)[0], y2: (temp.hover || temp.a)[1], class: "cut"})
+  info()
+}
+function info() {
+  if (!cur) return
+  const p = pages.find((q) => q.name === cur)
+  $("info").innerHTML = `<b>${cur}</b> · ${w}×${h}<br>${panels.length} panel${panels.length === 1 ? "" : "s"}` +
+    (p && p.count != null ? ` · counted ${p.count}` : "") + (draft ? `<br><span style="color:#fa0">detector draft — check it, then save</span>` : `<br><span style="color:#36d399">saved truth</span>`) +
+    (p && p.src ? `<br><a href="${p.src}" target="_blank" style="color:#8af">source</a>` : "")
+}
+function drawTags() {
+  $("tags").innerHTML = ""
+  for (const t of TAGS) {
+    const b = document.createElement("button"); b.textContent = t; b.classList.toggle("on", tags.has(t))
+    b.onclick = () => { push(); tags.has(t) ? tags.delete(t) : tags.add(t); drawTags() }
+    $("tags").appendChild(b)
+  }
+  $("note").value = note
+}
+function fit() {
+  const wrap = $("wrap"), st = $("stage")
+  if (zoom === "fit") {
+    const k = Math.min((wrap.clientWidth - 8) / w, (wrap.clientHeight - 8) / h)
+    st.style.width = `${w * k}px`; st.style.height = `${h * k}px`; $("bZoom").textContent = "Fit"
+  } else { st.style.width = `${w}px`; st.style.height = `${h}px`; $("bZoom").textContent = "1:1" }
+  draw()
+}
+addEventListener("resize", fit)
+
+// ── pointer ────────────────────────────────────────────────────────────────────────────────────
+function at(ev) {
+  const r = ov.getBoundingClientRect()
+  return [Math.max(0, Math.min(w, ((ev.clientX - r.left) / r.width) * w)), Math.max(0, Math.min(h, ((ev.clientY - r.top) / r.height) * h))]
+}
+const panelAt = ([x, y]) => { for (let i = panels.length - 1; i >= 0; i--) if (inside(panels[i].pts, x, y)) return i; return -1 }
+let drag = null
+ov.addEventListener("pointerdown", (ev) => {
+  if (ev.button === 2) return
+  const p = at(ev), t = ev.target
+  if (mode === "edit") {
+    if (t.tagName === "circle") {
+      const i = +t.dataset.i, k = +t.dataset.k
+      if (ev.altKey && panels[i].pts.length > 3) { push(); panels[i].pts.splice(k, 1); selPt = null; draw(); return }
+      selPt = [i, k]; drag = {kind: "pt", i, k, moved: false}; ov.setPointerCapture(ev.pointerId); draw(); return
+    }
+    const i = panelAt(p)
+    selPt = null
+    if (i < 0) { sel.clear(); draw(); return }
+    if (ev.shiftKey) { sel.has(i) ? sel.delete(i) : sel.add(i); draw(); return }
+    if (sel.has(i) && sel.size === 1) { drag = {kind: "move", i, from: p, moved: false}; ov.setPointerCapture(ev.pointerId); return }
+    sel = new Set([i]); draw(); return
+  }
+  if (mode === "rect") { temp = {kind: "rect", a: p, b: null}; ov.setPointerCapture(ev.pointerId); return }
+  if (mode === "poly") {
+    if (!temp) temp = {kind: "poly", pts: []}
+    const first = temp.pts[0]
+    if (first && temp.pts.length >= 3 && Math.hypot(first[0] - p[0], first[1] - p[1]) * scale() < 12) return finishPoly()
+    temp.pts.push(p.map(Math.round)); draw(); return
+  }
+  if (mode === "split") {
+    if (!temp || !temp.a) { temp = {kind: "split", a: p}; draw(); return }
+    return doSplit(temp.a, p)
+  }
+  if (mode === "order") {
+    const i = panelAt(p)
+    if (i < 0 || temp.done.includes(i)) return
+    temp.done.push(i)
+    if (temp.done.length === panels.length) { push(); panels = temp.done.map((k) => panels[k]); setMode("edit"); stat("order set"); return }
+    draw()
+  }
+})
+ov.addEventListener("pointermove", (ev) => {
+  const p = at(ev)
+  if (drag && drag.kind === "pt") {
+    if (!drag.moved) { push(); drag.moved = true }
+    panels[drag.i].pts[drag.k] = p.map(Math.round); draw(); return
+  }
+  if (drag && drag.kind === "move") {
+    const dx = p[0] - drag.from[0], dy = p[1] - drag.from[1]
+    if (!drag.moved) { if (Math.hypot(dx, dy) * scale() < 4) return; push(); drag.moved = true }
+    panels[drag.i].pts = panels[drag.i].pts.map(([x, y]) => [Math.round(x + dx), Math.round(y + dy)]); drag.from = p; draw(); return
+  }
+  if (temp && temp.kind === "rect" && temp.a) { temp.b = p; draw(); return }
+  if (temp && (temp.kind === "poly" || temp.kind === "split")) { temp.hover = p; draw() }
+})
+ov.addEventListener("pointerup", () => {
+  drag = null
+  if (temp && temp.kind === "rect") {
+    const {a, b} = temp; temp = null
+    if (b && Math.abs(b[0] - a[0]) * scale() > 8 && Math.abs(b[1] - a[1]) * scale() > 8) {
+      push()
+      const l = Math.round(Math.min(a[0], b[0])), r = Math.round(Math.max(a[0], b[0])), t = Math.round(Math.min(a[1], b[1])), bb = Math.round(Math.max(a[1], b[1]))
+      panels.push({pts: [[l, t], [r, t], [r, bb], [l, bb]]}); sel = new Set([panels.length - 1])
+    }
+    draw()
+  }
+})
+ov.addEventListener("dblclick", (ev) => {
+  if (mode !== "edit") { if (mode === "poly") finishPoly(); return }
+  // a point on the nearest edge of the panel under the pointer (or the selected one)
+  const p = at(ev)
+  const i = sel.size === 1 ? [...sel][0] : panelAt(p)
+  if (i < 0) return
+  const pts = panels[i].pts
+  let best = Infinity, after = 0
+  for (let k = 0; k < pts.length; k++) {
+    const a = pts[k], b = pts[(k + 1) % pts.length], dx = b[0] - a[0], dy = b[1] - a[1]
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)))
+    const d = Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1])
+    if (d < best) { best = d; after = k }
+  }
+  push(); pts.splice(after + 1, 0, p.map(Math.round)); sel = new Set([i]); selPt = [i, after + 1]; draw()
+})
+ov.addEventListener("contextmenu", (ev) => ev.preventDefault())
+
+function finishPoly() {
+  if (!temp || temp.pts.length < 3) { temp = null; draw(); return }
+  push(); panels.push({pts: temp.pts}); sel = new Set([panels.length - 1]); temp = null; draw()
+}
+function doSplit(a, b) {
+  temp = null
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const i = sel.size === 1 ? [...sel][0] : panelAt(mid)
+  if (i < 0) { stat("split: draw the cut across a panel"); draw(); return }
+  // the line drawn is extended across the whole page
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, far = 4 * (w + h)
+  const A = [a[0] - (dx / L) * far, a[1] - (dy / L) * far], B = [a[0] + (dx / L) * far, a[1] + (dy / L) * far]
+  const one = clip(panels[i].pts, A, B, true), two = clip(panels[i].pts, A, B, false)
+  if (one.length < 3 || two.length < 3 || area(one) < 100 || area(two) < 100) { stat("split: the cut does not cross that panel"); draw(); return }
+  const round = (p) => p.map(([x, y]) => [Math.round(x), Math.round(y)])
+  const c1 = box(one), c2 = box(two)
+  // right to left, top to bottom: a mostly vertical cut puts the right part first, a level one the top
+  const vertical = Math.abs(dy) > Math.abs(dx)
+  const first = vertical ? (c1.l + c1.r > c2.l + c2.r ? one : two) : (c1.t + c1.b < c2.t + c2.b ? one : two)
+  const second = first === one ? two : one
+  push(); panels.splice(i, 1, {pts: round(first)}, {pts: round(second)}); sel = new Set([i, i + 1]); draw()
+}
+function merge() {
+  if (sel.size < 2) { stat("merge: select two panels or more (Shift+click)"); return }
+  const idx = [...sel].sort((a, b) => a - b)
+  push()
+  const joined = {pts: hull(idx.flatMap((i) => panels[i].pts))}
+  panels = panels.filter((_, i) => !sel.has(i)); panels.splice(idx[0], 0, joined); sel = new Set([idx[0]]); draw()
+}
+function del() {
+  if (selPt && panels[selPt[0]] && panels[selPt[0]].pts.length > 3) { push(); panels[selPt[0]].pts.splice(selPt[1], 1); selPt = null; draw(); return }
+  if (!sel.size) return
+  push(); panels = panels.filter((_, i) => !sel.has(i)); sel.clear(); selPt = null; draw()
+}
+function setMode(m, quiet = false) {
+  mode = m; temp = m === "order" ? {kind: "order", done: []} : null
+  if (m === "order") sel.clear()
+  document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m))
+  ov.style.cursor = m === "edit" ? "default" : "crosshair"
+  if (!quiet) stat({edit: "edit: click a panel, drag its points", rect: "rect: drag a box", poly: "poly: click the corners, Enter or click the first point to finish",
+    split: "split: click two points across the panel", order: "order: click the panels in reading order"}[m])
+  draw()
+}
+document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => setMode(b.dataset.mode)))
+
+// ── pages ──────────────────────────────────────────────────────────────────────────────────────
+async function loadList() {
+  const r = await fetch("/lab/panels/pages")
+  if (!r.ok) { stat(r.status === 403 ? "sign in first (/phoenix_kit/users/log-in)" : `pages: ${r.status}`); return }
+  pages = (await r.json()).pages
+  drawList()
+}
+function drawList() {
+  const todo = $("onlyTodo").checked
+  $("list").innerHTML = ""
+  const done = pages.filter((p) => p.labelled).length
+  $("filter").lastChild.textContent = ` only pages not labelled (${done}/${pages.length} done)`
+  for (const p of pages) {
+    if (todo && p.labelled && p.name !== cur) continue
+    const d = document.createElement("div"); d.className = "it" + (p.labelled ? " done" : "") + (p.name === cur ? " cur" : "")
+    d.innerHTML = `<span class="dot"></span><span>${p.name}</span><span class="n">${p.labelled ? p.panels : p.count ?? ""}</span>`
+    d.onclick = () => open(p.name)
+    $("list").appendChild(d)
+  }
+}
+$("onlyTodo").onchange = drawList
+
+async function detect() {
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h
+  const g = cv.getContext("2d", {willReadFrequently: true}); g.drawImage(img, 0, 0)
+  const px = g.getImageData(0, 0, w, h).data
+  const m = await import("/lab/panel_detect.js?" + Date.now())
+  const res = m.detectFromImage(px, w, h, "rtl")
+  const eps = 0.004 * Math.max(w, h)
+  return res.panels.map((p) => ({pts: simplify(p.hull.map(([x, y]) => [Math.round(x), Math.round(y)]), eps)}))
+}
+
+async function open(name, push = true) {
+  if (dirty && !confirm("This page has changes that are not saved. Leave it?")) return
+  cur = name; sel.clear(); selPt = null; temp = null; undo = []; redo = []
+  if (push) history.replaceState(null, "", "#" + encodeURIComponent(name))
+  $("title").textContent = name
+  stat("loading " + name + "…")
+  img.src = "/lab/panels/img/" + encodeURIComponent(name)
+  await img.decode()
+  w = img.naturalWidth; h = img.naturalHeight
+  const known = pages.find((q) => q.name === name)
+  const r = known && known.labelled ? await fetch("/lab/panels/truth/" + encodeURIComponent(name)) : null
+  if (r && r.ok) {
+    const t = await r.json()
+    panels = t.panels; tags = new Set(t.tags || []); note = t.note || ""; draft = false
+    if (t.w !== w || t.h !== h) stat(`note: the truth was drawn on a ${t.w}×${t.h} picture, this one is ${w}×${h}`)
+    else stat(`${name}: saved truth, ${panels.length} panels`)
+  } else {
+    panels = await detect(); tags = new Set(); note = ""; draft = true
+    stat(`${name}: detector draft, ${panels.length} panels — correct it and save`)
+  }
+  setDirty(false); drawTags(); fit(); drawList(); setMode("edit", true)
+  document.querySelector("#list .cur")?.scrollIntoView({block: "nearest"})
+}
+
+async function save() {
+  note = $("note").value
+  const body = {w, h, panels, tags: [...tags], note}
+  const r = await fetch("/lab/panels/truth/" + encodeURIComponent(cur), {
+    method: "POST", headers: {"content-type": "application/json", "x-csrf-token": csrf()}, body: JSON.stringify(body)})
+  if (!r.ok) { stat(`save failed: ${r.status} ${await r.text()}`); return false }
+  draft = false; setDirty(false)
+  const p = pages.find((q) => q.name === cur); if (p) { p.labelled = true; p.panels = panels.length; p.tags = [...tags] }
+  drawList(); draw(); stat(`${cur}: saved, ${panels.length} panels`)
+  return true
+}
+function csrf() { return document.cookie.match(/(?:^|; )_csrf=([^;]*)/)?.[1] || "" }
+function step(d, todoOnly = false) {
+  const i = pages.findIndex((p) => p.name === cur)
+  for (let k = i + d; k >= 0 && k < pages.length; k += d) if (!todoOnly || !pages[k].labelled) return open(pages[k].name)
+  stat(todoOnly ? "no page left to label after this one" : "no more pages")
+}
+
+$("bPrev").onclick = () => step(-1)
+$("bNext").onclick = () => step(1)
+$("bSave").onclick = save
+$("bSaveNext").onclick = async () => { if (await save()) step(1, true) }
+$("bMerge").onclick = merge
+$("bDel").onclick = del
+$("bUndo").onclick = () => { if (!undo.length) return; redo.push(snap()); restore(undo.pop()); setDirty(true) }
+$("bRedo").onclick = () => { if (!redo.length) return; undo.push(snap()); restore(redo.pop()); setDirty(true) }
+$("bZoom").onclick = () => { zoom = zoom === "fit" ? "one" : "fit"; fit() }
+$("bAuto").onclick = () => { push(); panels = autoOrder(panels); sel.clear(); draw() }
+$("bWhole").onclick = () => { push(); panels = [{pts: [[0, 0], [w, 0], [w, h], [0, h]]}]; sel.clear(); draw() }
+$("bDetect").onclick = async () => { push(); panels = await detect(); sel.clear(); draw() }
+$("bSide").onclick = () => $("side").classList.toggle("open")
+$("bRight").onclick = () => $("right").classList.toggle("open")
+$("note").oninput = () => { note = $("note").value; setDirty(true) }
+addEventListener("beforeunload", (ev) => { if (dirty) { ev.preventDefault(); ev.returnValue = "" } })
+
+addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "INPUT") { if (ev.key === "Escape") ev.target.blur(); return }
+  const k = ev.key.toLowerCase()
+  if ((ev.ctrlKey || ev.metaKey) && k === "s") { ev.preventDefault(); save(); return }
+  if ((ev.ctrlKey || ev.metaKey) && k === "z") { ev.preventDefault(); $(ev.shiftKey ? "bRedo" : "bUndo").click(); return }
+  if ((ev.ctrlKey || ev.metaKey) && k === "y") { ev.preventDefault(); $("bRedo").click(); return }
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return
+  if (k === "escape") { temp = mode === "order" ? {kind: "order", done: []} : null; sel.clear(); selPt = null; draw(); return }
+  if (k === "enter") { if (mode === "poly" && temp) finishPoly(); else $("bSaveNext").click(); return }
+  if (k === "delete" || k === "backspace") { ev.preventDefault(); del(); return }
+  const map = {v: "edit", r: "rect", p: "poly", s: "split", o: "order"}
+  if (map[k]) { setMode(map[k]); return }
+  if (k === "m") merge()
+  else if (k === "z") $("bZoom").click()
+  else if (k === "[") step(-1)
+  else if (k === "]") step(1)
+})
+
+await loadList()
+const want = decodeURIComponent(location.hash.slice(1))
+if (pages.length) open(pages.some((p) => p.name === want) ? want : (pages.find((p) => !p.labelled) || pages[0]).name)
+</script>
+</body></html>

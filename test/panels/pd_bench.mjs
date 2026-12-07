@@ -3,8 +3,8 @@
 //   PD_VARIANT='{"steep":true}' node pd_bench.mjs            → one variant
 //   node pd_bench.mjs p9 p7                                  → only those pages, with details
 import {readFileSync} from "node:fs"
-const DIR = process.env.PD_DIR || "/root/.claude/jobs/87826ac4/tmp/lp/pd"
-const truth = JSON.parse(readFileSync(`${DIR}/truth.json`, "utf8"))
+const DIR = process.env.PD_DIR || "/root/panel-bench/pages"
+const truth = JSON.parse(readFileSync(new URL("./truth.json", import.meta.url), "utf8"))
 const opts = process.env.PD_VARIANT ? JSON.parse(process.env.PD_VARIANT) : {}
 const only = process.argv.slice(2)
 const {detectFromImage} = await import(new URL("../../priv/static/lab/panel_detect.js", import.meta.url).href + "?" + Date.now())

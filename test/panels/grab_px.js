@@ -1,6 +1,6 @@
 // Load a chapter page in the lab and save the browser's decoded pixels as <u32 w><u32 h><rgba>.
 const {chromium, devices} = require("playwright"); const fs = require("fs")
-const PAGE = +(process.env.PAGE || 2), CH = process.env.CH, OUT = process.env.OUT
+const PAGE = +(process.env.PAGE || 2), CH = process.env.CH, OUT = process.env.OUT || `/root/panel-bench/pages/${process.env.NAME}.rgba`
 ;(async () => {
   const br = await chromium.launch(); const ctx = await br.newContext({...devices["iPhone 13"], hasTouch: true}); const p = await ctx.newPage()
   await p.goto("http://localhost:4000/phoenix_kit/users/log-in")

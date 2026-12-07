@@ -278,6 +278,14 @@ defmodule RokiWeb.Router do
     get "/lab/manga/chapter", LabController, :manga_chapter
     get "/lab/manga/img", LabController, :manga_img
     post "/lab/manga/ocr", LabController, :manga_ocr
+    # The panel bench (test/panels, dev_docs/panel-detection-plan.md): the pages kept under
+    # /root/panel-bench/pages, their hand-drawn panels saved into test/panels/truth/, and a page
+    # of the OCR lab added to the bench (its picture and the browser's decoded pixels).
+    get "/lab/panels/pages", LabController, :panel_pages
+    get "/lab/panels/img/:name", LabController, :panel_img
+    get "/lab/panels/truth/:name", LabController, :panel_truth
+    post "/lab/panels/truth/:name", LabController, :panel_truth_save
+    post "/lab/panels/add", LabController, :panel_add
     # PhoenixKit's own account page (profile picture, name, email, password) is the account
     # menu's "Settings". This site's playback and services page is /:username/settings, reached
     # from the menu by this address, which only needs to know who is signed in.

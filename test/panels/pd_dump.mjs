@@ -1,7 +1,7 @@
 // Detections (hulls, in natural px) for every page, for drawing: node pd_dump.mjs out.json
 import {readFileSync, writeFileSync} from "node:fs"
-const DIR = process.env.PD_DIR || "/root/.claude/jobs/87826ac4/tmp/lp/pd"
-const truth = JSON.parse(readFileSync(`${DIR}/truth.json`, "utf8"))
+const DIR = process.env.PD_DIR || "/root/panel-bench/pages"
+const truth = JSON.parse(readFileSync(new URL("./truth.json", import.meta.url), "utf8"))
 const opts = process.env.PD_VARIANT ? JSON.parse(process.env.PD_VARIANT) : {}
 const {detectFromImage} = await import(new URL("../../priv/static/lab/panel_detect.js", import.meta.url).href + "?" + Date.now())
 const out = {}

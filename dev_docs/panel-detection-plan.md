@@ -18,8 +18,8 @@ Known structural gaps (not tuning problems):
 1. **One gutter colour per page.** `bgDark` is decided from a 3 px frame round the page.
    Kenja no Mago ch. 2 p. 15 has white page margins and **black gutters** between panels:
    `bgDark false`, the black is read as ink, the whole page is one region (90%), result 2
-   panels instead of 5. The pixels are saved as `kenja2_15.rgba` in the bench directory
-   (truth: 5; not yet in `truth.json`).
+   panels instead of 5. The pixels are `kenja2_15.rgba` in `/root/panel-bench/pages`
+   (count truth 5 in `truth.json`).
 2. **Borderless panels** (no frame, art straight on the page) are only recovered by special
    cases (`restLine`, `frameRest`).
 3. **Panels sharing a single ruled line** (no gutter) depend on the frame finder, which wants
@@ -260,7 +260,10 @@ realistic, and they should be revised with numbers, not hope.
 
 ## Immediate next actions (first session)
 
-1. `kenja2_15` → `truth.json` (5), confirm it fails (2 today).
-2. Build the labeller and the shapes metric; convert the 38 pages to polygon truths.
+1. ~~`kenja2_15` → `truth.json` (5), confirm it fails (2 today).~~ Done.
+2. ~~Build the labeller and the shapes metric~~ (done 2026-12-07: `/lab/panel-label.html`,
+   `test/panels/pd_eval.mjs`, pages moved to `/root/panel-bench/pages`, the OCR lab's **+ Bench**
+   adds pages). Still to do: **label** the 39 bench pages (the owner, in the labeller), then grow
+   the set toward the coverage list in Step 0, and decide the dev/test split by series.
 3. Implement A; re-run; commit with the table.
 4. Phase 3's off-the-shelf evaluation, to choose D or E before any training.

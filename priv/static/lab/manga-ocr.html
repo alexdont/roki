@@ -69,6 +69,7 @@ button:disabled{opacity:.5;cursor:default} button.on{background:#f60;border-colo
   <button id="toggle" disabled title="Hide the text to see the art (T)">Art</button>
   <button id="furi" title="Readings beside the kanji (F)">Furigana</button>
   <button id="debug" title="Every panel outlined and numbered (B)">Panels</button>
+  <button id="bench" disabled title="Add this page to the panel bench, to label its panels">+ Bench</button>
 </header>
 <div id="pages"></div>
 <div id="stat">Load a chapter, open a page, press Detect: the panels are found and the words read; the first panel opens with its words laid back in place — tap a word for its meaning, tap the picture for the next panel.</div>
@@ -82,7 +83,7 @@ button:disabled{opacity:.5;cursor:default} button.on{background:#f60;border-colo
 <script src="/vendor/kuromoji.js" defer></script>
 <script type="module">
 const $ = (id) => document.getElementById(id)
-let pages = [], current = 0, ocr = null, panels = null, focusIdx = -1, tok = null, detecting = false
+let pages = [], loadedUrl = "", current = 0, ocr = null, panels = null, focusIdx = -1, tok = null, detecting = false
 const stat = (m) => { $("stat").textContent = m }
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
 const frame = $("frame"), stage = $("stage"), img = $("img")
@@ -131,6 +132,7 @@ async function loadChapter() {
   if (!r.ok) { stat(`chapter: ${r.status} ${await r.text()}`); return }
   const d = await r.json()
   pages = d.pages || []
+  loadedUrl = u
   document.title = (d.title || "Manga OCR lab")
   $("pages").innerHTML = ""
   pages.forEach((p, i) => { const b = document.createElement("button"); b.textContent = i + 1; b.onclick = () => show(i); $("pages").appendChild(b) })
@@ -139,13 +141,39 @@ async function loadChapter() {
 }
 
 let pageLoaded = null
+// ── This page into the panel bench (/lab/panel-label.html): the picture and the browser's own
+// decoded pixels, which is what the detector reads here ───────────────────────────────────────
+function benchName() {
+  const m = loadedUrl.match(/\/manga\/([^/]+)\/chapter-([\d.]+?)(?:\.\d{5,})?\/?$/)
+  const series = m ? m[1].toLowerCase().replace(/[^a-z0-9-]/g, "") : "page"
+  return `${series}_c${m ? m[2] : 0}_p${current + 1}`
+}
+async function addToBench() {
+  const img = $("img"), nw = img.naturalWidth, nh = img.naturalHeight
+  if (!nw) return
+  const name = prompt("Name in the panel bench", benchName())
+  if (!name) return
+  const cv = document.createElement("canvas"); cv.width = nw; cv.height = nh
+  const g = cv.getContext("2d", {willReadFrequently: true}); g.drawImage(img, 0, 0)
+  const px = g.getImageData(0, 0, nw, nh).data
+  const body = new Uint8Array(8 + px.length)
+  new DataView(body.buffer).setUint32(0, nw, true); new DataView(body.buffer).setUint32(4, nh, true); body.set(px, 8)
+  stat("adding to the bench…")
+  const r = await fetch(`/lab/panels/add?u=${encodeURIComponent(pages[current])}&name=${encodeURIComponent(name)}`,
+    {method: "POST", headers: {"content-type": "application/octet-stream"}, body})
+  if (!r.ok) { stat(`bench: ${r.status} ${await r.text()}`); return }
+  const d = await r.json()
+  stat(`${d.replaced ? "replaced" : "added"} ${name} in the panel bench — label it at /lab/panel-label.html#${name}`)
+}
+$("bench").onclick = addToBench
+
 function show(i) {
   current = i; ocr = null; panels = null; focusIdx = -1; closeCard()
   for (const [k, b] of [...$("pages").children].entries()) { b.classList.toggle("on", k === i); if (k === i) b.scrollIntoView({inline: "center", block: "nearest"}) }
   clearBoxes(); $("pan").replaceChildren(); $("where").hidden = true
   pageLoaded = new Promise((res) => { img.onload = () => { fitPage(true); res() } })
   img.src = "/lab/manga/img?u=" + encodeURIComponent(pages[i])
-  $("detect").disabled = false; $("page").disabled = true; $("toggle").disabled = true
+  $("detect").disabled = false; $("bench").disabled = false; $("page").disabled = true; $("toggle").disabled = true
   frame.classList.remove("hide"); $("toggle").classList.remove("on")
   history.replaceState(null, "", "#p" + (i + 1))
   stat(`page ${i + 1} of ${pages.length} — press Detect`)

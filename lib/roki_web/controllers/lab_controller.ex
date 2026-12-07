@@ -283,6 +283,263 @@ defmodule RokiWeb.LabController do
 
   def manga_ocr(conn, _params), do: send_resp(conn, 400, "u= missing")
 
+  # ── The panel bench ──────────────────────────────────────────────────────────────────────
+  # Pages are `<name>.img` (the picture as fetched) + `<name>.rgba` (the browser's decoded pixels:
+  # u32 w, u32 h, RGBA — what the benchmark reads) under the bench directory, which sits on the
+  # /root bind mount so it survives a recreate; `pages.json` there says where each came from.
+  # The truths (the panels drawn by hand) are test data and go into the repo, test/panels/truth/.
+  # Signed-in accounts (the owner labels from a phone signed in as another account too).
+
+  @name_re ~r/^[a-z0-9][a-z0-9_.-]{0,79}$/
+
+  defp bench_dir, do: Application.get_env(:roki, :panel_bench, "/root/panel-bench")
+  defp bench_pages, do: Path.join(bench_dir(), "pages")
+  defp truth_dir, do: Path.join(File.cwd!(), "test/panels/truth")
+
+  defp manifest do
+    case File.read(Path.join(bench_dir(), "pages.json")) do
+      {:ok, json} -> Jason.decode!(json)
+      _ -> %{}
+    end
+  end
+
+  def panel_pages(conn, _params) do
+    with :ok <- signed_in(conn) do
+      counts =
+        case File.read(Path.join(File.cwd!(), "test/panels/truth.json")) do
+          {:ok, json} -> Jason.decode!(json)
+          _ -> %{}
+        end
+
+      known = manifest()
+
+      pages =
+        bench_pages()
+        |> File.ls!()
+        |> Enum.filter(&String.ends_with?(&1, ".img"))
+        |> Enum.map(&String.replace_suffix(&1, ".img", ""))
+        |> Enum.sort_by(&sort_key/1)
+        |> Enum.map(fn name ->
+          truth =
+            case File.read(Path.join(truth_dir(), name <> ".json")) do
+              {:ok, json} -> Jason.decode!(json)
+              _ -> nil
+            end
+
+          %{
+            name: name,
+            count: counts[name],
+            labelled: truth != nil,
+            panels: truth && length(truth["panels"] || []),
+            tags: (truth && truth["tags"]) || [],
+            src: get_in(known, [name, "src"])
+          }
+        end)
+
+      json(conn, %{pages: pages})
+    else
+      _ -> send_resp(conn, 403, "sign in first")
+    end
+  end
+
+  # kenja_3 < kenja_10 (the page number read as a number)
+  defp sort_key(name) do
+    case Regex.run(~r/^(.*?)(\d+)$/, name) do
+      [_, base, n] -> {base, String.to_integer(n)}
+      _ -> {name, 0}
+    end
+  end
+
+  def panel_img(conn, %{"name" => name}) do
+    path = Path.join(bench_pages(), name <> ".img")
+
+    with :ok <- signed_in(conn),
+         true <- Regex.match?(@name_re, name) || {:error, :name},
+         {:ok, body} <- File.read(path) do
+      type =
+        case body do
+          <<0x89, "PNG", _::binary>> -> "image/png"
+          <<"RIFF", _::32, "WEBP", _::binary>> -> "image/webp"
+          _ -> "image/jpeg"
+        end
+
+      conn
+      |> put_resp_content_type(type, nil)
+      |> put_resp_header("cache-control", "private, max-age=86400")
+      |> send_resp(200, body)
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
+      _ -> send_resp(conn, 404, "no such page")
+    end
+  end
+
+  def panel_truth(conn, %{"name" => name}) do
+    with :ok <- signed_in(conn),
+         true <- Regex.match?(@name_re, name) || {:error, :name},
+         {:ok, json} <- File.read(Path.join(truth_dir(), name <> ".json")) do
+      conn |> put_resp_content_type("application/json") |> send_resp(200, json)
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
+      _ -> send_resp(conn, 404, "not labelled yet")
+    end
+  end
+
+  def panel_truth_save(conn, %{"name" => name} = params) do
+    with :ok <- signed_in(conn),
+         true <- Regex.match?(@name_re, name) || {:error, :name},
+         true <- File.exists?(Path.join(bench_pages(), name <> ".img")) || {:error, :name},
+         {:ok, truth} <- clean_truth(params) do
+      File.mkdir_p!(truth_dir())
+      user = conn.assigns.phoenix_kit_current_user
+
+      truth =
+        Map.merge(truth, %{
+          "by" => user.username || user.email,
+          "at" => DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      File.write!(Path.join(truth_dir(), name <> ".json"), encode_truth(truth))
+      json(conn, %{ok: true, panels: length(truth["panels"])})
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
+      {:error, :name} -> send_resp(conn, 400, "no such page")
+      {:error, why} -> send_resp(conn, 400, why)
+    end
+  end
+
+  defp clean_truth(%{"w" => w, "h" => h, "panels" => panels} = params)
+       when is_number(w) and is_number(h) and w > 0 and h > 0 and is_list(panels) do
+    point = fn
+      [x, y] when is_number(x) and is_number(y) -> {:ok, [round(x), round(y)]}
+      _ -> :error
+    end
+
+    cleaned =
+      Enum.map(panels, fn
+        %{"pts" => pts} when is_list(pts) and length(pts) >= 3 ->
+          pts = Enum.map(pts, point)
+
+          if Enum.all?(pts, &match?({:ok, _}, &1)),
+            do: {:ok, %{"pts" => Enum.map(pts, &elem(&1, 1))}},
+            else: :error
+
+        _ ->
+          :error
+      end)
+
+    tags = for t <- List.wrap(params["tags"]), is_binary(t), t =~ ~r/^[a-z0-9-]{1,24}$/, do: t
+    note = if is_binary(params["note"]), do: String.slice(params["note"], 0, 500), else: nil
+
+    if Enum.all?(cleaned, &match?({:ok, _}, &1)) do
+      {:ok,
+       %{
+         "w" => round(w),
+         "h" => round(h),
+         "panels" => Enum.map(cleaned, &elem(&1, 1)),
+         "tags" => tags
+       }
+       |> then(&if(note && note != "", do: Map.put(&1, "note", note), else: &1))}
+    else
+      {:error, "a panel needs three points or more, each [x, y]"}
+    end
+  end
+
+  defp clean_truth(_), do: {:error, "w, h and panels wanted"}
+
+  # one panel a line, so a diff of a truth file reads panel by panel
+  defp encode_truth(truth) do
+    panels = Enum.map_join(truth["panels"], ",\n", fn p -> "    " <> Jason.encode!(p) end)
+
+    rest =
+      truth
+      |> Map.delete("panels")
+      |> Enum.sort()
+      |> Enum.map_join(",\n", fn {k, v} -> "  #{Jason.encode!(k)}: #{Jason.encode!(v)}" end)
+
+    "{\n" <> rest <> ",\n  \"panels\": [\n" <> panels <> "\n  ]\n}\n"
+  end
+
+  # A page of the OCR lab joins the bench: the picture from the page cache, the browser's decoded
+  # pixels from the request body (the detector in the browser reads those, and a JPEG decodes a
+  # little differently elsewhere), and where it came from in pages.json.
+  def panel_add(conn, %{"u" => url, "name" => name}) do
+    with :ok <- signed_in(conn),
+         true <- Regex.match?(@name_re, name) || {:error, :name},
+         true <- rawkuma?(url) || {:error, :host},
+         {:ok, rgba, conn} <- read_all(conn, []),
+         <<w::little-32, h::little-32, px::binary>> <- rgba,
+         true <- (w > 0 and h > 0 and byte_size(px) == w * h * 4) || {:error, :pixels},
+         {:ok, %{status: 200, body: picture}} <- fetch_page_image(url),
+         :ok <- not_in_bench(picture, name) do
+      File.mkdir_p!(bench_pages())
+      exists = File.exists?(Path.join(bench_pages(), name <> ".img"))
+      File.write!(Path.join(bench_pages(), name <> ".img"), picture)
+      File.write!(Path.join(bench_pages(), name <> ".rgba"), rgba)
+      user = conn.assigns.phoenix_kit_current_user
+
+      known =
+        Map.put(manifest(), name, %{
+          "src" => url,
+          "w" => w,
+          "h" => h,
+          "added" => DateTime.utc_now() |> DateTime.truncate(:second),
+          "by" => user.username || user.email
+        })
+
+      File.write!(Path.join(bench_dir(), "pages.json"), Jason.encode!(known, pretty: true))
+      json(conn, %{ok: true, name: name, replaced: exists})
+    else
+      {:error, :forbidden} ->
+        send_resp(conn, 403, "sign in first")
+
+      {:error, :name} ->
+        send_resp(conn, 400, "a name of letters, digits, - _ . only")
+
+      {:error, :host} ->
+        send_resp(conn, 400, "a rawkuma picture only")
+
+      {:error, :pixels} ->
+        send_resp(conn, 400, "the pixels do not match their size")
+
+      {:error, {:same, other}} ->
+        send_resp(conn, 409, "this picture is already in the bench as #{other}")
+
+      _ ->
+        send_resp(conn, 502, "could not add the page")
+    end
+  end
+
+  def panel_add(conn, _params), do: send_resp(conn, 400, "u= and name= wanted")
+
+  # the same picture under another name would count twice and could sit in both splits
+  defp not_in_bench(picture, name) do
+    sha = :crypto.hash(:sha256, picture)
+
+    case File.ls(bench_pages()) do
+      {:ok, files} ->
+        files
+        |> Enum.filter(&(String.ends_with?(&1, ".img") and &1 != name <> ".img"))
+        |> Enum.find(fn f ->
+          :crypto.hash(:sha256, File.read!(Path.join(bench_pages(), f))) == sha
+        end)
+        |> case do
+          nil -> :ok
+          f -> {:error, {:same, String.replace_suffix(f, ".img", "")}}
+        end
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp read_all(conn, acc) do
+    case Plug.Conn.read_body(conn, length: 64_000_000, read_length: 1_000_000) do
+      {:ok, chunk, conn} -> {:ok, IO.iodata_to_binary([acc, chunk]), conn}
+      {:more, chunk, conn} -> read_all(conn, [acc, chunk])
+      other -> other
+    end
+  end
+
   defp rawkuma?(url) when is_binary(url) do
     case URI.parse(url) do
       %URI{scheme: "https", host: host} when host in @rawkuma_hosts -> true

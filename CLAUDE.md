@@ -1139,7 +1139,18 @@ are one panel, kept in their whole shape (`restWhole`: no main-body trimming, wh
 balloons off). **The count benchmark cannot see this kind of fault** (p. 6 was "4 panels" before and
 after): compare `pd_dump.mjs` output with the option on and off — only pp. 6 and 10 changed.
 `.rgba`. With pp. 42, ch. 2 pp. 2, 4, 6 and 10 and the ch. 2 building page in the set: exact
-24/38, within ±1 34/38, mean error 0.53. Tried and left off (still there behind options): a smaller dilation, steeper
+24/38, within ±1 34/38, mean error 0.53.
+
+**The panel bench** (2026-12-07; the plan is `dev_docs/panel-detection-plan.md`, the how-to
+`test/panels/README.md`): the pages live in `/root/panel-bench/pages` (bind mount; raws, never in
+the repo), the hand-drawn truths — polygons in reading order, with tags — in
+`test/panels/truth/<name>.json` (in the repo). Pages join from the OCR lab's **+ Bench** button
+(`POST /lab/panels/add`: the picture from the page cache, the browser's decoded pixels from the
+body, a picture already there under another name refused) and are labelled at
+`/lab/panel-label.html` (the detector's panels as a draft; `LabController.panel_*`, signed-in
+accounts; saving writes the truth file). `node test/panels/pd_eval.mjs` scores shapes (IoU ≥ 0.75,
+page-correct, by tag and series; `PD_OUT`/`PD_BASE` for before/after); `pd_bench.mjs` is the old
+count score. Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank
