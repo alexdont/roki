@@ -35,7 +35,7 @@ const $ = (id) => document.getElementById(id)
 const params = new URLSearchParams(location.search)
 const SAMPLES = [
   ["h264-eac3", "H.264 + E-AC-3 5.1"], ["h264-ac3", "H.264 + AC-3 5.1"], ["h264-dts", "H.264 + DTS 5.1"],
-  ["hevc-eac3", "HEVC + E-AC-3 5.1"], ["h264-truehd", "H.264 + TrueHD 5.1"], ["h264-flac", "H.264 + FLAC"], ["h264-aac", "H.264 + AAC"],
+  ["hevc-eac3", "HEVC 720p + E-AC-3 5.1"], ["hevc-1080-aac", "HEVC 1080p + AAC"], ["h264-truehd", "H.264 + TrueHD 5.1"], ["h264-flac", "H.264 + FLAC"], ["h264-aac", "H.264 + AAC"],
 ]
 // What this media engine takes in MP4, as it says itself — the device player copies these.
 const MS = window.ManagedMediaSource || window.MediaSource
@@ -45,8 +45,12 @@ const probes = [
   ["FLAC", 'audio/mp4; codecs="flac"'], ["AAC", 'audio/mp4; codecs="mp4a.40.2"'], ["Opus", 'audio/mp4; codecs="opus"'],
   ["HEVC", 'video/mp4; codecs="hvc1.1.6.L120.B0"'], ["HEVC 10-bit", 'video/mp4; codecs="hvc1.2.4.L153.B0"'], ["AV1", 'video/mp4; codecs="av01.0.08M.08"'],
 ]
+// HEVC without the engine's help: decoded in WebAssembly and re-encoded to H.264 here — the same
+// rule the site's pages use to offer it (app.js deviceCaps): a desktop with four cores and WebCodecs.
+const wasmHevc = (() => { try { if (localStorage.getItem("roki:hevcwasm") === "off") return "off (roki:hevcwasm)" } catch (e) {}; const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); return !mobile && (navigator.hardwareConcurrency || 0) >= 4 && typeof VideoEncoder !== "undefined" && typeof VideoDecoder !== "undefined" ? `viable (${navigator.hardwareConcurrency} cores)` : "not viable here" })()
 $("caps").innerHTML = `<tr><td colspan=2>${window.ManagedMediaSource ? "ManagedMediaSource" : "MediaSource"} · ${navigator.userAgent.replace(/^Mozilla\/5\.0 /, "").slice(0, 90)}</td></tr>` +
-  probes.map(([n, t]) => `<tr><td>${n}</td><td class="${sup(t) ? "ok" : "no"}">${sup(t) ? "✓ copied" : "✗ decoded here"}</td></tr>`).join("")
+  probes.map(([n, t]) => `<tr><td>${n}</td><td class="${sup(t) ? "ok" : "no"}">${sup(t) ? "✓ copied" : "✗ decoded here"}</td></tr>`).join("") +
+  `<tr><td>HEVC in WebAssembly → H.264</td><td class="${/viable \(/.test(wasmHevc) ? "ok" : "no"}">${wasmHevc}</td></tr>`
 
 const log = (m) => { $("log").textContent += m + "\n"; $("log").scrollTop = 1e9 }
 let ctl = null, timer = null
