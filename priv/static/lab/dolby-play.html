@@ -116,6 +116,10 @@ async function runAll() {
       frames: q.totalVideoFrames || 0, dropped: q.droppedVideoFrames || 0, fetched_mb: s ? +(s.bytes / 1e6).toFixed(1) : null,
       error: v.error ? v.error.message || String(v.error.code) : (logText.match(/FAIL .*/) || [null])[0],
       ready: v.readyState, size: `${v.videoWidth}×${v.videoHeight}`,
+      // For a sample that never showed a frame: how far the read and the conversion got, and the
+      // player's last words (the laptop's DTS stopped at 1.6 MB with nothing said, 2026-12-07).
+      processed_s: s ? +(s.processed || 0).toFixed(1) : null, written_mb: s ? +(s.written / 1e6).toFixed(1) : null,
+      log_tail: logText.split("\n").filter(Boolean).slice(-6).map((l) => l.slice(0, 160)),
     })
     if (ctl) { try { ctl.stop() } catch (e) {} ctl = null }
     clearInterval(timer)
