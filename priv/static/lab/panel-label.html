@@ -114,11 +114,12 @@ let draft = false, dirty = false
 let sel = new Set(), selPt = null     // selected panels (indexes), selected point [panel, point]
 let mode = "edit", zoom = "fit"
 let undo = [], redo = []
+let loading = false, openSeq = 0        // nothing is edited or saved while a page loads
 let temp = null                       // the shape being drawn: rect / poly / split / order state
 
 const stat = (t) => { $("stat").textContent = t }
 const snap = () => JSON.stringify({panels, tags: [...tags], note})
-const push = () => { undo.push(snap()); if (undo.length > 200) undo.shift(); redo = []; setDirty(true) }
+const push = () => { if (loading) throw new Error("loading"); undo.push(snap()); if (undo.length > 200) undo.shift(); redo = []; setDirty(true) }
 const restore = (s) => { const d = JSON.parse(s); panels = d.panels; tags = new Set(d.tags); note = d.note; sel.clear(); selPt = null; drawTags(); draw() }
 function setDirty(v) { dirty = v; $("bSave").classList.toggle("dirty", v); $("bSave").textContent = v ? "Save •" : "Save" }
 
@@ -247,6 +248,8 @@ function fit() {
   draw()
 }
 addEventListener("resize", fit)
+addEventListener("error", (ev) => { if (ev.message && ev.message.includes("loading")) { ev.preventDefault(); stat("still loading the page — wait for it") } })
+addEventListener("unhandledrejection", (ev) => { if (String(ev.reason).includes("loading")) { ev.preventDefault(); stat("still loading the page — wait for it") } })
 
 // ── pointer ────────────────────────────────────────────────────────────────────────────────────
 function at(ev) {
@@ -413,15 +416,19 @@ async function detect() {
 
 async function open(name, push = true) {
   if (dirty && !confirm("This page has changes that are not saved. Leave it?")) return
+  const seq = ++openSeq
+  loading = true; panels = []; ov.innerHTML = ""
   cur = name; sel.clear(); selPt = null; temp = null; undo = []; redo = []
   if (push) history.replaceState(null, "", "#" + encodeURIComponent(name))
   $("title").textContent = name
   stat("loading " + name + "…")
   img.src = "/lab/panels/img/" + encodeURIComponent(name)
   await img.decode()
+  if (seq !== openSeq) return
   w = img.naturalWidth; h = img.naturalHeight
   const known = pages.find((q) => q.name === name)
   const r = known && known.labelled ? await fetch("/lab/panels/truth/" + encodeURIComponent(name)) : null
+  if (seq !== openSeq) return
   if (r && r.ok) {
     const t = await r.json()
     panels = t.panels; tags = new Set(t.tags || []); note = t.note || ""; draft = false
@@ -429,13 +436,17 @@ async function open(name, push = true) {
     else stat(`${name}: saved truth, ${panels.length} panels`)
   } else {
     panels = await detect(); tags = new Set(); note = ""; draft = true
+    if (seq !== openSeq) return
     stat(`${name}: detector draft, ${panels.length} panels — correct it and save`)
   }
+  loading = false
   setDirty(false); drawTags(); fit(); drawList(); setMode("edit", true)
   document.querySelector("#list .cur")?.scrollIntoView({block: "nearest"})
 }
 
 async function save() {
+  if (loading) { stat("still loading the page — wait for it"); return false }
+  if (w !== img.naturalWidth || h !== img.naturalHeight) { stat("the picture and the panels disagree on the size — reload the page"); return false }
   note = $("note").value
   const body = {w, h, panels, tags: [...tags], note}
   const r = await fetch("/lab/panels/truth/" + encodeURIComponent(cur), {

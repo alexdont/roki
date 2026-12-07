@@ -45,7 +45,7 @@ function iou(a, b) {
   for (let k = 0; k < a.length; k++) { if (a[k] & b[k]) i++; if (a[k] | b[k]) u++ }
   return u ? i / u : 0
 }
-const seriesOf = (name) => name.replace(/[_-]?(c\d[\d.]*_)?p?\d+$/, "").replace(/\d+$/, "") || name
+const seriesOf = (name) => name.split("_")[0].replace(/\d+$/, "") || name
 
 const names = (existsSync(TRUTH) ? readdirSync(TRUTH) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5))
   .filter((n) => !only.length || only.includes(n)).sort()
