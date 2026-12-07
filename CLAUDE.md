@@ -822,9 +822,10 @@ a stall, the three-cluster read on a link at the file's own bitrate. Why three: 
 `CueClusterPosition` (never `CueRelativePosition`/`CueBlockNumber`), parses whole clusters, and for
 a track without cue points (the audio) retries "from the lookup entry preceding the clusters we just
 scanned" when the cue's cluster has no match — so the previous cluster and the one between are read
-for the audio's sake. Fewer bytes per seek is upstream work (an issue drafted for mediabunny, to be
-filed with the owner's consent) or a spliced input in roki (header + a cluster rewritten from the
-keyframe); neither done yet.
+for the audio's sake. Fewer bytes per seek is upstream work — filed as
+<https://github.com/Vanilagy/mediabunny/issues/695> (2026-12-07: use `CueRelativePosition`, parse
+clusters incrementally, no backward retry for all-key tracks) — or a spliced input in roki (header +
+a cluster rewritten from the keyframe), not done.
 
 ## The device player's start, benchmarked (2026-12-06)
 `test/e2e/player_start_bench.js` (Chromium, `/lab/local.html`, a 150 MB test film from a range
