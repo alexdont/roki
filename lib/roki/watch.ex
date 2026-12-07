@@ -1520,6 +1520,30 @@ defmodule Roki.Watch do
     end
   end
 
+  defp search_sources(%{type: "tv"} = t, season, episode, uuid) do
+    [primary | alternates] = t.search.search
+    q = Sources.episode_query(Sources.query_title(primary), season, episode)
+    torrentio = t.imdb_id && {:series, t.imdb_id, season, episode}
+
+    with {:ok, found} <- search(q, torrentio) do
+      extra =
+        Enum.flat_map(
+          alternates,
+          &extra_sources(Sources.episode_query(Sources.query_title(&1), season, episode))
+        )
+
+      # Numbered the way its parts are (see `scene_numbering/4`): searched as well.
+      scene = scene_sources(t, primary, season, episode, uuid)
+
+      packs =
+        if length(found) + length(extra) + length(scene) < @few_sources,
+          do: season_packs(primary, season),
+          else: []
+
+      {:ok, %{query: q, sources: finish(found ++ extra ++ scene ++ packs, t, :tv)}}
+    end
+  end
+
   # Read as anime (laev 0.1.57): an untagged release is the Japanese original, a dub or a
   # dual-audio one is ranked for the language wanted — the "dub" searches' general-tracker
   # results included, which laev would otherwise take for a film's.
@@ -1547,30 +1571,6 @@ defmodule Roki.Watch do
     :ok
   rescue
     _ -> :ok
-  end
-
-  defp search_sources(%{type: "tv"} = t, season, episode, uuid) do
-    [primary | alternates] = t.search.search
-    q = Sources.episode_query(Sources.query_title(primary), season, episode)
-    torrentio = t.imdb_id && {:series, t.imdb_id, season, episode}
-
-    with {:ok, found} <- search(q, torrentio) do
-      extra =
-        Enum.flat_map(
-          alternates,
-          &extra_sources(Sources.episode_query(Sources.query_title(&1), season, episode))
-        )
-
-      # Numbered the way its parts are (see `scene_numbering/4`): searched as well.
-      scene = scene_sources(t, primary, season, episode, uuid)
-
-      packs =
-        if length(found) + length(extra) + length(scene) < @few_sources,
-          do: season_packs(primary, season),
-          else: []
-
-      {:ok, %{query: q, sources: finish(found ++ extra ++ scene ++ packs, t, :tv)}}
-    end
   end
 
   # A text search for an anime brings back whatever names a word of it ("Ken to Maou no
