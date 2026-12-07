@@ -1088,7 +1088,10 @@ against another panel or the page — Kenja no Mago p. 9's top-right panel under
 small mostly-blank shapes and shapes mostly inside a bigger panel's box read with their
 neighbour (`absorbSmall`, `absorbOverlap`), and a page read as one big panel is read again
 with stricter ink, no dilation and frame-line breaks closed along lines (`escalate`; Berserk's
-4–6 px gutters). Tried and left off (still there behind options): a smaller dilation, steeper
+4–6 px gutters), and a thin blank band closed at both ends by ink or the cropped page edge,
+with no flood along it and spanning under 80% of the cut, is a drawn thing, not a gutter
+(`bandEnds`: p. 42's first panel was cut down a white pillar and again down a wall edge). With
+p. 42 in the set: exact 18/33, within ±1 29/33, mean error 0.64. Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank

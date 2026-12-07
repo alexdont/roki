@@ -70,7 +70,8 @@ export const DEFAULTS = {
   absorbSmall: true, absorbSmallArea: 0.03, // a small, mostly blank shape is a balloon, not a panel
   absorbOverlap: 0.85,                      // a shape mostly inside a bigger panel's box reads with it
   cornerRect: true, cornerSoft: true,       // a corner panel bounded by an L of gutter
-  escalate: true, escalateAbove: 0.7        // a page read as one big panel is read again, strictly
+  escalate: true, escalateAbove: 0.7,       // a page read as one big panel is read again, strictly
+  bandEnds: true                            // a thin blank band closed at both ends is drawn, not a gutter
 };
 
 export function detectFromPixels(px, W, H, scale, direction = "rtl", debug = false, opts = {}) {
@@ -143,39 +144,66 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
   // is exactly that; a gutter crossed by a row is a light gap between runs only 2–3 px long, left
   // alone. With it the dilation can be 0.
   if (opts && opts.lineClose) {
-    const gap = opts.lineGap || 4, len = opts.lineLen || Math.max(12, Math.round(W / 45)), thick = opts.lineThick || 4;
-    const filled = new Uint8Array(ink);
-    // thin across: the run is a line, not the edge of a block of art (a gutter crossed by a
-    // column has art on both sides, and must stay open)
-    const thin = (i, across) => {
-      let t = 1;
-      for (let d = 1; d <= thick && i - d * across >= 0 && ink[i - d * across]; d++) t++;
-      for (let d = 1; d <= thick && i + d * across < ink.length && ink[i + d * across]; d++) t++;
-      return t <= thick;
-    };
-    const closeLine = (start, step, across, count) => {
-      let runStart = -1, runLen = 0, lastRunEnd = -1, lastRunLen = 0;
-      for (let k = 0; k <= count; k++) {
-        const on = k < count && ink[start + k * step] === 1;
-        if (on) { if (runStart < 0) runStart = k; runLen = k - runStart + 1; }
-        else if (runStart >= 0) {
-          if (runLen >= len && lastRunLen >= len && runStart - lastRunEnd - 1 <= gap &&
-              thin(start + lastRunEnd * step, across) && thin(start + runStart * step, across) &&
-              thin(start + Math.round((lastRunEnd + runStart) / 2 - gap) * step, across)) {
-            for (let j = lastRunEnd + 1; j < runStart; j++) filled[start + j * step] = 1;
-          }
-          lastRunEnd = runStart + runLen - 1; lastRunLen = runLen; runStart = -1; runLen = 0;
-        }
-      }
-    };
-    for (let y = 0; y < H; y++) closeLine(y * W, 1, W, W);
-    for (let x = 0; x < W; x++) closeLine(x, W, 1, H);
-    ink = filled;
+    ink = closeLineGaps(ink, W, H, opts.lineGap || 4, opts.lineLen || Math.max(12, Math.round(W / 45)), opts.lineThick || 4);
   }
   ink = r > 0 ? dilate(ink, W, H, r) : ink;
 
   // 3 + 4. flood the gutter in from the page border, label the regions it leaves
-  let { gutter, label, regions } = floodAndLabel(ink, W, H, N);
+  let gutter = flood(ink, W, H, N);
+  // (O) Art poking out through a panel's border leaves a gap in the ruled line (Kenja no Mago
+  // p. 42: a white pillar runs up through the top border), and the flood comes in through it
+  // and down the white inside, cutting the panel in two. Close every gap of up to `neckGap` px
+  // in a long thin line and flood again; what the closing sealed off is kept sealed only where
+  // it is a dead end — a corridor the open flood reached from one place. A real gutter between
+  // two panels that the closing shut at both ends is reached from two places, and is opened again.
+  if (opts && opts.neck && !bgDark) {
+    const closed = dilate(closeLineGaps(inkRaw, W, H, opts.neckGap || Math.round(W / 40), Math.max(12, Math.round(W / 45)), 4), W, H, r);
+    const gClosed = flood(closed, W, H, N);
+    const sealed = new Uint8Array(N);
+    let sealedN = 0;
+    for (let i = 0; i < N; i++) if (gutter[i] && !gClosed[i]) { sealed[i] = 1; sealedN++; }
+    if (sealedN) {
+      const comp = new Int32Array(N), stack = new Int32Array(N);
+      let ids = 0, reopened = 0, kept = 0;
+      for (let st = 0; st < N; st++) {
+        if (!sealed[st] || comp[st]) continue;
+        const id = ++ids; const px = [];
+        comp[st] = id; stack[0] = st; let sp = 1;
+        while (sp > 0) {
+          const i = stack[--sp]; px.push(i);
+          const x = i % W;
+          if (x > 0 && sealed[i - 1] && !comp[i - 1]) { comp[i - 1] = id; stack[sp++] = i - 1; }
+          if (x < W - 1 && sealed[i + 1] && !comp[i + 1]) { comp[i + 1] = id; stack[sp++] = i + 1; }
+          if (i >= W && sealed[i - W] && !comp[i - W]) { comp[i - W] = id; stack[sp++] = i - W; }
+          if (i < N - W && sealed[i + W] && !comp[i + W]) { comp[i + W] = id; stack[sp++] = i + W; }
+        }
+        // entrances: clusters of this component's pixels touching the closed flood (8-connected)
+        const touch = new Set();
+        for (const i of px) {
+          const x = i % W;
+          if ((x > 0 && gClosed[i - 1]) || (x < W - 1 && gClosed[i + 1]) || (i >= W && gClosed[i - W]) || (i < N - W && gClosed[i + W])) touch.add(i);
+        }
+        let entrances = 0; const seen = new Set();
+        for (const t of touch) {
+          if (seen.has(t)) continue;
+          entrances++; const q = [t]; seen.add(t);
+          while (q.length) {
+            const i = q.pop(); const x = i % W, y = (i / W) | 0;
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+              const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+              const j = yy * W + xx; if (touch.has(j) && !seen.has(j)) { seen.add(j); q.push(j); }
+            }
+          }
+        }
+        const big = px.length > 0.02 * N;
+        if (entrances >= 2 || big || entrances === 0) { for (const i of px) gClosed[i] = 1; reopened++; } else kept++;
+        if (opts.trace && px.length > 0.0005 * N) console.log(`  neck: sealed area ${(px.length / N * 100).toFixed(2)}% entrances ${entrances}${big ? " big" : ""} → ${entrances >= 2 || big || entrances === 0 ? "opened again" : "kept sealed"}`);
+      }
+      if (kept) { gutter = gClosed; ink = closed; }
+      if (opts.trace) console.log(`  neck: ${ids} sealed area(s), ${kept} kept sealed, ${reopened} opened again`);
+    }
+  }
+  let { label, regions } = labelRegions(gutter, W, H, N);
 
   // 5. split regions that art / SFX bridged across a gutter
   const geo = { W, H, label, paper, inkRaw, inkD: ink, halo: r, lum, bgDark, opts };
@@ -206,7 +234,7 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
       }
     }
     if (used.length) {
-      ({ gutter, label, regions } = floodAndLabel(ink, W, H, N));
+      gutter = flood(ink, W, H, N); ({ label, regions } = labelRegions(gutter, W, H, N));
       geo.label = label; geo.inkD = ink;
       if (opts.trace) console.log(`  reclaim: ${used.length} leaked frame(s) closed →`, used.map((q) => q.pts.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`).join(" ")).join(" | "), `; now ${regions.length} regions`);
     }
@@ -386,6 +414,24 @@ function inside(geo, g, x, y) {
 function splitRegion(geo, g, minPanelPx, depth, out) {
   const cut = depth < MAX_SPLIT_DEPTH && findCut(geo, g, minPanelPx);
   if (!cut) { out.push(g); return; }
+  // (P) A ruled blank band that is closed by an unbroken frame line at both ends (the page's
+  // edge counting as one where the scan is cropped to the frame) is something drawn inside
+  // the panel — a white pillar between two lines on Kenja no Mago p. 42 read as a thin gutter
+  // and cut the panel in two. A real gutter breaks the frame where it meets it.
+  if (!cut.rect && geo.opts && geo.opts.ruledEnds && cut.open < FRAMED_OPEN && framedEnds(geo, g, cut, true) === 2) {
+    if (geo.opts.trace) console.log(`  cut refused: ruled band framed at both ends (${cut.ax},${cut.ay})→(${cut.bx},${cut.by}) open ${cut.open.toFixed(2)}`);
+    out.push(g); return;
+  }
+  // (Q) ...and a thin blank band that ends against ink at both ends (or at the page's edge on
+  // one, where the scan is cropped to the frame) is a drawn thing too — the pillar's foot
+  // stands on the counter. A gutter opens out where it ends.
+  // (a gutter that art crosses near both ends has flood along it, and spans the cut; the drawn
+  // band has no flood and spans part of it)
+  if (!cut.rect && geo.opts && geo.opts.bandEnds && cut.open < BAND_OPEN_MAX && bandClosed(geo, g, cut) && bandClosed.last.band < BAND_SPAN_MAX * bandClosed.last.len) {
+    if (geo.opts.trace) console.log(`  cut refused: thin band closed at both ends (${cut.ax},${cut.ay})→(${cut.bx},${cut.by}) open ${cut.open.toFixed(2)}`);
+    out.push(g); return;
+  }
+  if (geo.opts && geo.opts.trace) console.log(`  cut: region ${g.minX},${g.minY}-${g.maxX},${g.maxY} ${cut.rect ? `rect ${JSON.stringify(cut.rect)}` : `(${cut.ax},${cut.ay})→(${cut.bx},${cut.by})`} score ${cut.score.toFixed(2)} open ${cut.open.toFixed(2)}${cut.rect ? "" : ` band ${JSON.stringify(bandInfo(geo, g, cut))}`}`);
   if (cut.rect) {
     const halves = [true, false].map((keep) =>
       measure(geo, { id: g.id, rects: [...(g.rects || []), { ...cut.rect, keep }], cuts: g.cuts, quads: g.quads }, g));
@@ -749,7 +795,7 @@ const FRAME_PROBE = 8;          // px around where the cut leaves the piece
 // gutter's width); a cut through one panel crosses that panel's own,
 // unbroken top / bottom line. Checked near each end, where the cut
 // leaves the piece.
-function framedEnds(geo, g, c) {
+function framedEnds(geo, g, c, borderCounts = false) {
   const { W, H, lum } = geo;
   const lx = c.bx - c.ax, ly = c.by - c.ay, ll = Math.hypot(lx, ly) || 1;
   const ux = lx / ll, uy = ly / ll, nx = -uy, ny = ux;
@@ -776,12 +822,60 @@ function framedEnds(geo, g, c) {
   if (first < 0) return 0;
   let ends = 0;
   for (const [from, dir] of [[first, 1], [last, -1]]) {
+    // a page cropped to its frame: the border stands for the frame line
+    if (borderCounts) {
+      const x = c.ax + ux * from, y = c.ay + uy * from;
+      if (x <= 2 || y <= 2 || x >= W - 3 || y >= H - 3) { ends++; continue; }
+    }
     for (let k = -FRAME_PROBE; k <= FRAME_PROBE; k++) {
       if (across(from + dir * k)) { ends++; break; }
     }
   }
   return ends;
 }
+
+// The thin blank band along a cut (samples `thinGutter` accepts, inside the piece): where it
+// begins and ends, and whether each end is closed — ink of the piece right beyond it, or the
+// page's border.
+const BAND_BORDER = 16;    // px: a band ending this close to the page's edge is closed by it
+const BAND_OPEN_MAX = 0.15; // a drawn band has (nearly) no flood along it
+const BAND_SPAN_MAX = 0.8;  // ...and spans less of the cut than a gutter between two panels
+function bandClosed(geo, g, c) {
+  const { W, H } = geo;
+  const lx = c.bx - c.ax, ly = c.by - c.ay, ll = Math.hypot(lx, ly) || 1;
+  const ux = lx / ll, uy = ly / ll, nx = -uy, ny = ux;
+  const kinds = [];
+  for (let t = 0; t <= ll; t += 2) {
+    const x = c.ax + ux * t, y = c.ay + uy * t, xi = Math.round(x), yi = Math.round(y);
+    if (xi < 0 || yi < 0 || xi >= W || yi >= H || !inside(geo, g, xi, yi)) { kinds.push(0); continue; }
+    if (thinGutter(geo, x, y, nx, ny)) kinds.push(1);
+    else kinds.push(geo.inkRaw[yi * W + xi] ? 2 : 3);
+  }
+  // the band: the longest run of thin samples, gaps of up to two samples allowed (a balloon's
+  // blank inside gives scattered thin samples too, and must not stretch the band into it)
+  let first = -1, last = -1, runStart = -1, runLast = -1;
+  kinds.forEach((k, i) => {
+    if (k === 1) {
+      if (runStart < 0 || i - runLast > 3) { runStart = i; }
+      runLast = i;
+      if (runLast - runStart > last - first) { first = runStart; last = runLast; }
+    }
+  });
+  const band = first < 0 ? 0 : last - first + 1;
+  bandClosed.last = { first: first * 2, last: last * 2, band: band * 2, len: Math.round(ll), kinds: kinds.join("") };
+  if (first < 0 || band * 2 < 0.3 * ll) return false;
+  const closed = (end, dir) => {
+    const x = c.ax + ux * end * 2, y = c.ay + uy * end * 2;
+    const near = BAND_BORDER;
+    if (x <= near || y <= near || x >= W - 1 - near || y >= H - 1 - near) return true; // the page's border (a cropped scan)
+    let ink = 0, n = 0;
+    for (let k = 1; k <= 8 && n < 6; k++) { const i = end + dir * k; if (i < 0 || i >= kinds.length) break; if (kinds[i] === 0) continue; n++; if (kinds[i] === 2) ink++; }
+    return n >= 3 && ink >= 0.6 * n;
+  };
+  return closed(first, -1) && closed(last, 1);
+}
+
+function bandInfo(geo, g, c) { const r = bandClosed(geo, g, c); return { closed: r, ...bandClosed.last }; }
 
 function ruledRun(geo, c) {
   return ruledStats(geo, c).run;
@@ -2169,7 +2263,7 @@ function group(panels, span) {
 
 // The gutter flood from the page border (4-connected, through non-ink), and the connected
 // non-gutter regions it leaves (bbox + area).
-function floodAndLabel(ink, W, H, N) {
+function flood(ink, W, H, N) {
   const gutter = new Uint8Array(N);
   const stack = new Int32Array(N);
   let sp = 0;
@@ -2184,6 +2278,12 @@ function floodAndLabel(ink, W, H, N) {
     if (i >= W) seed(i - W);
     if (i < N - W) seed(i + W);
   }
+  return gutter;
+}
+
+function labelRegions(gutter, W, H, N) {
+  const stack = new Int32Array(N);
+  let sp = 0;
   const label = new Int32Array(N);
   const regions = [];
   for (let start = 0; start < N; start++) {
@@ -2204,5 +2304,35 @@ function floodAndLabel(ink, W, H, N) {
     }
     regions.push({ id, cuts: [], minX, minY, maxX, maxY, area });
   }
-  return { gutter, label, regions };
+  return { label, regions };
+}
+
+// Along every row and every column, a gap of up to `gap` px between two dark runs each at
+// least `len` px long and no thicker than `thick` across is filled: a break in a ruled line.
+function closeLineGaps(ink, W, H, gap, len, thick) {
+  const filled = new Uint8Array(ink);
+  const thin = (i, across) => {
+    let t = 1;
+    for (let d = 1; d <= thick && i - d * across >= 0 && ink[i - d * across]; d++) t++;
+    for (let d = 1; d <= thick && i + d * across < ink.length && ink[i + d * across]; d++) t++;
+    return t <= thick;
+  };
+  const closeLine = (start, step, across, count) => {
+    let runStart = -1, runLen = 0, lastRunEnd = -1, lastRunLen = 0;
+    for (let k = 0; k <= count; k++) {
+      const on = k < count && ink[start + k * step] === 1;
+      if (on) { if (runStart < 0) runStart = k; runLen = k - runStart + 1; }
+      else if (runStart >= 0) {
+        if (runLen >= len && lastRunLen >= len && runStart - lastRunEnd - 1 <= gap &&
+            thin(start + lastRunEnd * step, across) && thin(start + runStart * step, across) &&
+            thin(start + Math.round((lastRunEnd + runStart) / 2 - gap) * step, across)) {
+          for (let j = lastRunEnd + 1; j < runStart; j++) filled[start + j * step] = 1;
+        }
+        lastRunEnd = runStart + runLen - 1; lastRunLen = runLen; runStart = -1; runLen = 0;
+      }
+    }
+  };
+  for (let y = 0; y < H; y++) closeLine(y * W, 1, W, W);
+  for (let x = 0; x < W; x++) closeLine(x, W, 1, H);
+  return filled;
 }
