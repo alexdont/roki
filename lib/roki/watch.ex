@@ -1488,8 +1488,17 @@ defmodule Roki.Watch do
       # Dubs are often posted only under "<title> dub" / "dual audio": asked beside the search.
       dubs = Task.async(fn -> dub_sources(name) end)
 
+      key = {:sources, t.type, t.id, season, episode}
+      arrange = &arrange_anime(&1, t, season, episode == local && name)
+
+      # Laev 0.1.59: the search answers with what the quick sites have (Torrentio, apibay) and
+      # hands the slow ones' releases (Nyaa, 8–16 s on a 504) to `on_late`, which lays them into
+      # the shared list for the next look; six seconds is the most any site gets.
       {:ok, found, _scope} =
         Sources.anime_episode_search(name, local,
+          backend_timeout: 6_000,
+          early_ms: 1_200,
+          on_late: fn late -> late_sources(key, name, arrange.(late)) end,
           anidb_id: Laev.AnimeMap.anidb(mal),
           kitsu_id: Laev.AnimeMap.kitsu_id(mal),
           # laev reads the season wanted from the entry's name ("2nd Season"); "Cyberpunk:
@@ -1505,18 +1514,39 @@ defmodule Roki.Watch do
       dubbed = Task.yield(dubs, 8_000) || Task.shutdown(dubs, :brutal_kill)
       dubbed = with({:ok, list} <- dubbed, do: list, else: (_ -> []))
 
-      sources =
-        (found ++ dubbed)
-        |> Enum.uniq_by(& &1.hash)
-        |> Enum.filter(&anime_release_ok?(&1, t, season, episode == local && name))
-
-      # Read as anime (laev 0.1.57): an untagged release is the Japanese original, a dub or a
-      # dual-audio one is ranked for the language wanted — the "dub" searches' general-tracker
-      # results included, which laev would otherwise take for a film's.
-      {:ok, %{query: name, sources: Sources.rank(sources, anime: true)}}
+      {:ok, %{query: name, sources: arrange.(found ++ dubbed)}}
     else
       search_sources(%{t | anime?: false}, season, episode, uuid)
     end
+  end
+
+  # Read as anime (laev 0.1.57): an untagged release is the Japanese original, a dub or a
+  # dual-audio one is ranked for the language wanted — the "dub" searches' general-tracker
+  # results included, which laev would otherwise take for a film's.
+  defp arrange_anime(list, t, season, name) do
+    list
+    |> Enum.uniq_by(& &1.hash)
+    |> Enum.filter(&anime_release_ok?(&1, t, season, name))
+    |> Sources.rank(anime: true)
+  end
+
+  # Releases a slow indexer sent after the search had answered: into the shared ten-minute list,
+  # ranked again with what is there, so the next round (or the next person) has them.
+  defp late_sources(_key, _name, []), do: :ok
+
+  defp late_sources(key, name, late) do
+    case TTLCache.peek(key) do
+      {:ok, %{sources: have} = found} ->
+        merged = (have ++ late) |> Enum.uniq_by(& &1.hash) |> Sources.rank(anime: true)
+        TTLCache.put(key, @sources_ttl, {:ok, %{found | sources: merged}})
+
+      _ ->
+        TTLCache.put(key, @sources_ttl, {:ok, %{query: name, sources: late}})
+    end
+
+    :ok
+  rescue
+    _ -> :ok
   end
 
   defp search_sources(%{type: "tv"} = t, season, episode, uuid) do

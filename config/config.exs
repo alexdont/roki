@@ -274,6 +274,11 @@ config :roki, Oban,
      ]}
   ]
 
+# Laev's quiet file logger is for its terminal app: it removes every log handler in the VM (this
+# server's included — it did, for weeks, until 0.1.59 learned to tell a host from the CLI). Said
+# outright, whatever laev's own detection concludes.
+config :laev, quiet_logger: false
+
 import_config "#{config_env()}.exs"
 
 # PhoenixKit — what to call the admin area

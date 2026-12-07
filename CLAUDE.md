@@ -214,7 +214,7 @@ the app is serving. `forksight-dev` hit exactly this.
 
 ## Laev (optional per-user connection)
 
-`laev` (hex, 0.1.54 since 2026-11-06; 0.1.47 relaxed its Elixir requirement to 1.19, so it compiles here without the warning) is a dependency. `Roki.Laev` runs everything inside a per-user
+`laev` (hex, 0.1.59 since 2026-12-07; 0.1.47 relaxed its Elixir requirement to 1.19, so it compiles here without the warning) is a dependency. `Roki.Laev` runs everything inside a per-user
 `Laev.Scope` rooted at `<home>/laev-users/<user uuid>` (`/root/laev-users` = `data/roki-ee/root/`
 on the host). An account starts **not connected**; the home page (`RokiWeb.HomeLive`) lets a user
 paste their own laev key, which laev saves in that directory (`config`, mode 600) — there is no
@@ -700,13 +700,17 @@ stays on the sources page with a message and the list.
 **Hedged finding (2026-11-06).** When a release is being found to start playing (`quick?` in `Resolver.probe_page`), the page is raced through `Laev.Hedge.run/3` (what laev's `resolve_best` is built on since 0.1.55; roki's `hedged/4` is the adapter that asks each release with its own numbering and settles the answers into the page, `await_hedged/6` the wait): browser-ready releases (1080p, not heavy) first, one at a time, a second beside it only if the first has not answered in 2.5 s, three at most, the first that plays wins; the rest go back to "Load more" ("not needed"). Each release is still asked with its own numbering and checked (`scene_retry`, re-encode) in the probe roki passes. A list to choose from (the sources page) asks three at a time in laev's order and stops at three that play (or four seconds after the first), the rest left for "Load more". Not exercised by the tests (needs a debrid account). **2026-12-06, from 73 traced plays:** a first probe answers in 1.4 s median (p75 2.5 s), and
 laev's hedge only notices an answer when its wait on the probes in flight runs out
 (`Task.yield_many(flight, delay)`), so with a companion in the air a release that played sat up to
-the delay unnoticed (p75 0.5 s, p90 1.2 s) — roki passes `delay_ms: 1_500` (`@hedge_delay_ms`)
-until laev's hedge reacts per answer (ALEX-178, which also asks for a `backend_timeout` on the
-anime search — one Nyaa 504 held Ace of the Diamond's search 30 s — and a public dub-name test).
-The anime dub rounds (`dub_verdict`) go on only while something left could be a dub by its
-indexer language or its name (`maybe_dub?`: dual/multi audio, dub): laev ranks those first, so
-two more rounds over untagged names (16 probes, 40 s) found nothing every time. The `round` trace
-line carries `rank_ms`, the time `attach_and_rank` took.
+the delay unnoticed (p75 0.5 s, p90 1.2 s) — **laev 0.1.59 (2026-12-07) ships
+the fixes asked for in ALEX-174/175/177/178/179**: the race ends the instant a probe answers (roki
+keeps `delay_ms: 1_500` as the companion's pacing only), `anime_episode_search` takes
+`backend_timeout:` (roki: 6 s) and `early_ms:`/`on_late:` (roki: 1.2 s, the slow sites' releases
+laid into the shared ten-minute list by `Watch.late_sources/3`), `Laev.Sources.maybe_audio_in?/2`
+is public (the dub rounds, `dub_verdict`, go on only while something left could be a dub by it),
+`strict_audio` drops untagged anime, `reuse_pack` covers the single release that just played,
+probes report `{:timings, …}` (`timings: true`; the trace's "probe timings" line: add / info /
+select / links / unrestrict in ms, or `cached`), the HLS re-encode forces 4 s keyframes and
+readiness is seconds of film, and `Laev.Log.install` runs only for the CLI (`config :laev,
+quiet_logger: false` says so here regardless). The `round` trace line carries `rank_ms`.
 
 **Completed is the person's call for anything recent** (`Watch.settled?/1`: TMDB Ended/Canceled and nothing aired for two years). Finishing a show, marking a season or rating it only completes it when settled; otherwise every episode is marked and it is *caught up*. Rating a show marks its episodes only when nothing of it is watched yet: with an episode or a season already marked, a rating is a judgement from what was watched and marks nothing more (`watched_by_rating/2`, `library/2`'s `progress?`). Anime was completed the moment an MAL entry's last episode was marked (`follow_episodes`), which made a one-season anime "Completed". The eye under the poster shows where a series stands — completed (solid green), caught up with everything out (green eye in a green ring; laev's rule, `Watch.library/2`'s `caught_up?`), started (green outline eye) or not begun — and still completes it (marking every episode out). What that click added is kept (`roki_kept` `complete_undo`: the episodes newly marked, the seasons already dated), so pressing it again puts things back as they were; with no kept note only the show's mark comes off (`Watch.toggle_completed/4`).
 

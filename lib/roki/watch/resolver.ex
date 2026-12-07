@@ -464,15 +464,6 @@ defmodule Roki.Watch.Resolver do
 
   defp dub, do: with({lang, _} <- Process.get(:roki_dub), do: lang)
 
-  # A release that may carry the dub: the indexer says the language, or the name says dual /
-  # multi audio or a dub (laev's own tests, `multi_named?` and `dub_lang`, are private — asked
-  # for in ALEX-178).
-  @dub_named ~r/\b(?:multi|dual)[\s._-]?audio\b|\b(?:multi|dual)\b(?![\s._-]*subs?\b)|\bdub(?:bed|s)?\b/i
-
-  defp maybe_dub?(source, lang) do
-    Laev.Sources.audio_in?(source, lang) == true or Regex.match?(@dub_named, source.name || "")
-  end
-
   @doc "What the page says when no dub was found: \"No English dub found — playing the original…\""
   def dub_missing_text(lang) do
     name = Direct.Lang.name(lang)
@@ -496,11 +487,12 @@ defmodule Roki.Watch.Resolver do
           dubbed != [] ->
             dubbed ++ other
 
-          # Another round only for releases that could be the dub: laev ranks the dub-tagged
-          # names first, so once the first eight had none with the language, the untagged rest
-          # are the Japanese original — two more rounds over them (16 probes, 40 s on Ace of the
-          # Diamond) found nothing every time.
-          round < @dub_rounds and Enum.any?(rest, &maybe_dub?(&1, lang)) ->
+          # Another round only for releases that could be the dub (`Laev.Sources.maybe_audio_in?`,
+          # 0.1.59: the indexer's language, else the name — an untagged anime release is the
+          # Japanese original): laev ranks the tagged names first, so once the first eight had
+          # none with the language, the rest cannot — two more rounds over them (16 probes, 40 s
+          # on Ace of the Diamond) found nothing every time.
+          round < @dub_rounds and Enum.any?(rest, &Laev.Sources.maybe_audio_in?(&1, lang)) ->
             :keep_looking
 
           true ->
@@ -526,6 +518,24 @@ defmodule Roki.Watch.Resolver do
 
   # One round of probing, 8 releases two at a time. Each answer is counted on the page as it
   # arrives; the task keeps the ones that play.
+  # Where a probe's seconds went (laev 0.1.59, `timings: true`): the provider calls made — add,
+  # info, select, links, unrestrict — each in ms, or `cached` alone; into the trace, which is
+  # where the start is measured.
+  defp timings(tok, source, %{total_ms: total, steps: steps} = t) do
+    Trace.log(
+      tok,
+      "probe timings",
+      release: Trace.release(source),
+      total_ms: total,
+      reused: t[:reused],
+      steps: inspect(steps, charlists: :as_lists)
+    )
+
+    :ok
+  end
+
+  defp timings(_tok, _source, _t), do: :ok
+
   defp probe_page(parent, token, uuid, ctx, page, quick?, light?, caps) do
     {:ok, agent} = Agent.start_link(fn -> %{done: 0, ok: [], seen: []} end)
     total = length(page)
@@ -564,9 +574,16 @@ defmodule Roki.Watch.Resolver do
       result
     end
 
-    notify = fn {:result, idx, source, result} ->
-      settle.(idx, source, result)
-      :ok
+    notify = fn
+      {:result, idx, source, result} ->
+        settle.(idx, source, result)
+        :ok
+
+      {:timings, _idx, source, t} ->
+        timings({parent, token}, source, t)
+
+      _ ->
+        :ok
     end
 
     # Releases are not all numbered alike, and what plays is not always what was asked for: laev
@@ -583,12 +600,12 @@ defmodule Roki.Watch.Resolver do
       if quick? do
         {Task.async(
            Roki.Study.wrap(fn ->
-             Roki.Laev.run(uuid, fn -> hedged(indexed, ctx, notify, settle) end)
+             Roki.Laev.run(uuid, fn -> hedged(indexed, ctx, notify, settle, {parent, token}) end)
            end)
          ), true}
       else
         opts =
-          [notify: notify, ctx: ctx, concurrency: @list_in_flight] ++
+          [notify: notify, ctx: ctx, concurrency: @list_in_flight, timings: true] ++
             if(ctx.anime, do: [], else: [season: ctx.season])
 
         {Task.async(
@@ -619,19 +636,19 @@ defmodule Roki.Watch.Resolver do
      |> Enum.map(fn {_i, source, stream} -> {source, stream} end), late}
   end
 
-  # Laev's hedge notices an answer only when its wait on the probes in flight runs out
-  # (`Task.yield_many(flight, delay)`), so with a companion in the air a release that played sat
-  # unnoticed up to the whole delay — 0.5 s at the 75th percentile, 1.2 s at the 90th over 73 plays
-  # (2026-12-06) — and the companion itself waited the delay while a first probe answers in 1.4 s
-  # median, 2.5 s at the 75th. Shorter here, until laev's hedge reacts to each answer as it comes
-  # (pezu ALEX-178); one more probe in flight is one more torrent added to the debrid account.
+  # How long the first probe gets before a second is started beside it. Laev's default is 2.5 s;
+  # a first probe answers in 1.4 s median and 2.5 s at the 75th percentile (73 plays, 2026-12-06),
+  # so a quarter of plays waited the whole default before a companion was tried. Since laev 0.1.59
+  # the race ends the instant a probe answers (it used to notice one at the next delay boundary),
+  # so this is only the companion's pacing; one more probe in flight is one more torrent added to
+  # the debrid account.
   @hedge_delay_ms 1_500
 
   # The hedged race over a page (`Laev.Hedge.run/3`): the releases a browser reads as they are
   # (1080p, not heavy) go first, the rest keep laev's order. Each is asked on its own, with the
   # number it uses, through laev's probe, and settled here as it answers — the page's count,
   # the check's mark, the trace — which is why this adapter stays beside laev's race.
-  defp hedged(indexed, ctx, _notify, settle) do
+  defp hedged(indexed, ctx, _notify, settle, tok) do
     by_hash =
       for {c, group} <- by_numbering(indexed, ctx), {source, idx} <- group, into: %{} do
         {source.hash, {idx, c}}
@@ -649,9 +666,11 @@ defmodule Roki.Watch.Resolver do
           [
             notify: fn
               {:result, _, _, r} -> send(me, {:hedge_answer, source.hash, r})
+              {:timings, _, s, t} -> timings(tok, s, t)
               _ -> :ok
             end,
-            concurrency: 1
+            concurrency: 1,
+            timings: true
           ],
           c
         )
