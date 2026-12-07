@@ -76,6 +76,7 @@ export const DEFAULTS = {
   thinCross: 2,                             // a sealed band crossed by thin lines is drawn (a pilaster)
   escalateUnlessFrames: true, insetFrames: true, // a page-wide picture with a box in it: the box is a panel, no strict re-read
   fragmented: 0.6,                          // a sealed band scattered in pieces along the cut is the drawing's white
+  restLine: true, // a peeled frame's bottom line is followed into the sibling columns
   seenCorner: true, // a frame side with picture beyond it needs a visible corner
   strictInPicture: true, strictInPictureMin: 0.1 // a frame of some size inside a page-wide piece: no blank column through it
 };
@@ -281,6 +282,7 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
     if (peeled) pieces.splice(k, 1, ...peeled);
   }
 
+  if (opts.restLine) { extendRestLines(geo, pieces, minPanelPx); stage("rest lines"); }
   stage("peel/trim");
   // 5b. drawn frames inside a piece split it: the frames are panels, the
   // art left outside them a borderless one
@@ -371,7 +373,7 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
         rows,
         paperShare: g.area ? paperN / g.area : 0,
         floating: blob >= FLOAT_BLOB,
-        frameRest: !!g.frameRest,
+        frameRest: !!g.frameRest, restLine: !!g.restLine,
         bleed: !!g.bleed,
         x: box.x0 * inv, y: box.y0 * inv,
         w: (box.x1 - box.x0) * inv, h: (box.y1 - box.y0) * inv,
@@ -411,7 +413,29 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
   const nested = merged.filter((p) => merged.some((q) => q !== p && q.area > p.area && (within(p, q, scale) || (opts && (opts.absorb || opts.absorbOverlap) && overlapShare(p, q) >= (opts.absorbOverlap || 0.7)))));
   const panels = orderPanels(merged.filter((p) => !nested.includes(p)), direction);
   const bits = [...shapes.filter((s) => s.bleed), ...pool.filter((s) => s.area < PANEL_MIN_AREA || blankish(s)), ...nested];
-  for (const sh of [...shapes, ...pool]) { delete sh.rows; delete sh.frameRest; delete sh.floating; delete sh.paperShare; }
+  // (L) a caption standing on the page beside a borderless panel's art, in its band and in no
+  // other panel's box, reads with it (the line at the right of the boy's face, Kenja no Mago
+  // ch. 2 p. 6): the panel's view takes it in, as it does an escape
+  if (opts && opts.restLine) {
+    const pw = W * inv;
+    for (const b of pool) {
+      if (b.bleed || b.area >= PANEL_MIN_AREA || b.w * b.h < 0.002 * pw * H * inv || !(b.paperShare >= 0.5)) continue;
+      let host = null, gapBest = 0.15 * pw;
+      for (const q of panels) {
+        if (!q.restLine) continue;
+        const ov = Math.min(b.y + b.h, q.y + q.h) - Math.max(b.y, q.y);
+        const gap = Math.max(b.x, q.x) - Math.min(b.x + b.w, q.x + q.w);
+        if (ov < 0.8 * b.h || gap > gapBest) continue;
+        if (panels.some((o) => o !== q && boxShare(b, o) > 0)) continue;
+        gapBest = gap; host = q;
+      }
+      if (!host) continue;
+      host.escapes.push({ sure: true, balloon: true, hull: b.hull });
+      const v = host.view, x0 = Math.min(v.x, b.x), y0 = Math.min(v.y, b.y);
+      host.view = { x: x0, y: y0, w: Math.max(v.x + v.w, b.x + b.w) - x0, h: Math.max(v.y + v.h, b.y + b.h) - y0 };
+    }
+  }
+  for (const sh of [...shapes, ...pool]) { delete sh.rows; delete sh.frameRest; delete sh.restLine; delete sh.floating; delete sh.paperShare; }
   return debug ? { panels, bits, bgDark, gutter, W, H, framesInside } : { panels, bits, bgDark, framesInside };
 }
 
@@ -2044,7 +2068,7 @@ function mergeFrameRests(shapes, pageW, pageH, scale) {
           rows.set(ry, r ? [Math.min(r[0], lo), Math.max(r[1], hi)] : [lo, hi]);
         }
         const joined = {
-          ...a, x, y,
+          ...a, x, y, restLine: a.restLine || b.restLine,
           w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y,
           area: a.area + b.area,
           hull: convexHull([...a.hull, ...b.hull].flat()),
@@ -2061,6 +2085,87 @@ function mergeFrameRests(shapes, pageW, pageH, scale) {
     }
   }
   return list;
+}
+
+// (L) A borderless panel under (or over) a row of framed ones floods together with all of
+// them, and the line cuts then run down the frames' sides right through it: each column
+// comes away as its frame plus a slice of the borderless panel. Where the peel or the trim
+// took a column's frame off and left art beyond its bottom (or top) line, the same line is
+// followed into the sibling columns: a piece of the same region with that line drawn across
+// it and art beyond is cut there too, and the slices beyond the line — a "bleed" among them —
+// are one borderless panel's art (`frameRest`, joined by mergeFrameRests). Kenja no Mago
+// ch. 2 p. 6: three slanted panels over the boy's face.
+const REST_LINE_COVER = 0.75; // the line drawn across this much of the sibling's width
+function extendRestLines(geo, pieces, minPanelPx) {
+  const { W, H, lum } = geo;
+  const pad = 2 + geo.halo;
+  const L = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 255 : lum[y * W + x]);
+  const lineAt = (x, y) => {
+    for (let o = -1; o <= 1; o++) {
+      if (L(x, y + o) >= LINE_DARK) continue;
+      for (let d = 2; d <= LINE_NEAR; d++) if (L(x, y + o - d) > LINE_LIGHT || L(x, y + o + d) > LINE_LIGHT) return true;
+    }
+    return false;
+  };
+  const trace = geo.opts && geo.opts.trace;
+  // rests left by a peel or a trim, with the side of the box their art lies beyond
+  const rests = [];
+  for (const g of pieces) {
+    if (!(g.frameRest || g.bleed) || g.area < 0.5 * minPanelPx || !g.rects || !g.rects.length) continue;
+    const rect = g.rects[g.rects.length - 1];
+    if (rect.keep !== false) continue;
+    let below = 0, above = 0, n = 0;
+    for (let y = g.minY; y <= g.maxY; y += 2) for (let x = g.minX; x <= g.maxX; x += 2) {
+      if (!inside(geo, g, x, y)) continue;
+      n++;
+      if (y > rect.b) below++; else if (y < rect.t) above++;
+    }
+    if (!n) continue;
+    if (below >= 0.7 * n) rests.push({ g, dir: 1, y: rect.b - pad });
+    else if (above >= 0.7 * n) rests.push({ g, dir: -1, y: rect.t + pad });
+  }
+  const done = new Set();
+  for (const r of rests) {
+    if (done.has(r.g)) continue;
+    const group = rests.filter((o) => o.g.id === r.g.id && o.dir === r.dir && Math.abs(o.y - r.y) <= 8);
+    const added = [];
+    for (let k = pieces.length - 1; k >= 0; k--) {
+      const q = pieces[k];
+      if (q.id !== r.g.id || q.frameRest || q.bleed || q.area < minPanelPx) continue;
+      if (q.minY > r.y - 20 || q.maxY < r.y + 20) continue;
+      // the line across the piece: the best row near it
+      let best = 0, bestY = -1;
+      for (let y = r.y - 8; y <= r.y + 8; y++) {
+        let lo = -1, hi = -1, hit = 0;
+        for (let x = q.minX; x <= q.maxX; x++) if (inside(geo, q, x, y)) { if (lo < 0) lo = x; hi = x; }
+        if (lo < 0 || hi - lo < 30) continue;
+        for (let x = lo; x <= hi; x++) if (lineAt(x, y)) hit++;
+        const c = hit / (hi - lo + 1);
+        if (c > best) { best = c; bestY = y; }
+      }
+      if (trace) console.log(`  rest line y≈${r.y} into piece ${q.minX},${q.minY}-${q.maxX},${q.maxY}: drawn ${best.toFixed(2)}`);
+      if (best < REST_LINE_COVER) continue;
+      const rect = r.dir > 0 ? { l: q.minX - 9, r: q.maxX + 9, t: q.minY - 9, b: bestY + pad } : { l: q.minX - 9, r: q.maxX + 9, t: bestY - pad, b: q.maxY + 9 };
+      const base = { id: q.id, cuts: q.cuts, quads: q.quads };
+      const inner = measure(geo, { ...base, escapes: q.escapes, rects: [...(q.rects || []), { ...rect, keep: true }] }, q);
+      const outer = measure(geo, { ...base, rects: [...(q.rects || []), { ...rect, keep: false }] }, q);
+      if (inner.area < minPanelPx || outer.area < 0.25 * minPanelPx) continue;
+      outer.frameRest = true;
+      pieces.splice(k, 1, inner, outer);
+      added.push(outer);
+    }
+    // slices beyond one line, from two columns or more, are one panel's art
+    if (group.length + added.length >= 2) {
+      // what a framed column was thought to push out past its line is the borderless panel
+      const slices = [...group.map((o) => o.g), ...added];
+      for (const q of pieces) {
+        if (q.id !== r.g.id || slices.includes(q) || !q.escapes || !q.escapes.length) continue;
+        q.escapes = q.escapes.filter((e) => !slices.some((sl) => inside(geo, sl, e.seedX, e.seedY)));
+      }
+      for (const sl of slices) sl.restLine = true;
+      for (const o of group) { done.add(o.g); if (o.g.bleed) { o.g.bleed = false; o.g.frameRest = true; if (trace) console.log(`  rest line y≈${r.y}: the bleed beyond it is a borderless panel's slice`); } }
+    }
+  }
 }
 
 // ── Ruled rectangles ───────────────────────────────────────────────────

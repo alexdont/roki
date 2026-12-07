@@ -1118,8 +1118,20 @@ be seen — the side meeting it there drawn as a line up to it (85% of its first
 end under a figure and the other on the page's edge it is a line of the drawing (`seenCorner`:
 ch. 2 p. 4's bottom panel was cut in two down a jacket's edge, the woman's head over the corner
 where the panel's top border would have been seen running on).
-`.rgba`. With pp. 42, ch. 2 pp. 2 and 4 and the ch. 2 building page in the set: exact 22/36,
-within ±1 32/36, mean error 0.56. Tried and left off (still there behind options): a smaller dilation, steeper
+A borderless panel under a row of framed ones floods with all of them and the line cuts run
+down the frames' sides through it, so each column came away as its frame plus a slice of it
+(ch. 2 p. 6: three slanted panels over the boy's face — the right panel kept its slice, the
+middle's was called bleed, the left's stood alone as "panel 4"). `restLine`
+(`extendRestLines`, between the cuts and the frames): where the peel or the trim took a frame
+off and left art beyond its bottom (or top) line, that line is followed into the sibling
+pieces of the same region — drawn across 75% of one, with art beyond, it is cut there too —
+and the slices beyond one line from two columns or more are one borderless panel (joined by
+`mergeFrameRests`); the framed columns' escapes that lay in the slices go, and a caption on
+blank paper beside that panel, in its band and in no other panel's box, is taken into its
+view. **The count benchmark cannot see this kind of fault** (p. 6 was "4 panels" before and
+after): compare `pd_dump.mjs` output with the option on and off — only p. 6 changed.
+`.rgba`. With pp. 42, ch. 2 pp. 2, 4 and 6 and the ch. 2 building page in the set: exact 23/37,
+within ±1 33/37, mean error 0.54. Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank
