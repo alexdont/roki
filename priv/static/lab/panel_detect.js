@@ -71,7 +71,8 @@ export const DEFAULTS = {
   absorbOverlap: 0.85,                      // a shape mostly inside a bigger panel's box reads with it
   cornerRect: true, cornerSoft: true,       // a corner panel bounded by an L of gutter
   escalate: true, escalateAbove: 0.7,       // a page read as one big panel is read again, strictly
-  bandEnds: true                            // a thin blank band closed at both ends is drawn, not a gutter
+  bandEnds: true,                           // a thin blank band closed at both ends is drawn, not a gutter
+  framedCut: true                           // an unruled cut framed at both ends runs through one panel's inside
 };
 
 export function detectFromPixels(px, W, H, scale, direction = "rtl", debug = false, opts = {}) {
@@ -366,10 +367,12 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
   // it — a speech balloon cut loose when the page flood ran into an
   // open-edged panel's blank areas. It reads with its container. (B) One
   // mostly inside — an inset map or a caption box against the frame — too.
-  const overlapShare = (p, q) => {
+  // (by the host's real rows — an L-shaped host's box covers the panel cut out of its corner)
+  const boxShare = (p, q) => {
     const x0 = Math.max(p.x, q.x), y0 = Math.max(p.y, q.y), x1 = Math.min(p.x + p.w, q.x + q.w), y1 = Math.min(p.y + p.h, q.y + q.h);
     return x1 > x0 && y1 > y0 ? ((x1 - x0) * (y1 - y0)) / Math.max(1, p.w * p.h) : 0;
   };
+  const overlapShare = (p, q) => { const rows = withinShare(p, q, scale); return rows >= 0.5 ? Math.max(rows, boxShare(p, q)) : rows; };
   const nested = merged.filter((p) => merged.some((q) => q !== p && q.area > p.area && (within(p, q, scale) || (opts && (opts.absorb || opts.absorbOverlap) && overlapShare(p, q) >= (opts.absorbOverlap || 0.7)))));
   const panels = orderPanels(merged.filter((p) => !nested.includes(p)), direction);
   const bits = [...shapes.filter((s) => s.bleed), ...pool.filter((s) => s.area < PANEL_MIN_AREA || blankish(s)), ...nested];
@@ -420,6 +423,18 @@ function splitRegion(geo, g, minPanelPx, depth, out) {
   // and cut the panel in two. A real gutter breaks the frame where it meets it.
   if (!cut.rect && geo.opts && geo.opts.ruledEnds && cut.open < FRAMED_OPEN && framedEnds(geo, g, cut, true) === 2) {
     if (geo.opts.trace) console.log(`  cut refused: ruled band framed at both ends (${cut.ax},${cut.ay})→(${cut.bx},${cut.by}) open ${cut.open.toFixed(2)}`);
+    out.push(g); return;
+  }
+  // (R) A cut with an unbroken frame line across both of its ends (the page's edge counting
+  // where the scan is cropped) and no ruling along it runs through one panel's own blank
+  // inside — flood that leaked into the panel between two pieces of its art (Kenja no Mago
+  // p. 30: the top panel cut between the boy and the speed lines). A real gutter breaks the
+  // frame where it meets it, and is ruled by the frames on its sides.
+  // (and the piece spans the whole cut: a gutter that dies against another panel's border is
+  // framed at that end too, but opens out at its other end, beyond the piece)
+  if (!cut.rect && geo.opts && geo.opts.framedCut && framedEnds(geo, g, cut, true, true) === 2 &&
+      framedEnds.last.last - framedEnds.last.first >= 0.9 * framedEnds.last.ll && ruledRun(geo, cut) < RULED_RUN) {
+    if (geo.opts.trace) console.log(`  cut refused: framed at both ends, unruled (${cut.ax},${cut.ay})→(${cut.bx},${cut.by}) open ${cut.open.toFixed(2)}`);
     out.push(g); return;
   }
   // (Q) ...and a thin blank band that ends against ink at both ends (or at the page's edge on
@@ -795,7 +810,7 @@ const FRAME_PROBE = 8;          // px around where the cut leaves the piece
 // gutter's width); a cut through one panel crosses that panel's own,
 // unbroken top / bottom line. Checked near each end, where the cut
 // leaves the piece.
-function framedEnds(geo, g, c, borderCounts = false) {
+function framedEnds(geo, g, c, borderCounts = false, strictCentre = false) {
   const { W, H, lum } = geo;
   const lx = c.bx - c.ax, ly = c.by - c.ay, ll = Math.hypot(lx, ly) || 1;
   const ux = lx / ll, uy = ly / ll, nx = -uy, ny = ux;
@@ -807,12 +822,14 @@ function framedEnds(geo, g, c, borderCounts = false) {
   // sample along the normal dark (a line can be 2-3 px thick, so the
   // sample may sit one px either side)
   const across = (t) => {
-    let n = 0;
+    let n = 0, centre = false;
     for (let d = -FRAME_HALF; d <= FRAME_HALF; d++) {
       const x = c.ax + ux * t + nx * d, y = c.ay + uy * t + ny * d;
-      if (dark(x, y) || dark(x + ux, y + uy) || dark(x - ux, y - uy)) n++;
+      if (dark(x, y) || dark(x + ux, y + uy) || dark(x - ux, y - uy)) { n++; if (d === 0) centre = true; }
     }
-    return n >= FRAME_COVER * (2 * FRAME_HALF + 1);
+    // strict: dark on the cut itself too — two collinear frame lines broken by a narrow gutter
+    // are dark on both sides of the cut and white on it
+    return n >= FRAME_COVER * (2 * FRAME_HALF + 1) && (!strictCentre || centre);
   };
   // where the cut is inside the piece: first / last such sample
   let first = -1, last = -1;
@@ -820,12 +837,14 @@ function framedEnds(geo, g, c, borderCounts = false) {
     if (inside(geo, g, Math.round(c.ax + ux * t), Math.round(c.ay + uy * t))) { if (first < 0) first = t; last = t; }
   }
   if (first < 0) return 0;
+  framedEnds.last = { first, last, ll };
   let ends = 0;
+  if (geo.opts && geo.opts.traceEnds) console.log(`   framedEnds: first ${first} last ${last} of ${Math.round(ll)}, at (${Math.round(c.ax + ux * first)},${Math.round(c.ay + uy * first)}) and (${Math.round(c.ax + ux * last)},${Math.round(c.ay + uy * last)})`, [[first, 1], [last, -1]].map(([from, dir]) => { const r = []; for (let k = -FRAME_PROBE; k <= FRAME_PROBE; k++) r.push(across(from + dir * k) ? "X" : "."); return r.join(""); }).join(" / "), `ruled ${ruledRun(geo, c).toFixed(2)}`);
   for (const [from, dir] of [[first, 1], [last, -1]]) {
     // a page cropped to its frame: the border stands for the frame line
     if (borderCounts) {
       const x = c.ax + ux * from, y = c.ay + uy * from;
-      if (x <= 2 || y <= 2 || x >= W - 3 || y >= H - 3) { ends++; continue; }
+      if (x <= BAND_BORDER || y <= BAND_BORDER || x >= W - 1 - BAND_BORDER || y >= H - 1 - BAND_BORDER) { ends++; continue; }
     }
     for (let k = -FRAME_PROBE; k <= FRAME_PROBE; k++) {
       if (across(from + dir * k)) { ends++; break; }
@@ -981,6 +1000,7 @@ function measure(geo, piece, parent) {
 // a stretch still scores high. The best line that also leaves a
 // panel-sized area on both sides is the cut.
 const SANDWICH = [3, 6, 10, 15];
+const SANDWICH_DEEP = 8;     // px beyond the first hit the piece must still be there (not a hairline)
 const GUTTER_MAX = 18;       // widest gutter band, in work-size px
 
 function thinGutter(geo, x, y, nx, ny) {
@@ -1017,12 +1037,26 @@ function findCut(geo, g, minPanelPx) {
   const cands = [];
   const hit = (x, y) => x >= 0 && y >= 0 && x < geo.W && y < geo.H && inside(geo, g, x, y);
   const best = { gutter: 0, open: 0, score: 0, n: 0 };
+  // piece on both sides of the point, within SANDWICH px — and more than a hairline of it: the
+  // piece must still be there SANDWICH_DEEP px further out. The flood that leaks into a panel's
+  // blank inside runs along the inside of its own frame line, and that line (ink, so the
+  // piece) with the art beside it read as two panels facing across a gutter (Kenja no Mago
+  // p. 30: the top panel cut just inside its left frame).
+  const sandwiched = (x, y, nx, ny, deep = 0) => {
+    let pos = false, neg = false;
+    for (const d of SANDWICH) {
+      if (!pos && hit(Math.round(x + nx * d), Math.round(y + ny * d)) && (!deep || hit(Math.round(x + nx * (d + deep)), Math.round(y + ny * (d + deep))))) pos = true;
+      if (!neg && hit(Math.round(x - nx * d), Math.round(y - ny * d)) && (!deep || hit(Math.round(x - nx * (d + deep)), Math.round(y - ny * (d + deep))))) neg = true;
+      if (pos && neg) return true;
+    }
+    return false;
+  };
   const lineStats = (ax, ay, bx, by, len) => {
     const n = Math.min(160, Math.max(24, len >> 2));
     // unit normal to the line
     const lx = bx - ax, ly = by - ay, ll = Math.hypot(lx, ly) || 1;
     const nx = -ly / ll, ny = lx / ll;
-    let gutterN = 0, bridge = 0, open = 0, inked = 0; // open: real gutter outside the region; inked: bridge samples that are ink
+    let gutterN = 0, bridge = 0, open = 0, openDeep = 0, inked = 0; // open: real gutter outside the region (openDeep: with more than a hairline of piece on each side); inked: bridge samples that are ink
     let run = 0, prev = null; // current straight thin-gutter run
     const endRun = () => {
       if (run >= GUTTER_RUN) gutterN += run; else bridge += run;
@@ -1044,32 +1078,29 @@ function findCut(geo, g, minPanelPx) {
         continue;
       }
       endRun();
-      let pos = false, neg = false;
-      for (const d of SANDWICH) {
-        if (!pos && hit(Math.round(x + nx * d), Math.round(y + ny * d))) pos = true;
-        if (!neg && hit(Math.round(x - nx * d), Math.round(y - ny * d))) neg = true;
-        if (pos && neg) break;
-      }
-      if (pos && neg) { gutterN++; open++; }
+      if (sandwiched(x, y, nx, ny)) { gutterN++; open++; if (sandwiched(x, y, nx, ny, SANDWICH_DEEP)) openDeep++; }
     }
     endRun();
-    return { n, gutterN, bridge, open, inked };
+    return { n, gutterN, bridge, open, openDeep, inked };
   };
   const consider = (ax, ay, bx, by, len, minOpen = 0) => {
-    const { n, gutterN, bridge, open } = lineStats(ax, ay, bx, by, len);
+    const { n, gutterN, bridge, open, openDeep } = lineStats(ax, ay, bx, by, len);
     if (geo.opts && geo.opts.trace) { const gs = gutterN / (n + 1); if (gs > best.gutter) { best.gutter = gs; best.open = open / (n + 1); best.score = gutterN / (gutterN + bridge); best.n = n; best.line = `(${ax},${ay})→(${bx},${by})`; } }
     if (gutterN < (geo.opts && geo.opts.relaxBig && g.area > 0.45 * geo.W * geo.H ? 0.22 : MIN_GUTTER_SPAN) * (n + 1)) return;
     const score = gutterN / (gutterN + bridge);
     // a long stretch of real open gutter is strong evidence on its own,
     // even where a big figure's art crosses the rest of the line
     const openSpan = open / (n + 1);
+    // the open-gutter relaxation below wants real panel on both sides, not a hairline of frame
+    // with the flood that leaked into the panel beside it
+    const openSpanDeep = (geo.opts && geo.opts.openDeep === false ? open : openDeep) / (n + 1);
     // a steep candidate (see below) must be real open gutter over much of its length
     if (openSpan < minOpen) return;
     // (E) a region holding most of the page is far more often two panels bridged than one
     // splash: its cut may be a little less clean
     const big = geo.opts && geo.opts.relaxBig && g.area > 0.45 * geo.W * geo.H;
     const cutMin = big ? CUT_MIN - 0.1 : CUT_MIN, cutMinOpen = big ? CUT_MIN_OPEN - 0.07 : CUT_MIN_OPEN;
-    if (score >= cutMin || (openSpan >= OPEN_SPAN && score >= cutMinOpen)) {
+    if (score >= cutMin || (openSpanDeep >= OPEN_SPAN && score >= cutMinOpen)) {
       cands.push({ ax, ay, bx, by, score, open: open / gutterN });
     }
   };
@@ -1187,13 +1218,7 @@ function findCut(geo, g, minPanelPx) {
           else kinds[k] = geo.paper[Math.round(y) * geo.W + Math.round(x)] ? 0 : -1;
           continue;
         }
-        let pos = false, neg = false;
-        for (const d of SANDWICH) {
-          if (!pos && hit(Math.round(x + nx * d), Math.round(y + ny * d))) pos = true;
-          if (!neg && hit(Math.round(x - nx * d), Math.round(y - ny * d))) neg = true;
-          if (pos && neg) break;
-        }
-        kinds[k] = pos && neg ? 2 : 3;
+        kinds[k] = sandwiched(x, y, nx, ny) ? 2 : 3;
       }
       // thin-gutter runs: straight (edges steady) and long enough, else bridge
       for (let k = 0; k < count; ) {
@@ -1480,7 +1505,7 @@ function findFrames(geo, leaky = false) {
   }
   // flooded-only prefix sums, for the leak test (paper inside a panel is not a gutter)
   const colF = new Uint16Array(W * (H + 1)), rowF = new Uint16Array(H * (W + 1));
-  if (leaky) {
+  {
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const i = y * W + x, b = geo.label[i] ? 0 : 1;
@@ -1505,12 +1530,33 @@ function findFrames(geo, leaky = false) {
     const x0 = Math.max(0, Math.ceil(xs[1]) + 6), x1 = Math.min(W - 1, Math.floor(xs[2]) - 6);
     const y0 = Math.max(0, Math.ceil(ys[1]) + 6), y1 = Math.min(H - 1, Math.floor(ys[2]) - 6);
     if (x1 - x0 < 8 || y1 - y0 < 8) return 1;
+    // (S) a blank column or row through the frame is a gutter only when it is ruled: a dark
+    // edge a steady distance away on both of its sides along most of its length. A panel's
+    // blank inner margin (art standing off the frame) is blank the whole height too, but ruled
+    // on the frame's side only — the left panel on Kenja no Mago p. 30 lost its frame to it.
+    const ruled = geo.opts && geo.opts.interiorRuled !== false;
+    const isRuled = (vertical, pos) => {
+      let ok = 0, n = 0, prev = null;
+      for (let t = vertical ? y0 : x0; t <= (vertical ? y1 : x1); t += 3) {
+        const x = vertical ? pos : t, y = vertical ? t : pos;
+        const e = thinGutter(geo, x, y, vertical ? 1 : 0, vertical ? 0 : 1);
+        n++;
+        if (e && (!prev || (Math.abs(e[0] - prev[0]) <= EDGE_JITTER && Math.abs(e[1] - prev[1]) <= EDGE_JITTER))) ok++;
+        prev = e;
+      }
+      return n > 0 && ok >= 0.7 * n;
+    };
+    // (a column or row the flood itself runs through is a gutter whatever its width)
     let worst = 0;
     for (let x = x0; x <= x1; x++) {
-      worst = Math.max(worst, (colPre[(y1 + 1) * W + x] - colPre[y0 * W + x]) / (y1 - y0 + 1));
+      const v = (colPre[(y1 + 1) * W + x] - colPre[y0 * W + x]) / (y1 - y0 + 1);
+      const f = (colF[(y1 + 1) * W + x] - colF[y0 * W + x]) / (y1 - y0 + 1);
+      if (v > worst && (!ruled || v <= FRAME_INTERIOR_GUTTER || f > FRAME_INTERIOR_GUTTER || isRuled(true, x))) worst = v;
     }
     for (let y = y0; y <= y1; y++) {
-      worst = Math.max(worst, (rowPre[y * (W + 1) + x1 + 1] - rowPre[y * (W + 1) + x0]) / (x1 - x0 + 1));
+      const v = (rowPre[y * (W + 1) + x1 + 1] - rowPre[y * (W + 1) + x0]) / (x1 - x0 + 1);
+      const f = (rowF[y * (W + 1) + x1 + 1] - rowF[y * (W + 1) + x0]) / (x1 - x0 + 1);
+      if (v > worst && (!ruled || v <= FRAME_INTERIOR_GUTTER || f > FRAME_INTERIOR_GUTTER || isRuled(false, y))) worst = v;
     }
     return worst;
   };
@@ -2088,8 +2134,10 @@ function coveredShare(p, q, scale) {
 // Sampled share of p's shape lying inside q's real shape (its row
 // extents — not q's convex hull, which for an L-shaped panel covers the
 // panels in its crook).
-function within(p, q, scale) {
-  if (!q.rows) return false;
+function within(p, q, scale) { return withinShare(p, q, scale) >= NESTED; }
+
+function withinShare(p, q, scale) {
+  if (!q.rows) return 0;
   let total = 0, hit = 0;
   for (let i = 0; i < NEST_GRID; i++) {
     for (let j = 0; j < NEST_GRID; j++) {
@@ -2100,7 +2148,7 @@ function within(p, q, scale) {
       if (r && x * scale >= r[0] && x * scale <= r[1]) hit++;
     }
   }
-  return total > 0 && hit >= total * NESTED;
+  return total > 0 ? hit / total : 0;
 }
 
 // A speech balloon floating on open page (a borderless panel's dialogue
