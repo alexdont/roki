@@ -675,6 +675,9 @@ defmodule Roki.Watch.Resolver do
           c
         )
 
+      # When the probe really begins: the time from "to check" to here is the user's scope being
+      # entered and the race launched — a gap of 1.5 s showed on one play (2026-12-07).
+      Trace.log(tok, "probe starts", release: Trace.release(source))
       Laev.Providers.probe_sources([{source, idx}], opts)
 
       result =
