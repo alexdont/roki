@@ -514,6 +514,25 @@ defmodule RokiWeb.LabController do
   # A panel model for the lab's in-browser detector (dev_docs/panel-detection-plan.md, phase 3):
   # kept under the bench's models/ on the bind mount, not in the repo — its licence is unsettled
   # (see the README there) — and given to signed-in accounts only.
+  # The training bundle (test/panels/train/README.md) for the owner's own machine — training
+  # happens there, not on this server. Owner only.
+  def panel_bundle(conn, _params) do
+    path = "/root/panel-eval/panel-train.tar.gz"
+
+    with :ok <- owner(conn), true <- File.regular?(path) || {:error, :missing} do
+      conn
+      |> put_resp_content_type("application/gzip", nil)
+      |> put_resp_header("content-disposition", ~s(attachment; filename="panel-train.tar.gz"))
+      |> send_file(200, path)
+    else
+      {:error, :forbidden} ->
+        send_resp(conn, 403, "owner only")
+
+      _ ->
+        send_resp(conn, 404, "no bundle — build it with sh /root/panel-eval/train/mac_bundle.sh")
+    end
+  end
+
   def panel_model(conn, %{"file" => file}) do
     path = Path.join([bench_dir(), "models", file])
 
