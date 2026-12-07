@@ -3,64 +3,80 @@
 <style>
 :root{color-scheme:dark}
 body{background:#111;color:#eee;font:15px system-ui;margin:0}
-header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid #222;position:sticky;top:0;background:#111;z-index:5}
-header input{flex:1;min-width:260px;font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #444;background:#1a1a1a;color:#eee}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #222;position:sticky;top:0;background:#111;z-index:5}
+header input{flex:1;min-width:200px;font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #444;background:#1a1a1a;color:#eee}
 button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid #444;background:#222;color:#eee;cursor:pointer}
 button:disabled{opacity:.5;cursor:default} button.on{background:#f60;border-color:#f60;color:#000}
-#pages{display:flex;gap:4px;flex-wrap:wrap;padding:8px 14px}
+#pages{display:flex;gap:4px;flex-wrap:wrap;padding:6px 10px}
 #pages button{padding:4px 8px;font-size:13px}
-main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;padding:0 14px 20px}
-@media (max-width:900px){main{grid-template-columns:1fr}}
-#stage{position:relative;display:inline-block;max-width:100%;line-height:0;background:#000;border-radius:6px;overflow:hidden}
-#stage img{max-width:100%;height:auto;display:block}
-.box{position:absolute;border:1.5px solid rgba(255,102,0,.85);border-radius:3px;background:rgba(255,102,0,.06);box-sizing:border-box;cursor:pointer;overflow:hidden;line-height:1.05;letter-spacing:.02em;color:transparent;font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif;white-space:nowrap;user-select:text;-webkit-user-select:text}
-.box::selection,.box *::selection{background:rgba(255,102,0,.55);color:#000}
-.box.v{writing-mode:vertical-rl;text-orientation:upright}
-.box:hover{background:rgba(255,102,0,.18)} .box.pick{border-color:#fff;background:rgba(255,255,255,.12)}
-.box.show{color:#fff;background:rgba(0,0,0,.72)}
-.box.low{border-style:dashed;border-color:rgba(255,102,0,.5)}
-aside{font-size:14px} aside h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#999;margin:14px 0 6px}
-#text{font-size:22px;line-height:1.5;font-family:"Noto Sans JP","Hiragino Sans",sans-serif;user-select:text;background:#1a1a1a;border-radius:8px;padding:10px;min-height:2.5em;white-space:pre-wrap}
-#text .w{cursor:pointer;border-bottom:1px dotted #777} #text .w:hover{background:#333}
-#words{display:flex;flex-direction:column;gap:6px} .def{background:#1a1a1a;border-radius:8px;padding:8px 10px} .def b{color:#fc9} .def small{color:#aaa}
-#stat{color:#9f9;font:13px ui-monospace,monospace;white-space:pre-wrap;padding:6px 14px}
-.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-a.btn{display:inline-block;font:inherit;padding:6px 10px;border-radius:8px;border:1px solid #444;color:#eee;text-decoration:none}
-#hint{color:#999;font-size:13px;padding:0 14px 8px}
+#stat{color:#9f9;font:13px ui-monospace,monospace;white-space:pre-wrap;padding:4px 10px}
+#hint{color:#999;font-size:13px;padding:0 10px 6px}
+main{padding:0 0 60px}
+#stage{position:relative;display:block;width:100%;line-height:0;background:#000}
+#stage img{width:100%;height:auto;display:block}
+/* The text laid back where it was read from: a pale card over the bubble, dark text, each word a
+   target. Vertical text written vertically, one column per line the OCR gave. */
+.box{position:absolute;box-sizing:border-box;border-radius:3px;background:rgba(255,255,255,.93);color:#111;border:1px solid rgba(255,102,0,.6);
+  font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic","Meiryo",sans-serif;line-height:1.12;overflow:visible;display:flex;align-items:stretch;justify-content:center;gap:0;padding:1px;
+  user-select:text;-webkit-user-select:text;cursor:default}
+.box.h{flex-direction:column} .box.v{flex-direction:row-reverse}
+/* A line is a flex strip of word blocks — a column of them for vertical text, a row for
+   horizontal — rather than one run of inline spans: inside a vertical inline run Chromium (with a
+   fallback Japanese font) gave some two-kanji spans no advance at all, and a column's glyphs were
+   drawn over one another. A block per word always takes its room. */
+.box .ln{display:flex;flex:0 0 auto;white-space:nowrap;align-items:center;justify-content:center}
+.box.h .ln{flex-direction:row;height:1.12em}
+.box.h .ln > *{display:inline-block}
+/* Vertical text as a column of single-character blocks in horizontal writing: Japanese glyphs are
+   square, so it reads as vertical text, and it needs no vertical font metrics — this box's
+   Chromium (no Noto Sans JP) gave every kanji a zero advance in `writing-mode: vertical-rl` and
+   drew a column's glyphs over one another. The long-vowel mark and brackets are turned. */
+.box.v .ln{flex-direction:column;width:1.12em}
+.box.v .ln > *{display:flex;flex-direction:column;align-items:center}
+.box.v .c{display:block;height:1.12em;line-height:1.12em;width:1em;text-align:center}
+.box.v .c.turn{transform:rotate(90deg)}
+.box .w{cursor:pointer;border-radius:2px}
+.box .w:hover,.box .w:active{background:rgba(255,102,0,.35)} .box .w.hit{background:rgba(255,102,0,.6)}
+.box.low{border-style:dashed;opacity:.8}
+#stage.hide .box{display:none}
+#card{position:fixed;left:8px;right:8px;bottom:8px;z-index:20;background:#1c1c1c;border:1px solid #444;border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.6);max-height:50vh;overflow:auto;display:none}
+#card.open{display:block}
+@media (min-width:900px){#card{left:auto;right:16px;bottom:16px;width:360px}}
+#card .word{font-size:26px;font-family:"Noto Sans JP","Hiragino Sans",sans-serif;line-height:1.2}
+#card .reading{color:#fc9;margin-left:8px;font-size:16px} #card .pos{color:#999;font-size:12px;margin-left:6px}
+#card .meaning{margin-top:6px;font-size:15px;line-height:1.4}
+#card .bubble{margin-top:10px;padding-top:8px;border-top:1px solid #333;font-size:15px;font-family:"Noto Sans JP","Hiragino Sans",sans-serif;color:#ccc;line-height:1.5}
+#card .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#card a.btn{display:inline-block;font:inherit;font-size:13px;padding:6px 10px;border-radius:8px;border:1px solid #444;color:#eee;text-decoration:none}
+#card .x{position:absolute;top:6px;right:8px;background:none;border:0;color:#999;font-size:18px;padding:4px 8px}
 </style></head>
 <body>
 <header>
   <input id="url" value="https://rawkuma.net/manga/kenja-no-mago/chapter-1.102762/" spellcheck="false">
   <button id="load">Load chapter</button>
   <button id="detect" class="on" disabled>Detect</button>
-  <button id="toggle" disabled title="Show the recognised text in the boxes (T)">Text</button>
-  <span id="title" style="color:#aaa"></span>
+  <button id="toggle" disabled title="Hide the text to see the art (T)">Art</button>
+  <span id="title" style="color:#aaa;font-size:13px"></span>
 </header>
-<div id="hint">A rawkuma chapter address → its pages. <b>Detect</b> reads the page you are on (comic-text-detector + manga-ocr on this server, a few seconds on CPU; a page read once is instant after). Boxes are selectable text — drag over one, or click it for the words. ← → pages, D detects, T shows the text.</div>
+<div id="hint">Open a page, press <b>Detect</b>: the words are read and laid back where they were. Tap a word you don't know. ← → pages · D detects · T shows the art underneath.</div>
 <div id="pages"></div>
 <div id="stat"></div>
-<main>
-  <div><div id="stage"><img id="img" alt=""></div></div>
-  <aside>
-    <h2>Bubble</h2>
-    <div id="text">Click a box.</div>
-    <div class="row" id="links"></div>
-    <h2>Words</h2>
-    <div id="words"></div>
-  </aside>
-</main>
+<main><div id="stage"><img id="img" alt=""></div></main>
+<div id="card" role="dialog"><button class="x" aria-label="Close">✕</button><div id="cardBody"></div></div>
 <script src="/vendor/kuromoji.js" defer></script>
 <script>
 const $ = (id) => document.getElementById(id)
 let pages = [], current = 0, result = null, tok = null
 const stat = (m) => { $("stat").textContent = m }
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
 
-// Kuromoji, the player's own: cuts a bubble into words, the dictionary form for the lookup.
+// Kuromoji, the player's own: cuts a line into words; the dictionary form is what is looked up.
 const tokenizer = () => new Promise((res) => {
   if (tok) return res(tok)
   const go = () => window.kuromoji.builder({dicPath: "/kuromoji/dict/"}).build((err, t) => { tok = err ? null : t; res(tok) })
   if (window.kuromoji) go(); else document.querySelector('script[src="/vendor/kuromoji.js"]').addEventListener("load", go)
 })
+tokenizer()
 
 async function loadChapter() {
   const u = $("url").value.trim()
@@ -77,12 +93,13 @@ async function loadChapter() {
 }
 
 function show(i) {
-  current = i; result = null
+  current = i; result = null; closeCard()
   for (const [k, b] of [...$("pages").children].entries()) b.classList.toggle("on", k === i)
-  clearBoxes(); $("text").textContent = "Click a box."; $("words").innerHTML = ""; $("links").innerHTML = ""
+  clearBoxes()
   $("img").src = "/lab/manga/img?u=" + encodeURIComponent(pages[i])
-  $("detect").disabled = false; $("toggle").disabled = true; $("toggle").classList.remove("on")
+  $("detect").disabled = false; $("toggle").disabled = true; $("stage").classList.remove("hide"); $("toggle").classList.remove("on")
   history.replaceState(null, "", "#p" + (i + 1))
+  window.scrollTo({top: $("stage").offsetTop - 60, behavior: "instant"})
 }
 
 function clearBoxes() { for (const b of $("stage").querySelectorAll(".box")) b.remove() }
@@ -99,82 +116,97 @@ async function detect() {
   if (page !== current) return
   result = d
   const ms = Math.round(performance.now() - t0)
-  stat(`${(d.blocks || []).length} boxes · ${d.kept ? "kept from before, " : d.ms + " ms in the OCR worker, "}${ms} ms in all · ${d.img_width}×${d.img_height}`)
-  draw(); $("toggle").disabled = false
+  stat(`${(d.blocks || []).length} bubbles · ${d.kept ? "kept from before, " : d.ms + " ms in the OCR worker, "}${ms} ms in all`)
+  await draw(); $("toggle").disabled = false
 }
 
-// The boxes, scaled from the picture's own pixels to how large it is drawn here; vertical text
-// written vertically, the font size the detector's, the text transparent and selectable.
-function draw() {
+// Every box where the OCR found it, the text inside it sized to fit: vertical text as columns
+// (one per line the OCR gave, right to left), horizontal as rows; each word a span to tap.
+async function draw() {
   clearBoxes()
   if (!result) return
+  const t = await tokenizer()
   const img = $("img"), sx = img.clientWidth / result.img_width, sy = img.clientHeight / result.img_height
   result.blocks.forEach((blk, i) => {
+    const lines = (blk.lines || []).filter((l) => l && l.trim())
+    if (!lines.length) return
     const [x1, y1, x2, y2] = blk.box
+    const w = (x2 - x1) * sx, h = (y2 - y1) * sy
     const el = document.createElement("div")
-    el.className = "box" + (blk.vertical ? " v" : "") + ((blk.lines || []).join("").length < 2 ? " low" : "")
-    el.style.left = (x1 * sx) + "px"; el.style.top = (y1 * sy) + "px"
-    el.style.width = Math.max(8, (x2 - x1) * sx) + "px"; el.style.height = Math.max(8, (y2 - y1) * sy) + "px"
-    el.style.fontSize = Math.max(8, (blk.font_size || 16) * (blk.vertical ? sx : sy)) + "px"
-    el.textContent = (blk.lines || []).join("\n")
-    el.title = (blk.lines || []).join(" / ")
+    el.className = "box " + (blk.vertical ? "v" : "h") + (lines.join("").length < 2 ? " low" : "")
+    el.style.left = (x1 * sx) + "px"; el.style.top = (y1 * sy) + "px"; el.style.width = Math.max(10, w) + "px"; el.style.height = Math.max(10, h) + "px"
+    const longest = Math.max(...lines.map((l) => [...l].length))
+    // Fit: along the line, the box's length over the longest line; across, the box's thickness
+    // over the number of lines. Never under 13 px — on a phone a bubble is 40 px wide and three
+    // columns of readable text do not fit it, so the card grows past the bubble's edge, centred on
+    // it, rather than the columns being squeezed over one another (the first phone screenshot).
+    const along = (blk.vertical ? h : w) / Math.max(1, longest) / 1.12, across = (blk.vertical ? w : h) / lines.length / 1.12
+    const font = Math.max(13, Math.min(along, across))
+    const needAcross = lines.length * font * 1.12 + 4, needAlong = longest * font * 1.12 + 4
+    const bw = blk.vertical ? Math.max(w, needAcross) : Math.max(w, needAlong)
+    const bh = blk.vertical ? Math.max(h, needAlong) : Math.max(h, needAcross)
+    el.style.left = (x1 * sx - (bw - w) / 2) + "px"; el.style.top = (y1 * sy - (bh - h) / 2) + "px"
+    el.style.width = bw + "px"; el.style.height = bh + "px"
+    el.style.fontSize = font + "px"
     el.dataset.i = i
-    el.addEventListener("click", () => pick(i))
+    el.dataset.text = lines.join("")
+    for (const line of lines) {
+      const ln = document.createElement("span"); ln.className = "ln"
+      const parts = t ? t.tokenize(line) : [{surface_form: line, basic_form: line, pos: "名詞"}]
+      // In a vertical column every character is its own block (see the CSS); ー and brackets turn.
+      const fill = (span, text) => {
+        if (!blk.vertical) { span.textContent = text; return }
+        for (const ch of [...text]) { const c = document.createElement("span"); c.className = "c" + (/[ー〜「」『』（）()…\-]/.test(ch) ? " turn" : ""); c.textContent = ch; span.appendChild(c) }
+      }
+      for (const p of parts) {
+        if (/^記号/.test(p.pos) || !p.surface_form.trim()) { const k = document.createElement("span"); k.className = "p"; fill(k, p.surface_form); ln.appendChild(k); continue }
+        const s = document.createElement("span"); s.className = "w"; fill(s, p.surface_form)
+        s.dataset.q = p.basic_form && p.basic_form !== "*" ? p.basic_form : p.surface_form
+        s.dataset.pos = p.pos
+        s.addEventListener("click", (e) => { e.stopPropagation(); lookup(s, el.dataset.text) })
+        ln.appendChild(s)
+      }
+      el.appendChild(ln)
+    }
     $("stage").appendChild(el)
   })
-  if ($("toggle").classList.contains("on")) for (const b of $("stage").querySelectorAll(".box")) b.classList.add("show")
 }
 
-async function pick(i) {
-  for (const b of $("stage").querySelectorAll(".box")) b.classList.toggle("pick", +b.dataset.i === i)
-  const text = (result.blocks[i].lines || []).join("")
-  $("text").textContent = text
-  const enc = encodeURIComponent(text)
-  $("links").innerHTML = `<a class="btn" target="_blank" rel="noopener" href="https://jisho.org/search/${enc}">Jisho</a>` +
-    `<a class="btn" target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google Translate</a>` +
-    `<a class="btn" target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a>`
-  $("words").innerHTML = `<div class="def"><small>cutting into words…</small></div>`
-  const t = await tokenizer()
-  if (!t) { $("words").innerHTML = `<div class="def"><small>Kuromoji did not load</small></div>`; return }
-  const words = t.tokenize(text).filter((w) => !/^(記号|助詞|助動詞)/.test(w.pos) && w.surface_form.trim())
-  // The bubble as clickable words.
-  $("text").innerHTML = t.tokenize(text).map((w) => /^(記号|助詞|助動詞)/.test(w.pos) ? esc(w.surface_form) : `<span class="w" data-q="${esc(w.basic_form === "*" ? w.surface_form : w.basic_form)}">${esc(w.surface_form)}</span>`).join("")
-  for (const s of $("text").querySelectorAll(".w")) s.addEventListener("click", () => lookup(s.dataset.q, true))
-  $("words").innerHTML = ""
-  const seen = new Set()
-  for (const w of words) {
-    const q = w.basic_form === "*" ? w.surface_form : w.basic_form
-    if (seen.has(q)) continue; seen.add(q)
-    lookup(q, false)
-    if (seen.size >= 12) break
-  }
-}
-
-// The site's own dictionary (Jisho through /dict/ja, cached a day on the server).
-async function lookup(q, top) {
-  const box = document.createElement("div"); box.className = "def"; box.innerHTML = `<b>${esc(q)}</b> <small>…</small>`
-  if (top) $("words").prepend(box); else $("words").appendChild(box)
+// The word's card: the site's own dictionary (Jisho through /dict/ja), the whole bubble under it
+// with links to translate it, at the foot of the screen so nothing moves on the page.
+async function lookup(span, bubble) {
+  for (const s of $("stage").querySelectorAll(".w.hit")) s.classList.remove("hit")
+  span.classList.add("hit")
+  const q = span.dataset.q, surface = span.textContent
+  openCard(`<div class="word">${esc(surface)}${q !== surface ? ` <span class="pos">→ ${esc(q)}</span>` : ""}</div><div class="meaning" style="color:#999">looking up…</div>`)
   try {
     const r = await fetch("/dict/ja?q=" + encodeURIComponent(q))
-    if (!r.ok) { box.innerHTML = `<b>${esc(q)}</b> <small>${r.status}</small>`; return }
-    const d = await r.json()
-    // `Roki.Dictionary`: {entries: [{word, reading, pos, meanings}]}, meanings a list (of lists) of glosses.
+    const d = r.ok ? await r.json() : {entries: []}
     const e = (d.entries || [])[0]
-    if (!e) { box.innerHTML = `<b>${esc(q)}</b> <small>nothing known</small>`; return }
-    const meanings = (e.meanings || []).flat().slice(0, 6).join(", ")
-    box.innerHTML = `<b>${esc(e.word || q)}</b> <small>${esc(e.reading || "")}${e.pos ? " · " + esc(e.pos) : ""}</small><div>${esc(meanings)}</div>`
-  } catch (err) { box.innerHTML = `<b>${esc(q)}</b> <small>${esc(err.message)}</small>` }
+    const head = `<div class="word">${esc(e ? e.word || q : surface)}<span class="reading">${esc(e && e.reading || "")}</span><span class="pos">${esc(e && e.pos || span.dataset.pos.split(",")[0] || "")}</span></div>`
+    const meaning = e ? `<div class="meaning">${esc((e.meanings || []).flat().slice(0, 8).join("; "))}</div>` : `<div class="meaning" style="color:#999">nothing known for ${esc(q)}</div>`
+    const enc = encodeURIComponent(bubble), encw = encodeURIComponent(q)
+    openCard(head + meaning +
+      `<div class="bubble">${esc(bubble)}</div>` +
+      `<div class="row"><a class="btn" target="_blank" rel="noopener" href="https://jisho.org/search/${encw}">Jisho</a>` +
+      `<a class="btn" target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Translate the bubble</a>` +
+      `<a class="btn" target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`)
+  } catch (err) { openCard(`<div class="word">${esc(surface)}</div><div class="meaning">${esc(err.message)}</div>`) }
 }
-
-const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
+function openCard(html) { $("cardBody").innerHTML = html; $("card").classList.add("open") }
+function closeCard() { $("card").classList.remove("open"); for (const s of $("stage").querySelectorAll(".w.hit")) s.classList.remove("hit") }
 
 $("load").onclick = loadChapter
 $("detect").onclick = detect
-$("toggle").onclick = () => { const on = $("toggle").classList.toggle("on"); for (const b of $("stage").querySelectorAll(".box")) b.classList.toggle("show", on) }
-$("img").addEventListener("load", draw)
-window.addEventListener("resize", draw)
+$("toggle").onclick = () => { const on = $("toggle").classList.toggle("on"); $("stage").classList.toggle("hide", on) }
+$("card").querySelector(".x").onclick = closeCard
+document.addEventListener("click", (e) => { if (!e.target.closest("#card") && !e.target.closest(".w")) closeCard() })
+$("img").addEventListener("load", () => { if (result) draw() })
+let resizeTimer = null
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (result) draw() }, 150) })
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return
+  if (e.key === "Escape") closeCard()
   if (e.key === "ArrowRight" && current < pages.length - 1) show(current + 1)
   if (e.key === "ArrowLeft" && current > 0) show(current - 1)
   if (e.key === "d" || e.key === "D") detect()
