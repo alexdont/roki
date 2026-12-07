@@ -846,6 +846,34 @@ for the audio's sake. Fewer bytes per seek is upstream work — filed as
 clusters incrementally, no backward retry for all-key tracks) — or a spliced input in roki (header +
 a cluster rewritten from the keyframe), not done.
 
+**Mediabunny's issue tracker, read on 2026-12-07** for what touches this player (reader + Matroska
+demux + copy into fMP4 + MSE), and what was done about it:
+- **#581 (fixed after 1.62.0)**: `getPacket`/`computeDuration` rescanned the *whole file* when an audio
+  track ends before the last cue points — mkvmerge files with video-only cues and a dub shorter than
+  the credits (18.9 GB read on one). Our 1.62.1 had it; the Mac's Mutiny (a Russian-dubbed remux)
+  reading 251 MB before its first frame and stalling on a seek fits it exactly. Gone with 1.66.5.
+- **#681 (open)**: `UrlSource` cannot stop a request behind a read no longer needed; its open-ended
+  streams run on until their buffer fills (one sent 59 MB on a 6 MB/s link, 2.5 s of it after the
+  seek, sharing the link with the seek's reads). Adopted the reporter's workaround: a `fetchFn` that
+  gives every request an abort handle tagged with the run that asked (`inflight`), `abortBefore` at
+  each restart, `getRetryDelay` null for an aborted request.
+- **#694 / #693 (open)**: copying Opus from Matroska to MP4 — frames in a cluster's last laced block
+  get duration 0 without a `DefaultDuration` (sound cutting out at every cluster end on mkvmerge
+  files), and since 1.66.4 one longer frame stretches every frame after it (drift). Opus is
+  re-encoded until they close (`tune.copyOpus`, off; AAC/MP3 and the passthrough list still copy).
+- **#654, #674 (fixed by 1.66.5)**: HEVC copy kept RASL frames after a CRA (corrupt first frames)
+  and wrote repeated decode times on open-GOP x265 — both on our HEVC copy path, both in 1.66.5.
+- **#549 (fixed)**: AAC in MP4 needs a `roll` group or AVFoundation trims 2112 frames — Safari
+  playing our re-encoded AAC. **#621 (fixed 1.65.2)**: `getKeyPacket` after `getPacket` rescanned
+  from the start with sparse keyframes.
+- **Available, not taken yet**: official `@mediabunny/ac3`, `@mediabunny/dts`, `@mediabunny/truehd`
+  (1.66.5, libavcodec; TrueHD is what our own `dolby.wasm` shim lacks — a remux whose only original
+  track is TrueHD has no audio in the device player today); `@hevcjs/mediabunny-plugin` (#592), a WASM
+  HEVC decoder — with WebCodecs' H.264 encoder it would move the HEVC re-encode for Firefox/Linux
+  Chrome off the server onto desktops that can carry it; #680 (FLAC files seek from the start) is
+  about `.flac` files, not FLAC in Matroska; #602/#528 (AVC parameter sets changing mid-stream) is
+  broadcast captures, not releases.
+
 ## The device player's start, benchmarked (2026-12-06)
 `test/e2e/player_start_bench.js` (Chromium, `/lab/local.html`, a 150 MB test film from a range
 server with a byte rate and a per-request latency; MP4 with the index in front and MKV with it at

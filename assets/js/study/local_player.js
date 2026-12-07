@@ -82,8 +82,27 @@ export async function startLocalPlayer(video, url, opts = {}) {
   // `passthrough`: audio codecs carried as they are when this media engine takes them in MP4
   // (beyond AAC, Opus and MP3, always copied); `encoder`: the re-encode target forced ("aac" or
   // "opus"); `bitrate`: its bitrate; `cacheMB`: the reader's cache. For the benchmarks.
-  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true, window: 6 * 1024 * 1024, passthrough: ["ac3", "eac3", "dts", "flac"], encoder: null, bitrate: 160000, cacheMB: 96}, opts.tune || {})
-  const source = new MB.UrlSource(url, {maxCacheSize: tune.cacheMB * 1024 * 1024, prefetchProfile: tune.prefetch})
+  // `copyOpus`: off — mediabunny's Matroska→MP4 copy of Opus has two open faults (#694: frames in
+  // a cluster's last laced block get duration 0 without a DefaultDuration, the sound cutting out at
+  // every cluster end on mkvmerge files; #693: one longer frame stretches every frame after it,
+  // audio drifting); re-encoded, the frames get their durations back. Back to copy when they close.
+  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true, window: 6 * 1024 * 1024, passthrough: ["ac3", "eac3", "dts", "flac"], copyOpus: false, encoder: null, bitrate: 160000, cacheMB: 96}, opts.tune || {})
+  // Every request the reader makes carries an abort handle of ours, tagged with the run that asked
+  // for it: a seek ends the runs before it, and their open-ended streams — which the reader has
+  // no way to stop (mediabunny #681) and kept sending until their buffer was full — are cut at
+  // once instead of sharing the link with the seek's own reads (one such stream sent 59 MB on a
+  // 6 MB/s link, 2.5 s of it after the seek). An aborted request is not retried.
+  const inflight = new Map()
+  const fetchFn = (input, init) => {
+    const ac = new AbortController()
+    inflight.set(ac, readGen)
+    const p = fetch(input, {...(init || {}), signal: ac.signal})
+    p.catch(() => {}).finally(() => { if (ac.signal.aborted) inflight.delete(ac) })
+    return p
+  }
+  const abortBefore = (gen) => { for (const [ac, g] of inflight) if (g < gen) { inflight.delete(ac); try { ac.abort() } catch (e) {} } }
+  const getRetryDelay = (attempts, err) => (err && err.name === "AbortError" ? null : attempts < 4 ? Math.min(0.5 * 2 ** attempts, 4) : null)
+  const source = new MB.UrlSource(url, {maxCacheSize: tune.cacheMB * 1024 * 1024, prefetchProfile: tune.prefetch, fetchFn, getRetryDelay})
   // Every window the reader fetches is shown to the scanner (it only follows the structure and
   // keeps the subtitle blocks; nothing is read twice).
   // The parts of the file read so far, merged: a read returns its cached window again and again, and
@@ -302,7 +321,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
   for (const t of tracks) {
     if (t.type !== "audio") continue
     const codecString = await t.getCodecParameterString().catch(() => null)
-    const copyable = ["aac", "opus", "mp3", ...tune.passthrough].includes(t.codec) && codecString && supportsType(mime("audio", codecString))
+    const copyable = ["aac", "mp3", ...(tune.copyOpus ? ["opus"] : []), ...tune.passthrough].includes(t.codec) && codecString && supportsType(mime("audio", codecString))
     if (!copyable && DOLBY_LIKE.test(String(t.codec || t.internalCodecId || ""))) await dolbyReady
     const canDecode = copyable || await t.canDecode().catch(() => false)
     const how = copyable ? "copy" : canDecode && encoder ? "transcode" : null
@@ -386,6 +405,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     state.starts++
     readGen++
     if (state.run) await state.run.stop()
+    abortBefore(readGen)
     scanner.seek()
     if (state.starts > 1) armWindow()
     const audio = audioIndex >= 0 ? audios[audioIndex] : null
