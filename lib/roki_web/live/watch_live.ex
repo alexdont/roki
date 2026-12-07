@@ -12,7 +12,7 @@ defmodule RokiWeb.WatchLive do
   require Logger
 
   import RokiWeb.StudyComponents
-  import RokiWeb.WatchComponents, only: [now_playing: 3, checks_list: 1, heavy_offer: 1]
+  import RokiWeb.WatchComponents, only: [now_playing: 3, heavy_offer: 1]
 
   alias PhoenixKit.Users.Auth.Scope
   alias Roki.Watch
@@ -1979,35 +1979,16 @@ defmodule RokiWeb.WatchLive do
             <.link navigate={sources_path(assigns)} class="btn">Choose another source</.link>
           </div>
         </div>
-
-        <div
-          :if={
-            (@linked? or @pengu != nil or @pencari != nil) and @player == nil and @failed == nil and
-              @title_error == nil and
-              @decode_prompt == nil
-          }
-          class="wait-late space-y-3 rounded-box bg-base-200 p-6 text-sm"
-          aria-busy="true"
-        >
-          <div class="flex items-center gap-3">
-            <span class="loading loading-spinner loading-sm"></span>
-            <span>{if @probe, do: "Checking releases", else: @status}</span>
-            <span :if={@probe} class="text-base-content/60">{@probe.done}/{@probe.total}</span>
-          </div>
-          <progress
-            class="progress progress-primary w-full"
-            value={if @probe && @probe.total > 0, do: @probe.done}
-            max={if @probe && @probe.total > 0, do: @probe.total}
-          ></progress>
-          <.checks_list checks={@checks} />
-        </div>
       </div>
     </Layouts.app>
 
-    <%!-- Once there is something to play, the player is the page: the whole screen, nothing to scroll. --%>
+    <%!-- The player is the page from the first moment: while the release is still being found it
+          stands black with its own loading overlay saying what the page is doing (`finding`), so a
+          start is one loading, not a card and then a player (2026-12-07). --%>
     <.study_player
-      :if={@player}
+      :if={@player || finding?(assigns)}
       player={@player}
+      finding={if @player == nil, do: finding_text(assigns)}
       progress?={true}
       immersive?={true}
       look={@look}
@@ -2020,9 +2001,22 @@ defmodule RokiWeb.WatchLive do
       home={if @title, do: back_path(assigns), else: ~p"/"}
       sources={sources_path(assigns)}
     />
-    <style :if={@player}>
+    <style :if={@player || finding?(assigns)}>
       html, body { overflow: hidden; height: 100%; overscroll-behavior: none; }
     </style>
     """
   end
+
+  # Before there is a player: a release is being looked for, and nothing has gone wrong yet.
+  defp finding?(assigns) do
+    (assigns.linked? or assigns.pengu != nil or assigns.pencari != nil) and
+      assigns.player == nil and assigns.failed == nil and assigns.title_error == nil and
+      assigns.decode_prompt == nil
+  end
+
+  defp finding_text(%{probe: %{done: done, total: total}}) when is_integer(total) and total > 0,
+    do: "Checking releases · #{done} of #{total}"
+
+  defp finding_text(%{status: status}) when is_binary(status) and status != "", do: status
+  defp finding_text(_assigns), do: "Searching for releases…"
 end

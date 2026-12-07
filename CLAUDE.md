@@ -670,6 +670,12 @@ for the episode (they differ in timing), the one from the release's own group fi
 group. The matching MAL season is the ctx (`search_title` = romaji, `episode` = the episode of that
 MAL entry).
 
+**One loading, not two** (2026-12-07): the watch page renders the player from its first moment —
+black stage, the bar, the player's own loading overlay — and while the release is still being found
+the overlay says what the page is doing (`data-finding` on `#study` → `loader.finding/1` in
+loading.js: "Searching for releases…", "Checking releases · 2 of 8", "Opening the video…"); the
+player's phases then take over in the same box. The separate "Starting" card (`wait-late`, with the
+checks list) is gone; `finding?/1` and `finding_text/1` in `WatchLive` decide what the overlay says.
 **Switching episodes from the player** (2026-12-07): the player's episode menu, Next, Previous and
 autoplay all go to `/watch/...`; the release playing now travels as `?prefer=<hash>` **only when it
 is a season pack** (`prefer_q/1`, `Laev.Episodes.pack?`) — a single episode's hash sent the next

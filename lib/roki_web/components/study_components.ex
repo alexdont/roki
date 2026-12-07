@@ -62,6 +62,11 @@ defmodule RokiWeb.StudyComponents do
     default: nil,
     doc: "the sources page, for a \"Change source\" button in the bar"
 
+  attr :finding, :string,
+    default: nil,
+    doc:
+      "what the page is doing before there is anything to play (\"Searching for releases…\"), shown by the player's own loading overlay"
+
   slot :controls,
     doc: "extra controls above the video (the /study page puts its file pickers here)"
 
@@ -86,6 +91,7 @@ defmodule RokiWeb.StudyComponents do
       phx-hook="StudySidebar"
       data-video="study-video"
       data-player={@data}
+      data-finding={@finding}
       data-progress={to_string(@progress?)}
       data-immersive={to_string(@immersive?)}
       data-look={@look}

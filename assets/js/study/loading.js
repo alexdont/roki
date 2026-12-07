@@ -101,6 +101,7 @@ export function bindLoading(stage, video, study) {
   const fill = bar.firstElementChild
 
   let st = null // this source's start
+  let finding = null // what the page is doing before there is a source (its own words)
   let waitingSince = null
   let wasSeeking = false
   let landing = null // where that read went, until the picture is there
@@ -135,6 +136,14 @@ export function bindLoading(stage, video, study) {
   }
 
   const render = () => {
+    if (!st && finding) {
+      el.hidden = false
+      el.toggleAttribute("data-tap", false)
+      titleEl.textContent = finding
+      detailEl.textContent = ""
+      bar.hidden = true
+      return
+    }
     const now = performance.now()
     if (st) samples.push([now, bytes()])
     samples = samples.filter(([t]) => now - t <= 5000)
@@ -189,12 +198,15 @@ export function bindLoading(stage, video, study) {
   return {
     // A new source: `local` starts by reading the file's length and tracks, a stream by connecting.
     begin({startup = null, local = false, from = 0} = {}) {
+      finding = null
       st = {at: performance.now(), phase: local ? "header" : "connect", starting: true, startup, from, done: 0, parts: new Set(), playRefused: false}
       samples = []
       waitingSince = null
       render()
     },
     phase(name) { if (st) { st.phase = name; render() } },
+    // The page's own words while it finds a release (null once there is one, or nothing to say).
+    finding(text) { if (!st) { finding = text; render() } },
     // The play() promise was refused (no gesture): once ready, the overlay leaves it to the controls.
     playRefused() { if (st) { st.playRefused = true; settle() } },
     // hls.js fragments: their `stats` object, which the loader updates as bytes arrive.

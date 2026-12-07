@@ -273,7 +273,14 @@ export const StudySidebar = {
 
     this.handleEvent("study:subtitles", ({vtt, name}) => this.setPrimary(vtt, name, {lang: "", url: "upload"}))
 
+    this.readFinding()
     this.readPlayer()
+  },
+
+  // Before there is anything to play, the page says what it is doing (`data-finding`); the
+  // loading overlay shows it, where the player's own phases then take over.
+  readFinding() {
+    if (this.loader) this.loader.finding(this.playerUrl ? null : this.el.dataset.finding || null)
   },
 
   // LiveView only ever changes `data-player` on the root (the video and the rest are ignored
@@ -282,6 +289,7 @@ export const StudySidebar = {
     // A patch that lands on the player's markup must not bring back the server's default list state.
     if (this.panelState && this.ui && this.ui.dataset.panel !== this.panelState) this.setPanel(this.panelState)
     this.readPlayer()
+    this.readFinding()
   },
 
   destroyed() {
