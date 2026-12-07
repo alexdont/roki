@@ -35,6 +35,18 @@ main{padding:0 0 60px}
 .box.v .ln > *{display:flex;flex-direction:column;align-items:center}
 .box.v .c{display:block;height:1.12em;line-height:1.12em;width:1em;text-align:center}
 .box.v .c.turn{transform:rotate(90deg)}
+/* Furigana (the Furigana button, F): the reading beside a word that has kanji — to the right of
+   the column in vertical text, over the word in horizontal — in half-size characters; the column
+   is made wider for it, so the cards grow a little when it is on. */
+.box .w{position:relative}
+.rt{display:none;font-size:.5em;color:#444;letter-spacing:0}
+#stage.furi .rt{display:block}
+#stage.furi .box.v .ln{width:1.75em}
+.box.v .rt{position:absolute;left:1.05em;top:0;display:none;flex-direction:column;align-items:center;line-height:1.12em}
+#stage.furi .box.v .rt{display:flex}
+.box.v .rt .c{height:1.12em;width:1em}
+#stage.furi .box.h .ln{height:1.7em;align-items:flex-end}
+.box.h .rt{position:absolute;left:0;right:0;top:-1.05em;text-align:center;white-space:nowrap}
 .box .w{cursor:pointer;border-radius:2px}
 .box .w:hover,.box .w:active{background:rgba(255,102,0,.35)} .box .w.hit{background:rgba(255,102,0,.6)}
 .box.low{border-style:dashed;opacity:.8}
@@ -56,9 +68,10 @@ main{padding:0 0 60px}
   <button id="load">Load chapter</button>
   <button id="detect" class="on" disabled>Detect</button>
   <button id="toggle" disabled title="Hide the text to see the art (T)">Art</button>
+  <button id="furi" title="Readings beside the kanji (F)">Furigana</button>
   <span id="title" style="color:#aaa;font-size:13px"></span>
 </header>
-<div id="hint">Open a page, press <b>Detect</b>: the words are read and laid back where they were. Tap a word you don't know. ← → pages · D detects · T shows the art underneath.</div>
+<div id="hint">Open a page, press <b>Detect</b>: the words are read and laid back where they were. Tap a word you don't know. ← → pages · D detects · T shows the art underneath · F furigana.</div>
 <div id="pages"></div>
 <div id="stat"></div>
 <main><div id="stage"><img id="img" alt=""></div></main>
@@ -142,7 +155,8 @@ async function draw() {
     // it, rather than the columns being squeezed over one another (the first phone screenshot).
     const along = (blk.vertical ? h : w) / Math.max(1, longest) / 1.12, across = (blk.vertical ? w : h) / lines.length / 1.12
     const font = Math.max(13, Math.min(along, across))
-    const needAcross = lines.length * font * 1.12 + 4, needAlong = longest * font * 1.12 + 4
+    const furiOn = $("stage").classList.contains("furi")
+    const needAcross = lines.length * font * (furiOn ? (blk.vertical ? 1.75 : 1.7) : 1.12) + 4, needAlong = longest * font * 1.12 + 4
     const bw = blk.vertical ? Math.max(w, needAcross) : Math.max(w, needAlong)
     const bh = blk.vertical ? Math.max(h, needAlong) : Math.max(h, needAcross)
     el.style.left = (x1 * sx - (bw - w) / 2) + "px"; el.style.top = (y1 * sy - (bh - h) / 2) + "px"
@@ -161,6 +175,8 @@ async function draw() {
       for (const p of parts) {
         if (/^記号/.test(p.pos) || !p.surface_form.trim()) { const k = document.createElement("span"); k.className = "p"; fill(k, p.surface_form); ln.appendChild(k); continue }
         const s = document.createElement("span"); s.className = "w"; fill(s, p.surface_form)
+        const furi = furiFor(p.surface_form, p.reading)
+        if (furi) { const rt = document.createElement("span"); rt.className = "rt"; if (blk.vertical) { for (const ch of [...furi]) { const c = document.createElement("span"); c.className = "c"; c.textContent = ch; rt.appendChild(c) } } else rt.textContent = furi; s.appendChild(rt) }
         s.dataset.q = p.basic_form && p.basic_form !== "*" ? p.basic_form : p.surface_form
         s.dataset.pos = p.pos
         s.addEventListener("click", (e) => { e.stopPropagation(); lookup(s, el.dataset.text) })
@@ -170,6 +186,18 @@ async function draw() {
     }
     $("stage").appendChild(el)
   })
+}
+
+// The reading to show beside a word with kanji: Kuromoji's katakana reading as hiragana, less the
+// kana the word itself already shows at either end (始めよ → シメヨ → し over 始), nothing for a
+// word of kana alone or one Kuromoji does not know.
+const hira = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+function furiFor(surface, reading) {
+  if (!reading || reading === "*" || !/[一-鿿々]/.test(surface)) return null
+  let r = hira(reading), s = hira(surface)
+  while (s.length && r.length && !/[一-鿿々]/.test(s[s.length - 1]) && s[s.length - 1] === r[r.length - 1]) { s = s.slice(0, -1); r = r.slice(0, -1) }
+  while (s.length && r.length && !/[一-鿿々]/.test(s[0]) && s[0] === r[0]) { s = s.slice(1); r = r.slice(1) }
+  return r || null
 }
 
 // The word's card: the site's own dictionary (Jisho through /dict/ja), the whole bubble under it
@@ -199,6 +227,10 @@ function closeCard() { $("card").classList.remove("open"); for (const s of $("st
 $("load").onclick = loadChapter
 $("detect").onclick = detect
 $("toggle").onclick = () => { const on = $("toggle").classList.toggle("on"); $("stage").classList.toggle("hide", on) }
+// Furigana on or off, remembered on this device; the cards are laid again since they grow for it.
+const setFuri = (on) => { $("furi").classList.toggle("on", on); $("stage").classList.toggle("furi", on); try { localStorage.setItem("roki:lab:furi", on ? "1" : "0") } catch (e) {}; if (result) draw() }
+$("furi").onclick = () => setFuri(!$("stage").classList.contains("furi"))
+try { if (localStorage.getItem("roki:lab:furi") === "1") setFuri(true) } catch (e) {}
 $("card").querySelector(".x").onclick = closeCard
 document.addEventListener("click", (e) => { if (!e.target.closest("#card") && !e.target.closest(".w")) closeCard() })
 $("img").addEventListener("load", () => { if (result) draw() })
@@ -211,6 +243,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft" && current > 0) show(current - 1)
   if (e.key === "d" || e.key === "D") detect()
   if (e.key === "t" || e.key === "T") $("toggle").click()
+  if (e.key === "f" || e.key === "F") $("furi").click()
 })
 const wanted = /#p(\d+)/.exec(location.hash)
 loadChapter().then(() => { if (wanted && pages[wanted[1] - 1]) show(wanted[1] - 1) })
