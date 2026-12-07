@@ -292,13 +292,36 @@ defmodule RokiWeb.LabController do
 
   defp rawkuma?(_), do: false
 
+  # A page's picture is fetched from the site once and kept on disk by its address (the `cache`
+  # dataset, under TMPDIR), so the lab's picture, Detect and any later look at the same page cost
+  # the site nothing more — the owner asked not to pull the same pages over and over.
+  @pages_dir Path.join(System.tmp_dir!(), "lab-pages")
+
   defp fetch_page_image(url) do
-    Req.get(url,
-      headers: [{"user-agent", @ua}, {"referer", "https://rawkuma.net/"}],
-      retry: false,
-      receive_timeout: 30_000,
-      decode_body: false
-    )
+    key = :crypto.hash(:sha256, url) |> Base.encode16(case: :lower)
+    bin = Path.join(@pages_dir, key <> ".bin")
+    type = Path.join(@pages_dir, key <> ".type")
+
+    with {:ok, body} <- File.read(bin), {:ok, ct} <- File.read(type) do
+      {:ok, %{status: 200, body: body, headers: %{"content-type" => [ct]}}}
+    else
+      _ ->
+        case Req.get(url,
+               headers: [{"user-agent", @ua}, {"referer", "https://rawkuma.net/"}],
+               retry: false,
+               receive_timeout: 30_000,
+               decode_body: false
+             ) do
+          {:ok, %{status: 200, body: body} = resp} = ok when byte_size(body) > 0 ->
+            File.mkdir_p(@pages_dir)
+            File.write(bin, body)
+            File.write(type, List.first(resp.headers["content-type"] || ["image/jpeg"]))
+            ok
+
+          other ->
+            other
+        end
+    end
   end
 
   defp signed_in(conn) do

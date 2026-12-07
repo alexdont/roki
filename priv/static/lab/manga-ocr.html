@@ -1,56 +1,54 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Manga OCR lab</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"><title>Manga OCR lab</title>
 <style>
-:root{color-scheme:dark}
-body{background:#111;color:#eee;font:15px system-ui;margin:0}
-header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #222;position:sticky;top:0;background:#111;z-index:5}
-header input{flex:1;min-width:200px;font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #444;background:#1a1a1a;color:#eee}
-button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid #444;background:#222;color:#eee;cursor:pointer}
+:root{color-scheme:dark;--hdr:0px}
+html,body{height:100%}
+body{background:#111;color:#eee;font:15px system-ui;margin:0;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid #222;background:#111;z-index:5}
+header input{flex:1;min-width:160px;font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid #444;background:#1a1a1a;color:#eee}
+button{font:inherit;font-size:14px;padding:7px 10px;border-radius:8px;border:1px solid #444;background:#222;color:#eee;cursor:pointer}
 button:disabled{opacity:.5;cursor:default} button.on{background:#f60;border-color:#f60;color:#000}
-#pages{display:flex;gap:4px;flex-wrap:wrap;padding:6px 10px}
-#pages button{padding:4px 8px;font-size:13px}
-#stat{color:#9f9;font:13px ui-monospace,monospace;white-space:pre-wrap;padding:4px 10px}
-#hint{color:#999;font-size:13px;padding:0 10px 6px}
-main{padding:0 0 60px}
-#stage{position:relative;display:block;width:100%;line-height:0;background:#000}
-#stage img{width:100%;height:auto;display:block}
-/* The text laid back where it was read from: a pale card over the bubble, dark text, each word a
-   target. Vertical text written vertically, one column per line the OCR gave. */
+#pages{display:flex;gap:4px;overflow-x:auto;padding:4px 8px;scrollbar-width:none;flex:0 0 auto}
+#pages::-webkit-scrollbar{display:none}
+#pages button{padding:3px 8px;font-size:12px;flex:0 0 auto}
+#stat{color:#9f9;font:12px ui-monospace,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 8px;flex:0 0 auto}
+/* The frame is the screen; the stage (page + text cards) is moved and scaled inside it to show
+   the whole page or one panel. */
+#frame{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;background:#000;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform .22s cubic-bezier(.2,.7,.2,1);line-height:0;will-change:transform}
+#stage.jump{transition:none}
+#stage img{display:block;width:100%;height:auto}
+#frame.hide .box{display:none}
+#frame.nodebug .pan{display:none}
+.pan{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.pan polygon{fill:rgba(255,59,107,.14);stroke:#ff3b6b;stroke-width:3;vector-effect:non-scaling-stroke}
+.pan polygon.cur{fill:rgba(54,211,153,.16);stroke:#36d399}
+.pan text{font:700 28px system-ui;fill:#fff;paint-order:stroke;stroke:#000;stroke-width:6px}
 .box{position:absolute;box-sizing:border-box;border-radius:3px;background:rgba(255,255,255,.93);color:#111;border:1px solid rgba(255,102,0,.6);
   font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic","Meiryo",sans-serif;line-height:1.12;overflow:visible;display:flex;align-items:stretch;justify-content:center;gap:0;padding:1px;
   user-select:text;-webkit-user-select:text;cursor:default}
 .box.h{flex-direction:column} .box.v{flex-direction:row-reverse}
-/* A line is a flex strip of word blocks — a column of them for vertical text, a row for
-   horizontal — rather than one run of inline spans: inside a vertical inline run Chromium (with a
-   fallback Japanese font) gave some two-kanji spans no advance at all, and a column's glyphs were
-   drawn over one another. A block per word always takes its room. */
 .box .ln{display:flex;flex:0 0 auto;white-space:nowrap;align-items:center;justify-content:center}
 .box.h .ln{flex-direction:row;height:1.12em}
 .box.h .ln > *{display:inline-block}
-/* Vertical text as a column of single-character blocks in horizontal writing: Japanese glyphs are
-   square, so it reads as vertical text, and it needs no vertical font metrics — this box's
-   Chromium (no Noto Sans JP) gave every kanji a zero advance in `writing-mode: vertical-rl` and
-   drew a column's glyphs over one another. The long-vowel mark and brackets are turned. */
 .box.v .ln{flex-direction:column;width:1.12em}
 .box.v .ln > *{display:flex;flex-direction:column;align-items:center}
 .box.v .c{display:block;height:1.12em;line-height:1.12em;width:1em;text-align:center}
 .box.v .c.turn{transform:rotate(90deg)}
-/* Furigana (the Furigana button, F): the reading beside a word that has kanji — to the right of
-   the column in vertical text, over the word in horizontal — in half-size characters; the column
-   is made wider for it, so the cards grow a little when it is on. */
-.box .w{position:relative}
-.rt{display:none;font-size:.5em;color:#444;letter-spacing:0}
-#stage.furi .rt{display:block}
-#stage.furi .box.v .ln{width:1.75em}
-.box.v .rt{position:absolute;left:1.05em;top:0;display:none;flex-direction:column;align-items:center;line-height:1.12em}
-#stage.furi .box.v .rt{display:flex}
-.box.v .rt .c{height:1.12em;width:1em}
-#stage.furi .box.h .ln{height:1.7em;align-items:flex-end}
-.box.h .rt{position:absolute;left:0;right:0;top:-1.05em;text-align:center;white-space:nowrap}
-.box .w{cursor:pointer;border-radius:2px}
+.box .w{position:relative;cursor:pointer;border-radius:2px}
 .box .w:hover,.box .w:active{background:rgba(255,102,0,.35)} .box .w.hit{background:rgba(255,102,0,.6)}
 .box.low{border-style:dashed;opacity:.8}
-#stage.hide .box{display:none}
+.rt{display:none;font-size:.5em;color:#444;letter-spacing:0}
+#frame.furi .rt{display:block}
+#frame.furi .box.v .ln{width:1.75em}
+.box.v .rt{position:absolute;left:1.05em;top:0;display:none;flex-direction:column;align-items:center;line-height:1.12em}
+#frame.furi .box.v .rt{display:flex}
+.box.v .rt .c{height:1.12em;width:1em}
+#frame.furi .box.h .ln{height:1.7em;align-items:flex-end}
+.box.h .rt{position:absolute;left:0;right:0;top:-1.05em;text-align:center;white-space:nowrap}
+#prev,#next{position:absolute;top:50%;transform:translateY(-50%);z-index:3;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.2);color:#fff;font-size:22px;padding:10px 12px;border-radius:999px;opacity:.55}
+#prev{left:6px} #next{right:6px}
+#where{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:4px 10px;border-radius:999px;pointer-events:none}
 #card{position:fixed;left:8px;right:8px;bottom:8px;z-index:20;background:#1c1c1c;border:1px solid #444;border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.6);max-height:50vh;overflow:auto;display:none}
 #card.open{display:block}
 @media (min-width:900px){#card{left:auto;right:16px;bottom:16px;width:360px}}
@@ -65,25 +63,31 @@ main{padding:0 0 60px}
 <body>
 <header>
   <input id="url" value="https://rawkuma.net/manga/kenja-no-mago/chapter-1.102762/" spellcheck="false">
-  <button id="load">Load chapter</button>
+  <button id="load">Load</button>
   <button id="detect" class="on" disabled>Detect</button>
+  <button id="page" disabled title="The whole page (P)">Page</button>
   <button id="toggle" disabled title="Hide the text to see the art (T)">Art</button>
   <button id="furi" title="Readings beside the kanji (F)">Furigana</button>
-  <span id="title" style="color:#aaa;font-size:13px"></span>
+  <button id="debug" title="Every panel outlined and numbered (B)">Panels</button>
 </header>
-<div id="hint">Open a page, press <b>Detect</b>: the words are read and laid back where they were. Tap a word you don't know. ← → pages · D detects · T shows the art underneath · F furigana.</div>
 <div id="pages"></div>
-<div id="stat"></div>
-<main><div id="stage"><img id="img" alt=""></div></main>
+<div id="stat">Load a chapter, open a page, press Detect: the panels are found and the words read; the first panel opens with its words laid back in place — tap a word for its meaning, tap the picture for the next panel.</div>
+<div id="frame" class="nodebug">
+  <div id="stage"><img id="img" alt=""><svg class="pan" id="pan"></svg></div>
+  <button id="prev" aria-label="Previous panel">‹</button>
+  <button id="next" aria-label="Next panel">›</button>
+  <div id="where" hidden></div>
+</div>
 <div id="card" role="dialog"><button class="x" aria-label="Close">✕</button><div id="cardBody"></div></div>
 <script src="/vendor/kuromoji.js" defer></script>
-<script>
+<script type="module">
 const $ = (id) => document.getElementById(id)
-let pages = [], current = 0, result = null, tok = null
+let pages = [], current = 0, ocr = null, panels = null, focusIdx = -1, tok = null, detecting = false
 const stat = (m) => { $("stat").textContent = m }
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
+const frame = $("frame"), stage = $("stage"), img = $("img")
 
-// Kuromoji, the player's own: cuts a line into words; the dictionary form is what is looked up.
+// ── Kuromoji (the player's own): a line into words, the dictionary form for the lookup ────────
 const tokenizer = () => new Promise((res) => {
   if (tok) return res(tok)
   const go = () => window.kuromoji.builder({dicPath: "/kuromoji/dict/"}).build((err, t) => { tok = err ? null : t; res(tok) })
@@ -91,6 +95,35 @@ const tokenizer = () => new Promise((res) => {
 })
 tokenizer()
 
+// ── The panel detector (smart-panels takeout), in a module worker, the main thread if not ────
+let worker = null, workerBroken = false, jobId = 0
+const jobs = new Map()
+function panelWorker() {
+  if (worker || workerBroken) return worker
+  try {
+    worker = new Worker("/lab/panel_worker.js", {type: "module"})
+    worker.onmessage = ({data}) => { const j = jobs.get(data.id); if (!j) return; jobs.delete(data.id); data.error ? j.reject(new Error(data.error)) : j.resolve(data.result) }
+    worker.onerror = () => { workerBroken = true; worker = null; for (const j of jobs.values()) j.retry(); jobs.clear() }
+  } catch (e) { workerBroken = true }
+  return worker
+}
+async function detectPanels(image) {
+  const t0 = performance.now()
+  const nw = image.naturalWidth, nh = image.naturalHeight
+  const cv = document.createElement("canvas"); cv.width = nw; cv.height = nh
+  const ctx = cv.getContext("2d", {willReadFrequently: true}); ctx.drawImage(image, 0, 0)
+  const px = ctx.getImageData(0, 0, nw, nh).data
+  const local = async () => { const m = await import("/lab/panel_detect.js"); return {...m.detectFromImage(px, nw, nh, "rtl"), ms: Math.round(performance.now() - t0)} }
+  const w = panelWorker()
+  if (!w) return local()
+  return new Promise((resolve, reject) => {
+    const id = ++jobId
+    jobs.set(id, {resolve: (r) => resolve({...r, ms: Math.round(performance.now() - t0)}), reject, retry: () => local().then(resolve, reject)})
+    w.postMessage({id, px, nw, nh, direction: "rtl"}, [px.buffer])
+  })
+}
+
+// ── Chapter and pages ───────────────────────────────────────────────────────────────────────────
 async function loadChapter() {
   const u = $("url").value.trim()
   stat("reading the chapter page…")
@@ -98,82 +131,150 @@ async function loadChapter() {
   if (!r.ok) { stat(`chapter: ${r.status} ${await r.text()}`); return }
   const d = await r.json()
   pages = d.pages || []
-  $("title").textContent = d.title || ""
+  document.title = (d.title || "Manga OCR lab")
   $("pages").innerHTML = ""
   pages.forEach((p, i) => { const b = document.createElement("button"); b.textContent = i + 1; b.onclick = () => show(i); $("pages").appendChild(b) })
-  stat(`${pages.length} pages`)
+  stat(`${pages.length} pages — open one and press Detect`)
   if (pages.length) show(0)
 }
 
+let pageLoaded = null
 function show(i) {
-  current = i; result = null; closeCard()
-  for (const [k, b] of [...$("pages").children].entries()) b.classList.toggle("on", k === i)
-  clearBoxes()
-  $("img").src = "/lab/manga/img?u=" + encodeURIComponent(pages[i])
-  $("detect").disabled = false; $("toggle").disabled = true; $("stage").classList.remove("hide"); $("toggle").classList.remove("on")
+  current = i; ocr = null; panels = null; focusIdx = -1; closeCard()
+  for (const [k, b] of [...$("pages").children].entries()) { b.classList.toggle("on", k === i); if (k === i) b.scrollIntoView({inline: "center", block: "nearest"}) }
+  clearBoxes(); $("pan").replaceChildren(); $("where").hidden = true
+  pageLoaded = new Promise((res) => { img.onload = () => { fitPage(true); res() } })
+  img.src = "/lab/manga/img?u=" + encodeURIComponent(pages[i])
+  $("detect").disabled = false; $("page").disabled = true; $("toggle").disabled = true
+  frame.classList.remove("hide"); $("toggle").classList.remove("on")
   history.replaceState(null, "", "#p" + (i + 1))
-  window.scrollTo({top: $("stage").offsetTop - 60, behavior: "instant"})
+  stat(`page ${i + 1} of ${pages.length} — press Detect`)
+  return pageLoaded
 }
+function clearBoxes() { for (const b of stage.querySelectorAll(".box")) b.remove() }
 
-function clearBoxes() { for (const b of $("stage").querySelectorAll(".box")) b.remove() }
-
-async function detect() {
-  if (!pages[current]) return
+// ── Detect: the panels here, the words on the server, at the same time ─────────────────────────
+async function detect(then = "first") {
+  if (!pages[current] || detecting) return
   const page = current
-  $("detect").disabled = true; $("detect").textContent = "Reading the page…"
+  detecting = true
+  $("detect").disabled = true; $("detect").textContent = "Reading…"
   const t0 = performance.now()
-  const r = await fetch("/lab/manga/ocr", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({u: pages[page]})})
+  await pageLoaded
+  const [ocrRes, panRes] = await Promise.allSettled([
+    fetch("/lab/manga/ocr", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({u: pages[page]})}).then(async (r) => { if (!r.ok) throw new Error(`${r.status} ${await r.text()}`); return r.json() }),
+    detectPanels(img),
+  ])
+  detecting = false
   $("detect").textContent = "Detect"; $("detect").disabled = false
-  if (!r.ok) { stat(`detect: ${r.status} ${await r.text()}`); return }
-  const d = await r.json()
   if (page !== current) return
-  result = d
   const ms = Math.round(performance.now() - t0)
-  stat(`${(d.blocks || []).length} bubbles · ${d.kept ? "kept from before, " : d.ms + " ms in the OCR worker, "}${ms} ms in all`)
-  await draw(); $("toggle").disabled = false
+  if (ocrRes.status === "fulfilled") { ocr = ocrRes.value; await drawBoxes() } else stat(`words: ${ocrRes.reason.message}`)
+  if (panRes.status === "fulfilled") { panels = panRes.value.panels || []; drawPanels() } else { panels = []; console.warn("panels", panRes.reason) }
+  $("page").disabled = false; $("toggle").disabled = !ocr
+  const o = ocr ? `${(ocr.blocks || []).length} bubbles (${ocr.kept ? "kept" : ocr.ms + " ms"})` : "no words"
+  const pn = panRes.status === "fulfilled" ? `${panels.length} panels (${panRes.value.ms} ms)` : "panels failed"
+  stat(`${pn} · ${o} · ${ms} ms in all`)
+  if (then === "first" && panels.length) focus(0)
+  else if (then === "last" && panels.length) focus(panels.length - 1)
+  else fitPage()
 }
 
-// Every box where the OCR found it, the text inside it sized to fit: vertical text as columns
-// (one per line the OCR gave, right to left), horizontal as rows; each word a span to tap.
-async function draw() {
+// ── Panels: the camera ──────────────────────────────────────────────────────────────────────────
+const PAD = 0.03, MAX_ZOOM = 3
+const stageScale = () => img.clientWidth / (img.naturalWidth || 1) // natural px → stage px
+function panelRect(p) {
+  const k = stageScale()
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  const add = (pts) => pts.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y) })
+  add(p.hull); (p.escapes || []).forEach((e) => add(e.hull))
+  const pad = PAD * Math.max(x1 - x0, y1 - y0)
+  return {x: (x0 - pad) * k, y: (y0 - pad) * k, w: (x1 - x0 + 2 * pad) * k, h: (y1 - y0 + 2 * pad) * k}
+}
+// Move the stage so `r` (stage px) fills the frame, centred; `cap` limits the zoom.
+function frameRect(r, cap, jump) {
+  const fw = frame.clientWidth, fh = frame.clientHeight
+  let s = Math.min(fw / r.w, fh / r.h)
+  if (cap && s > cap) s = cap
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2
+  stage.classList.toggle("jump", !!jump)
+  stage.style.transform = `translate(${(fw / 2 - cx * s).toFixed(1)}px, ${(fh / 2 - cy * s).toFixed(1)}px) scale(${s.toFixed(4)})`
+  if (jump) requestAnimationFrame(() => stage.classList.remove("jump"))
+}
+function fitScale() { return Math.min(frame.clientWidth / stage.clientWidth, frame.clientHeight / stage.clientHeight) }
+function fitPage(jump) {
+  focusIdx = -1
+  stage.style.width = frame.clientWidth + "px"
+  frameRect({x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight}, null, jump)
+  $("where").hidden = !panels || !panels.length
+  if (panels && panels.length) $("where").textContent = `${panels.length} panels · tap to start`
+  markCurrent()
+}
+function focus(i, jump) {
+  if (!panels || !panels[i]) return
+  focusIdx = i
+  const r = panelRect(panels[i])
+  // A panel as big as the page is the page.
+  if (r.w * r.h >= 0.85 * stage.clientWidth * stage.clientHeight) frameRect({x: 0, y: 0, w: stage.clientWidth, h: stage.clientHeight}, null, jump)
+  else frameRect(r, fitScale() * MAX_ZOOM, jump)
+  $("where").hidden = false; $("where").textContent = `panel ${i + 1} / ${panels.length}`
+  markCurrent()
+}
+function step(dir) {
+  if (!panels || !panels.length) return
+  if (focusIdx < 0) { focus(dir > 0 ? 0 : panels.length - 1); return }
+  const next = focusIdx + dir
+  if (next >= panels.length) { if (current < pages.length - 1) { show(current + 1).then(() => detect("first")) } else { fitPage(); $("where").textContent = "the last panel of the last page" } return }
+  if (next < 0) { if (current > 0) { show(current - 1).then(() => detect("last")) } return }
+  focus(next)
+}
+function drawPanels() {
+  const svg = $("pan"); svg.replaceChildren()
+  if (!panels) return
+  const nw = img.naturalWidth, nh = img.naturalHeight
+  svg.setAttribute("viewBox", `0 0 ${nw} ${nh}`); svg.setAttribute("preserveAspectRatio", "none")
+  panels.forEach((p, i) => {
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon")
+    poly.setAttribute("points", p.hull.map(([x, y]) => `${x},${y}`).join(" ")); poly.dataset.i = i
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text")
+    t.setAttribute("x", p.x + 10); t.setAttribute("y", p.y + 34); t.textContent = i + 1
+    svg.append(poly, t)
+  })
+  markCurrent()
+}
+function markCurrent() { for (const el of $("pan").querySelectorAll("polygon")) el.classList.toggle("cur", +el.dataset.i === focusIdx) }
+
+// ── The words, laid back into the bubbles ───────────────────────────────────────────────────────
+async function drawBoxes() {
   clearBoxes()
-  if (!result) return
+  if (!ocr) return
   const t = await tokenizer()
-  const img = $("img"), sx = img.clientWidth / result.img_width, sy = img.clientHeight / result.img_height
-  result.blocks.forEach((blk, i) => {
+  const sx = img.clientWidth / ocr.img_width, sy = img.clientHeight / ocr.img_height
+  const furiOn = frame.classList.contains("furi")
+  ocr.blocks.forEach((blk, i) => {
     const lines = (blk.lines || []).filter((l) => l && l.trim())
     if (!lines.length) return
     const [x1, y1, x2, y2] = blk.box
     const w = (x2 - x1) * sx, h = (y2 - y1) * sy
     const el = document.createElement("div")
     el.className = "box " + (blk.vertical ? "v" : "h") + (lines.join("").length < 2 ? " low" : "")
-    el.style.left = (x1 * sx) + "px"; el.style.top = (y1 * sy) + "px"; el.style.width = Math.max(10, w) + "px"; el.style.height = Math.max(10, h) + "px"
     const longest = Math.max(...lines.map((l) => [...l].length))
-    // Fit: along the line, the box's length over the longest line; across, the box's thickness
-    // over the number of lines. Never under 13 px — on a phone a bubble is 40 px wide and three
-    // columns of readable text do not fit it, so the card grows past the bubble's edge, centred on
-    // it, rather than the columns being squeezed over one another (the first phone screenshot).
     const along = (blk.vertical ? h : w) / Math.max(1, longest) / 1.12, across = (blk.vertical ? w : h) / lines.length / 1.12
-    const font = Math.max(13, Math.min(along, across))
-    const furiOn = $("stage").classList.contains("furi")
+    // A panel is shown 2–3× larger than the page, so the floor can be lower than on the whole page.
+    const font = Math.max(9, Math.min(along, across))
     const needAcross = lines.length * font * (furiOn ? (blk.vertical ? 1.75 : 1.7) : 1.12) + 4, needAlong = longest * font * 1.12 + 4
     const bw = blk.vertical ? Math.max(w, needAcross) : Math.max(w, needAlong)
     const bh = blk.vertical ? Math.max(h, needAlong) : Math.max(h, needAcross)
-    // A card grown past the page's edge is pushed back inside it.
     const left = Math.max(0, Math.min(x1 * sx - (bw - w) / 2, img.clientWidth - bw)), top = Math.max(0, Math.min(y1 * sy - (bh - h) / 2, img.clientHeight - bh))
-    el.style.left = left + "px"; el.style.top = top + "px"
-    el.style.width = bw + "px"; el.style.height = bh + "px"
-    el.style.fontSize = font + "px"
-    el.dataset.i = i
+    el.style.left = left + "px"; el.style.top = top + "px"; el.style.width = bw + "px"; el.style.height = bh + "px"; el.style.fontSize = font + "px"
     el.dataset.text = lines.join("")
+    const fill = (span, text) => {
+      if (!blk.vertical) { span.textContent = text; return }
+      for (const ch of [...text]) { const c = document.createElement("span"); c.className = "c" + (/[ー〜「」『』（）()…\-]/.test(ch) ? " turn" : ""); c.textContent = ch; span.appendChild(c) }
+    }
     for (const line of lines) {
       const ln = document.createElement("span"); ln.className = "ln"
       const parts = t ? t.tokenize(line) : [{surface_form: line, basic_form: line, pos: "名詞"}]
-      // In a vertical column every character is its own block (see the CSS); ー and brackets turn.
-      const fill = (span, text) => {
-        if (!blk.vertical) { span.textContent = text; return }
-        for (const ch of [...text]) { const c = document.createElement("span"); c.className = "c" + (/[ー〜「」『』（）()…\-]/.test(ch) ? " turn" : ""); c.textContent = ch; span.appendChild(c) }
-      }
       for (const p of parts) {
         if (/^記号/.test(p.pos) || !p.surface_form.trim()) { const k = document.createElement("span"); k.className = "p"; fill(k, p.surface_form); ln.appendChild(k); continue }
         const s = document.createElement("span"); s.className = "w"; fill(s, p.surface_form)
@@ -186,13 +287,9 @@ async function draw() {
       }
       el.appendChild(ln)
     }
-    $("stage").appendChild(el)
+    stage.appendChild(el)
   })
 }
-
-// The reading to show beside a word with kanji: Kuromoji's katakana reading as hiragana, less the
-// kana the word itself already shows at either end (始めよ → シメヨ → し over 始), nothing for a
-// word of kana alone or one Kuromoji does not know.
 const hira = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
 function furiFor(surface, reading) {
   if (!reading || reading === "*" || !/[一-鿿々]/.test(surface)) return null
@@ -202,13 +299,12 @@ function furiFor(surface, reading) {
   return r || null
 }
 
-// The word's card: the site's own dictionary (Jisho through /dict/ja), the whole bubble under it
-// with links to translate it, at the foot of the screen so nothing moves on the page.
+// ── The word's card ─────────────────────────────────────────────────────────────────────────────
 async function lookup(span, bubble) {
-  for (const s of $("stage").querySelectorAll(".w.hit")) s.classList.remove("hit")
+  for (const s of stage.querySelectorAll(".w.hit")) s.classList.remove("hit")
   span.classList.add("hit")
-  const q = span.dataset.q, surface = span.textContent
-  openCard(`<div class="word">${esc(surface)}${q !== surface ? ` <span class="pos">→ ${esc(q)}</span>` : ""}</div><div class="meaning" style="color:#999">looking up…</div>`)
+  const q = span.dataset.q, surface = span.textContent.replace(/\s+/g, "")
+  openCard(`<div class="word">${esc(surface)}</div><div class="meaning" style="color:#999">looking up…</div>`)
   try {
     const r = await fetch("/dict/ja?q=" + encodeURIComponent(q))
     const d = r.ok ? await r.json() : {entries: []}
@@ -216,36 +312,48 @@ async function lookup(span, bubble) {
     const head = `<div class="word">${esc(e ? e.word || q : surface)}<span class="reading">${esc(e && e.reading || "")}</span><span class="pos">${esc(e && e.pos || span.dataset.pos.split(",")[0] || "")}</span></div>`
     const meaning = e ? `<div class="meaning">${esc((e.meanings || []).flat().slice(0, 8).join("; "))}</div>` : `<div class="meaning" style="color:#999">nothing known for ${esc(q)}</div>`
     const enc = encodeURIComponent(bubble), encw = encodeURIComponent(q)
-    openCard(head + meaning +
-      `<div class="bubble">${esc(bubble)}</div>` +
+    openCard(head + meaning + `<div class="bubble">${esc(bubble)}</div>` +
       `<div class="row"><a class="btn" target="_blank" rel="noopener" href="https://jisho.org/search/${encw}">Jisho</a>` +
       `<a class="btn" target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Translate the bubble</a>` +
       `<a class="btn" target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`)
   } catch (err) { openCard(`<div class="word">${esc(surface)}</div><div class="meaning">${esc(err.message)}</div>`) }
 }
 function openCard(html) { $("cardBody").innerHTML = html; $("card").classList.add("open") }
-function closeCard() { $("card").classList.remove("open"); for (const s of $("stage").querySelectorAll(".w.hit")) s.classList.remove("hit") }
+function closeCard() { $("card").classList.remove("open"); for (const s of stage.querySelectorAll(".w.hit")) s.classList.remove("hit") }
 
+// ── Buttons, taps, keys ─────────────────────────────────────────────────────────────────────────
 $("load").onclick = loadChapter
-$("detect").onclick = detect
-$("toggle").onclick = () => { const on = $("toggle").classList.toggle("on"); $("stage").classList.toggle("hide", on) }
-// Furigana on or off, remembered on this device; the cards are laid again since they grow for it.
-const setFuri = (on) => { $("furi").classList.toggle("on", on); $("stage").classList.toggle("furi", on); try { localStorage.setItem("roki:lab:furi", on ? "1" : "0") } catch (e) {}; if (result) draw() }
-$("furi").onclick = () => setFuri(!$("stage").classList.contains("furi"))
+$("detect").onclick = () => detect("first")
+$("page").onclick = () => fitPage()
+$("toggle").onclick = () => { const on = $("toggle").classList.toggle("on"); frame.classList.toggle("hide", on) }
+const setFuri = (on) => { $("furi").classList.toggle("on", on); frame.classList.toggle("furi", on); try { localStorage.setItem("roki:lab:furi", on ? "1" : "0") } catch (e) {}; if (ocr) drawBoxes() }
+$("furi").onclick = () => setFuri(!frame.classList.contains("furi"))
 try { if (localStorage.getItem("roki:lab:furi") === "1") setFuri(true) } catch (e) {}
+const setDebug = (on) => { $("debug").classList.toggle("on", on); frame.classList.toggle("nodebug", !on); if (on) fitPage() }
+$("debug").onclick = () => setDebug(!$("debug").classList.contains("on"))
+$("prev").onclick = (e) => { e.stopPropagation(); step(-1) }
+$("next").onclick = (e) => { e.stopPropagation(); step(1) }
 $("card").querySelector(".x").onclick = closeCard
-document.addEventListener("click", (e) => { if (!e.target.closest("#card") && !e.target.closest(".w")) closeCard() })
-$("img").addEventListener("load", () => { if (result) draw() })
+// A tap on the picture: closes an open card, else the next panel (a word's own tap never reaches here).
+frame.addEventListener("click", (e) => {
+  if (e.target.closest("#prev, #next")) return
+  if ($("card").classList.contains("open")) { closeCard(); return }
+  step(1)
+})
+document.addEventListener("click", (e) => { if (!e.target.closest("#card") && !e.target.closest(".w") && !e.target.closest("#frame")) closeCard() })
 let resizeTimer = null
-window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (result) draw() }, 150) })
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (focusIdx >= 0) focus(focusIdx, true); else fitPage(true) }, 150) })
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return
   if (e.key === "Escape") closeCard()
-  if (e.key === "ArrowRight" && current < pages.length - 1) show(current + 1)
-  if (e.key === "ArrowLeft" && current > 0) show(current - 1)
-  if (e.key === "d" || e.key === "D") detect()
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); if (e.key === "ArrowRight" && current < pages.length - 1) show(current + 1); if (e.key === "ArrowLeft" && current > 0) show(current - 1) }
+  if (e.key === " " || e.key === "." || e.key === "n") { e.preventDefault(); step(1) }
+  if (e.key === "," || e.key === "b" && false) step(-1)
+  if (e.key === "d" || e.key === "D") detect("first")
+  if (e.key === "p" || e.key === "P") fitPage()
   if (e.key === "t" || e.key === "T") $("toggle").click()
   if (e.key === "f" || e.key === "F") $("furi").click()
+  if (e.key === "B") $("debug").click()
 })
 const wanted = /#p(\d+)/.exec(location.hash)
 loadChapter().then(() => { if (wanted && pages[wanted[1] - 1]) show(wanted[1] - 1) })

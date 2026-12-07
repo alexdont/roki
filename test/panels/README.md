@@ -1,0 +1,28 @@
+# Panel detector benchmark
+
+Scores `priv/static/lab/panel_detect.js` (the manga lab's panel finder) against hand-counted
+pages. The pages themselves are not in the repo (they are raws); the counts are (`truth.json`).
+
+Set up a page directory (`PD_DIR`, default the session scratchpad used on 2026-12-07) holding,
+per page, `<name>.img` (the picture, any format PIL reads) and `<name>.rgba` (`<u32 w><u32 h>`
+then RGBA bytes — made with PIL: `np.asarray(im.convert("RGBA")).tobytes()`), and `truth.json`
+mapping name → panel count. Then:
+
+```
+PD_DIR=/path/to/pages node test/panels/pd_bench.mjs                 # the shipped defaults
+PD_DIR=… PD_VARIANT='{"plain":true}' node test/panels/pd_bench.mjs   # the detector as taken over
+PD_DIR=… PD_ROWS=1 node test/panels/pd_bench.mjs                     # a row per page
+PD_DIR=… node test/panels/pd_bench.mjs kenja_9 kenja_7               # only those pages
+PD_DIR=… node test/panels/pd_dump.mjs out.json                       # hulls, for drawing over the pages
+```
+
+`PD_VARIANT` is the options object `detectFromImage` takes; `{"trace": true}` logs what the
+flood, the cut search, the frame finder and the corner-rectangle search decide on each page.
+
+The 32-page set of 2026-12-07 (Kenja no Mago ch. 1 pp. 3–40, Spy×Family, One-Punch Man,
+Berserk): plain `exact 14/32, within ±1 26/32, mean |err| 0.88`; the defaults
+`exact 17/32, within ±1 26/32, mean |err| 0.72`, ≈600 ms a page in Node. What still misses:
+Berserk's 4–6 px gutters (the escalation pass gets some), a borderless panel between framed
+ones whose caption box opens the frame to the page (Kenja 7), stacked small panels sharing a
+box (Kenja 30), and a few counts that are a matter of opinion (a caption strip on its own or
+not).

@@ -1071,6 +1071,30 @@ definitions, and Jisho / Google Translate / DeepL links for the whole bubble (no
 the server). Measured: a sparse page 1.3 s, a dense page (9 vertical bubbles, 158 characters)
 **4.0 s** in the worker on this CPU; the same page again ≈1 s (the picture is fetched again to hash
 it). The flow is the owner's: open a page, press Detect — no background job over a chapter.
+Page pictures are kept on disk once fetched (`$TMPDIR/lab-pages`, by the address's hash), so a
+page is pulled from rawkuma once.
+
+**Panels** (2026-12-07): Detect also finds the page's panels — `priv/static/lab/panel_detect.js`
+(the user's own detector, taken over from the smart-panels takeout; in a module worker,
+`panel_worker.js`) — and opens the first one zoomed with the OCR'd text over it; a tap or `.`
+goes to the next, past the last to the next page; `,` back; the Panels button (P) draws them
+numbered. The detector: a flood of the gutter from the page border, regions split along gutter
+lines art bridged, drawn frames, escapes and reading order. Its defaults (`DEFAULTS` in the file;
+`{plain: true}` is the detector as taken over) came out of `test/panels/` — a benchmark over 32
+hand-counted pages of four series (README there; the pages themselves are not in the repo):
+exact 14/32 → 17/32, mean error 0.88 → 0.72 panels. What was added and kept: a corner panel
+bounded by an L of gutter is cut out as a rectangle (`cornerRect`, with one leg allowed to run
+against another panel or the page — Kenja no Mago p. 9's top-right panel under a balloon),
+small mostly-blank shapes and shapes mostly inside a bigger panel's box read with their
+neighbour (`absorbSmall`, `absorbOverlap`), and a page read as one big panel is read again
+with stricter ink, no dilation and frame-line breaks closed along lines (`escalate`; Berserk's
+4–6 px gutters). Tried and left off (still there behind options): a smaller dilation, steeper
+line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
+caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
+misses: a caption box drawn across a panel's border lets the flood in and the panel's blank
+inside reads as page (Kenja p. 6: the eye's upper half; p. 7's top panel), thin seinen gutters,
+stacked small panels in one box. A page with no panel found is one panel, the page.
+`{trace: true}` logs each stage's decisions.
 
 ## Nuvio (third source collection — switched off)
 - **Off since 2026-11-20:** its providers do not play. `config :roki, :nuvio_enabled` is false
