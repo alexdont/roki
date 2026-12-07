@@ -875,9 +875,23 @@ demux + copy into fMP4 + MSE), and what was done about it:
   `h264-truehd` sample (ffmpeg's `truehd -strict -2`, 5.1 s32 48 kHz): `truehd transcode → opus`, 808 ms.
   Our own `dolby.wasm` shim still does AC-3 / E-AC-3 / DTS; `@mediabunny/ac3` and `@mediabunny/dts` exist
   (libavcodec) if it is ever retired.
-- **Available, not taken yet**: `@hevcjs/mediabunny-plugin` (#592), a WASM
-  HEVC decoder — with WebCodecs' H.264 encoder it would move the HEVC re-encode for Firefox/Linux
-  Chrome off the server onto desktops that can carry it; #680 (FLAC files seek from the start) is
+- **HEVC on a device without it (the experiment, 2026-12-07)**: `@hevcjs/mediabunny-plugin` 0.1.4 +
+  `@hevcjs/core` 1.9.1 (hevc.js, MIT) vendored under `/vendor/hevc/` (plugin, decoder entry + chunk,
+  worker, wasm glue + binary, LICENSE), named in the import map as `@hevcjs/core/decoder`. Where the
+  media engine refuses HEVC (Firefox anywhere, Chrome on Linux), `pickVideo` registers it
+  (`hevcReady`, lazily; it claims only the profiles WebCodecs refuses) and the conversion re-encodes
+  the video to H.264 High with WebCodecs (`codec: "avc"`, `QUALITY_HIGH`, `hardwareAcceleration:
+  "no-preference"` — `prefer-hardware` is refused outright where there is no hardware encoder —
+  1080p at most); the MSE type is `avc1.640028`. **The device offers it** through `deviceCaps` in
+  app.js: `hevc` is true when the engine has it *or* the WebAssembly path is viable (not a phone,
+  ≥4 cores, WebCodecs present; `localStorage["roki:hevcwasm"] = "off"` refuses), so the server hands
+  such a release to the device instead of re-encoding it with libx264. A watchdog (`hevcWatchdog` in
+  `start`) fails the play when, six seconds in, fewer than 7 s of film came per 10 s of wall time —
+  the server takes it over as for any device failure (which also sets `roki:nodirect`). Measured in
+  this Chromium (no HEVC, 16 cores, a *software* H.264 encoder): 720p first frame 1.3 s, 12 s CPU per
+  20 s; 1080p first frame 2.1 s, 22 s CPU per 20 s, 0 dropped; a seek to a new place 2.4 s, back into
+  the buffer 0.6 s. The play report reads `hevc → avc (device)`. Untested on a real laptop yet.
+- **Not ours**: #680 (FLAC files seek from the start) is
   about `.flac` files, not FLAC in Matroska; #602/#528 (AVC parameter sets changing mid-stream) is
   broadcast captures, not releases.
 
@@ -971,6 +985,7 @@ first frame, for H.264 with AAC / E-AC-3 / AC-3 / DTS / FLAC / Opus audio and AV
 | H.264 + E-AC-3 / AC-3 | 890–930 ms | 4.5 s | 0.63 s | WASM decode → re-encode |
 | H.264 + DTS | 1090 ms | 4.8 s | 0.82 s | WASM decode → re-encode |
 | H.264 + FLAC | **never played** | — | — | see below |
+| HEVC 720p / 1080p, no HEVC in the engine | 1285 / 2058 ms | 12.0 / 22.1 s | 0.86 / 1.19 s | WASM decode → WebCodecs H.264 (added 2026-12-07) |
 
 Fragment 0.5 s / 2 s, output chunk 512 KB, reader cache 32 MB, 96 kbps: all within noise of
 the defaults (±20 ms, ±0.1 s CPU) — the knobs stay as they were (`opts.tune` keeps them for the

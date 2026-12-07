@@ -87,7 +87,7 @@
     <%!-- Mediabunny's extension bundles (`/vendor/mediabunny-truehd.min.mjs`) import the bare name
           `mediabunny`; this names the one copy the player loads, so both resolve to the same module. --%>
     <script type="importmap">
-      {"imports": {"mediabunny": "/vendor/mediabunny.min.mjs"}}
+      {"imports": {"mediabunny": "/vendor/mediabunny.min.mjs", "@hevcjs/core/decoder": "/vendor/hevc/decoder-entry.js"}}
     </script>
     <link :if={assigns[:preload_player]} rel="modulepreload" href="/vendor/mediabunny.min.mjs" />
     <link :if={assigns[:preload_player]} rel="preload" as="script" href="/vendor/hls.min.js" />

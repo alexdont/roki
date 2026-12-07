@@ -248,8 +248,17 @@ function deviceCaps() {
   try {
     const MS = window.ManagedMediaSource || window.MediaSource
     const ok = (t) => !!(MS && MS.isTypeSupported && MS.isTypeSupported(t))
+    // HEVC where the browser has none of its own (Firefox, Chrome on Linux): decoded in WebAssembly
+    // and re-encoded to H.264 by WebCodecs on the device (assets/js/study/local_player.js,
+    // `hevcReady`) — a desktop with cores to spare, never a phone (phones decode HEVC themselves
+    // or not at all). `localStorage["roki:hevcwasm"] = "off"` keeps a device off it.
+    const wasmHevc = () => {
+      try { if (localStorage.getItem("roki:hevcwasm") === "off") return false } catch {}
+      const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+      return !mobile && (navigator.hardwareConcurrency || 0) >= 4 && typeof VideoEncoder !== "undefined" && typeof VideoDecoder !== "undefined"
+    }
     return {
-      hevc: ok('video/mp4; codecs="hvc1.1.6.L120.B0"'),
+      hevc: ok('video/mp4; codecs="hvc1.1.6.L120.B0"') || wasmHevc(),
       av1: ok('video/mp4; codecs="av01.0.08M.08"'),
       vp9: ok('video/mp4; codecs="vp09.00.40.08"'),
       // 4K: HEVC Main 10 at level 5.1, or AV1 at level 5.0. A device that decodes the codec at

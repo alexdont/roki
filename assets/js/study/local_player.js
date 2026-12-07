@@ -56,7 +56,22 @@ function loadLibs() {
           return false
         }
       })())
-      return {MB, dolbyReady, trueHdReady}
+      // HEVC where the browser decodes none (Firefox, Chrome on Linux): hevc.js, an HEVC decoder in
+      // WebAssembly, as a mediabunny decoder (@hevcjs/mediabunny-plugin 0.1.4, MIT; its worker and
+      // wasm under /vendor/hevc). It claims only the profiles WebCodecs refuses, so a device with
+      // hardware HEVC never meets it. The frames it yields are re-encoded to H.264 by WebCodecs.
+      let hevc = null
+      const hevcReady = () => (hevc ||= (async () => {
+        try {
+          const ext = await load("/vendor/hevc/plugin.js")
+          await ext.registerHevcDecoder({workerUrl: "/vendor/hevc/decode-worker.js"})
+          return true
+        } catch (e) {
+          console.warn("local player: HEVC decoder unavailable", e)
+          return false
+        }
+      })())
+      return {MB, dolbyReady, trueHdReady, hevcReady}
     })()
   }
   return libs
@@ -83,7 +98,7 @@ const AHEAD = 60, BEHIND = 30
  * read), `onRead(bytes)` (each read of the file, for the loading overlay).
  */
 export async function startLocalPlayer(video, url, opts = {}) {
-  const {MB, dolbyReady, trueHdReady} = await loadLibs()
+  const {MB, dolbyReady, trueHdReady, hevcReady} = await loadLibs()
   const log = opts.onLog || (() => {})
   const fail = (why) => { log("local player failed: " + why); if (opts.onFail) opts.onFail(why) }
 
@@ -101,7 +116,10 @@ export async function startLocalPlayer(video, url, opts = {}) {
   // a cluster's last laced block get duration 0 without a DefaultDuration, the sound cutting out at
   // every cluster end on mkvmerge files; #693: one longer frame stretches every frame after it,
   // audio drifting); re-encoded, the frames get their durations back. Back to copy when they close.
-  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true, window: 6 * 1024 * 1024, passthrough: ["ac3", "eac3", "dts", "flac"], copyOpus: false, encoder: null, bitrate: 160000, cacheMB: 96}, opts.tune || {})
+  // `hevcWasm`: HEVC the media engine does not take is decoded in WebAssembly and re-encoded to
+  // H.264 here (see `hevcReady`); a watchdog hands the play to the server when the device cannot
+  // keep up (`hevcWatchdog`).
+  const tune = Object.assign({prefetch: "none", chunkKB: 128, fragment: 1, deferDuration: true, window: 6 * 1024 * 1024, passthrough: ["ac3", "eac3", "dts", "flac"], copyOpus: false, encoder: null, bitrate: 160000, cacheMB: 96, hevcWasm: true}, opts.tune || {})
   // Every request the reader makes carries an abort handle of ours, tagged with the run that asked
   // for it: a seek ends the runs before it, and their open-ended streams — which the reader has
   // no way to stop (mediabunny #681) and kept sending until their buffer was full — are cut at
@@ -321,9 +339,12 @@ export async function startLocalPlayer(video, url, opts = {}) {
   if (!(duration > 0) && opts.durationHint > 0) duration = opts.durationHint
   const tracks = await input.getTracks()
   log(`tracks read in ${Math.round(performance.now() - t0)} ms: ${headReads} reads, ${headHits} from this device`)
-  const videoTrack = await pickVideo(tracks)
-  if (!videoTrack) { fail("no video track this browser can take"); return null }
-  const videoCodec = await videoTrack.getCodecParameterString()
+  const picked = await pickVideo(tracks, MB, hevcReady, tune.hevcWasm)
+  if (!picked) { fail("no video track this browser can take"); return null }
+  const videoTrack = picked.track, videoHow = picked.how
+  // Re-encoded video is H.264 High, 1080p at most (a software HEVC decode never keeps up with 4K).
+  const videoCodec = videoHow === "copy" ? await videoTrack.getCodecParameterString() : "avc1.640028"
+  if (videoHow === "transcode") log(`video ${videoTrack.codec} decoded here and re-encoded to H.264 (${videoTrack.displayWidth}×${videoTrack.displayHeight})`)
   const encoder = tune.encoder || await encoderFor(MB)
   heading = false
   log(`head read in ${Math.round(performance.now() - t0)} ms: ${headReads} reads, ${headHits} from this device`)
@@ -537,7 +558,10 @@ export async function startLocalPlayer(video, url, opts = {}) {
     })
     const conversion = await MB.Conversion.init({
       input, output,
-      video: (t) => (t === videoTrack ? {} : {discard: true}),
+      video: (t) =>
+        t !== videoTrack ? {discard: true} :
+        videoHow === "copy" ? {} :
+        {codec: "avc", quality: MB.QUALITY_HIGH, hardwareAcceleration: "no-preference", forceTranscode: true, ...(videoTrack.displayHeight > 1080 ? {height: 1080} : {})},
       audio: (t) => (audio && t === audio.track ? audioOpts : {discard: true}),
       trim: from > 0 ? {start: from} : undefined,
     })
@@ -557,6 +581,18 @@ export async function startLocalPlayer(video, url, opts = {}) {
     }
     state.run = run
     log(`local: ${type} from ${from.toFixed(0)} s, audio ${audio ? `${audio.codec} ${audio.lang} (${audio.how})` : "none"}${created ? " (new source)" : ""}`)
+    // The device re-encoding video must keep ahead of the clock: after six seconds, fewer than
+    // seven seconds of film for every ten of wall time is a machine that cannot — the server
+    // takes the play over (`onFail`), as for any other failure of this player.
+    if (videoHow === "transcode") {
+      const t0 = performance.now()
+      const dog = setInterval(() => {
+        if (closed || state.run !== run || state.stopped) return clearInterval(dog)
+        const wall = (performance.now() - t0) / 1000, film = processed - from
+        if (wall >= 6 && film < 0.7 * wall) { clearInterval(dog); fail(`hevc decoded here too slowly: ${film.toFixed(1)} s of film in ${wall.toFixed(1)} s`) }
+        if (wall > 30) clearInterval(dog)
+      }, 1000)
+    }
     conversion.execute().then(() => { log(`read from ${from} s done at ${processed.toFixed(0)} s${closed ? " (stopped)" : ""}`); finished = true; pump() }).catch((e) => { const m = String(e && e.message || e); if (!/cancel/i.test(m) && !closed) fail("read failed: " + m) })
     // A source made afresh reset the element: back to the place, and playing if it was.
     if (created && from > 0) pin(from)
@@ -685,7 +721,7 @@ export async function startLocalPlayer(video, url, opts = {}) {
     get seeking() { return state.seeking || state.pending !== null },
     // Where the video is going while a read from a new place has not yet reached it.
     get target() { return state.pending !== null ? state.pending : state.target },
-    stats() { const r = state.run; const a = audioIndex >= 0 ? audios[audioIndex] : null; return r ? {from: r.from, bytes: fetched, kept: fromDevice, written: r.bytes(), processed: r.processed(), type: r.type, starts: state.starts, subtitles: scanner.stats, audio: a ? `${a.codec} ${a.how}${a.how === "transcode" ? " → " + encoder : ""}` : "none", video: videoTrack.codec} : null },
+    stats() { const r = state.run; const a = audioIndex >= 0 ? audios[audioIndex] : null; return r ? {from: r.from, bytes: fetched, kept: fromDevice, written: r.bytes(), processed: r.processed(), type: r.type, starts: state.starts, subtitles: scanner.stats, audio: a ? `${a.codec} ${a.how}${a.how === "transcode" ? " → " + encoder : ""}` : "none", video: videoHow === "copy" ? videoTrack.codec : `${videoTrack.codec} → avc (device)`} : null },
     async stop() {
       state.stopped = true
       clearTimeout(state.timer)
@@ -706,12 +742,17 @@ export async function startLocalPlayer(video, url, opts = {}) {
   return ctl
 }
 
-async function pickVideo(tracks) {
+// The video track to play and how: `copy` where the media engine takes its codec in MP4 as it is;
+// `transcode` for HEVC the engine refuses but WebAssembly decodes (`hevcReady`) and WebCodecs can
+// re-encode to H.264; else whatever WebCodecs decodes (re-encoded too).
+async function pickVideo(tracks, MB, hevcReady, wasm) {
+  let fallback = null
   for (const t of tracks) {
     if (t.type !== "video") continue
     const cs = await t.getCodecParameterString().catch(() => null)
-    if (cs && supportsType(mime("video", cs))) return t
-    if (await t.canDecode().catch(() => false)) return t
+    if (cs && supportsType(mime("video", cs))) return {track: t, how: "copy"}
+    if (!fallback && t.codec === "hevc" && wasm && (await hevcReady()) && (await t.canDecode().catch(() => false)) && (await MB.canEncodeVideo("avc").catch(() => false))) fallback = {track: t, how: "transcode"}
+    if (!fallback && (await t.canDecode().catch(() => false)) && (await MB.canEncodeVideo("avc").catch(() => false))) fallback = {track: t, how: "transcode"}
   }
-  return null
+  return fallback
 }
