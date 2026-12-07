@@ -1147,7 +1147,7 @@ the repo), the hand-drawn truths — polygons in reading order, with tags — in
 `test/panels/truth/<name>.json` (in the repo). Pages join from the OCR lab's **+ Bench** button
 (`POST /lab/panels/add`: the picture from the page cache, the browser's decoded pixels from the
 body, a picture already there under another name refused) and are labelled at
-`/lab/panel-label.html` (the detector's panels as a draft; `LabController.panel_*`, signed-in
+`/lab/panel-label.html` (a draft by the model engine, or the rules — `Draft by:`; `LabController.panel_*`, signed-in
 accounts; saving writes the truth file). `node test/panels/pd_eval.mjs` scores shapes (IoU ≥ 0.75,
 page-correct, by tag and series; `PD_OUT`/`PD_BASE` for before/after); `pd_bench.mjs` is the old
 count score.

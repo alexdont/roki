@@ -81,6 +81,7 @@ kbd{font:11px ui-monospace,monospace;background:#2a2a2a;border:1px solid #444;bo
     <button id="bAuto" title="Number the panels right to left, top to bottom">Auto order</button>
     <button id="bWhole" title="One panel: the whole page">Whole page</button>
     <button id="bDetect" title="Throw the panels away and take the detector's again">Detector draft</button>
+    <button id="bEngine" title="Which detector draws the drafts: the model (learned) or the rules (classical)">Draft by: Model</button>
     <h3>Tags</h3>
     <div id="tags"></div>
     <h3>Note</h3>
@@ -110,7 +111,7 @@ let pages = [], cur = null           // the page list, the page shown
 let w = 0, h = 0                      // the picture's natural size
 let panels = []                       // [{pts: [[x, y]…]}] in reading order
 let tags = new Set(), note = ""
-let draft = false, dirty = false
+let draft = false, dirty = false, draftBy = ""
 let sel = new Set(), selPt = null     // selected panels (indexes), selected point [panel, point]
 let mode = "edit", zoom = "fit"
 let undo = [], redo = []
@@ -227,7 +228,7 @@ function info() {
   if (!cur) return
   const p = pages.find((q) => q.name === cur)
   $("info").innerHTML = `<b>${cur}</b> · ${w}×${h}<br>${panels.length} panel${panels.length === 1 ? "" : "s"}` +
-    (p && p.count != null ? ` · counted ${p.count}` : "") + (draft ? `<br><span style="color:#fa0">detector draft — check it, then save</span>` : `<br><span style="color:#36d399">saved truth</span>`) +
+    (p && p.count != null ? ` · counted ${p.count}` : "") + (draft ? `<br><span style="color:#fa0">draft by the ${draftBy} — check it, then save</span>` : `<br><span style="color:#36d399">saved truth</span>`) +
     (p && p.src ? `<br><a href="${p.src}" target="_blank" style="color:#8af">source</a>` : "")
 }
 function drawTags() {
@@ -404,12 +405,21 @@ function drawList() {
 }
 $("onlyTodo").onchange = drawList
 
+// the drafts' detector: the model (default — it is right on more pages, so less to correct) or
+// the rules; per device
+let engine = (() => { try { return localStorage.getItem("roki:label:engine") || "model" } catch (e) { return "model" } })()
+const showEngine = () => { $("bEngine").textContent = `Draft by: ${engine === "model" ? "Model" : "Rules"}` }
 async function detect() {
   const cv = document.createElement("canvas"); cv.width = w; cv.height = h
   const g = cv.getContext("2d", {willReadFrequently: true}); g.drawImage(img, 0, 0)
   const px = g.getImageData(0, 0, w, h).data
-  const m = await import("/lab/panel_detect.js?" + Date.now())
-  const res = m.detectFromImage(px, w, h, "rtl")
+  let res
+  if (engine === "model") {
+    try { res = await (await import("/lab/panel_model.js")).detectWithModel(px, w, h, {direction: "rtl"}) }
+    catch (e) { stat(`the model failed (${e.message || e}) — the rules drew this draft`); res = null }
+  }
+  if (!res) res = (await import("/lab/panel_detect.js?" + Date.now())).detectFromImage(px, w, h, "rtl")
+  draftBy = res.engine === "model" ? "model" : "rules"
   const eps = 0.004 * Math.max(w, h)
   return res.panels.map((p) => ({pts: simplify(p.hull.map(([x, y]) => [Math.round(x), Math.round(y)]), eps)}))
 }
@@ -437,7 +447,7 @@ async function open(name, push = true) {
   } else {
     panels = await detect(); tags = new Set(); note = ""; draft = true
     if (seq !== openSeq) return
-    stat(`${name}: detector draft, ${panels.length} panels — correct it and save`)
+    stat(`${name}: draft by the ${draftBy}, ${panels.length} panels — correct it and save`)
   }
   loading = false
   setDirty(false); drawTags(); fit(); drawList(); setMode("edit", true)
@@ -475,7 +485,9 @@ $("bRedo").onclick = () => { if (!redo.length) return; undo.push(snap()); restor
 $("bZoom").onclick = () => { zoom = zoom === "fit" ? "one" : "fit"; fit() }
 $("bAuto").onclick = () => { push(); panels = autoOrder(panels); sel.clear(); draw() }
 $("bWhole").onclick = () => { push(); panels = [{pts: [[0, 0], [w, 0], [w, h], [0, h]]}]; sel.clear(); draw() }
-$("bDetect").onclick = async () => { push(); panels = await detect(); sel.clear(); draw() }
+$("bDetect").onclick = async () => { push(); panels = await detect(); sel.clear(); draw(); stat(`draft by the ${draftBy}, ${panels.length} panels`) }
+showEngine()
+$("bEngine").onclick = () => { engine = engine === "model" ? "rules" : "model"; try { localStorage.setItem("roki:label:engine", engine) } catch (e) {} ; showEngine(); stat(`drafts now by the ${engine} — press Detector draft to redraw this page`) }
 $("bSide").onclick = () => $("side").classList.toggle("open")
 $("bRight").onclick = () => $("right").classList.toggle("open")
 $("note").oninput = () => { note = $("note").value; setDirty(true) }

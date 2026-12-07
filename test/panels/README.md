@@ -20,7 +20,10 @@ Scores `priv/static/lab/panel_detect.js` (the manga lab's panel finder). The pla
   browser's pixels go into the bench under `<series>_c<chapter>_p<page>` (editable). A picture
   already in the bench under another name is refused.
 - `/lab/panel-label.html` (signed in) lists the bench; a page without a truth opens with the
-  detector's panels as a dashed draft. Correct it — drag points, draw (R rect, P polygon), split
+  detector's panels as a dashed draft — drawn by the model engine by default (`Draft by:` switches
+  to the rules, per device in `roki:label:engine`; the rules draw it if the model fails to load).
+  A model draft is right more often, so there is less to correct — but check it as carefully: a
+  truth that copies the model's mistakes would flatter the model in `pd_eval`. Correct it — drag points, draw (R rect, P polygon), split
   (S, two clicks across), merge (M), delete, order (O, click in reading order), tags — and save
   (Ctrl+S, or Enter to save and open the next unlabelled page). Saving writes the truth file
   into the repo; commit them.
