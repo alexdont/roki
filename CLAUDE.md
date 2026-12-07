@@ -1128,10 +1128,18 @@ pieces of the same region — drawn across 75% of one, with art beyond, it is cu
 and the slices beyond one line from two columns or more are one borderless panel (joined by
 `mergeFrameRests`); the framed columns' escapes that lay in the slices go, and a caption on
 blank paper beside that panel, in its band and in no other panel's box, is taken into its
-view. **The count benchmark cannot see this kind of fault** (p. 6 was "4 panels" before and
-after): compare `pd_dump.mjs` output with the option on and off — only p. 6 changed.
-`.rgba`. With pp. 42, ch. 2 pp. 2, 4 and 6 and the ch. 2 building page in the set: exact 23/37,
-within ±1 33/37, mean error 0.54. Tried and left off (still there behind options): a smaller dilation, steeper
+view. The same step takes a piece that a near-level *cut* left under a panel (ch. 2 p. 10: the
+king's face under two panels and a column — the first cut ran down the gutter between them
+and on through the face, its left half was then cut off level, its right half stayed with the
+column above): the piece beside it, with the picture (no flooded gutter within 8 px) running
+on across their border beyond the line, is cut at that height too when the line is drawn
+across it — or, hidden there by the borderless panel's own art (the hair over the column's
+foot), goes on drawn just beyond the column (the next panel's border) — and the two halves
+are one panel, kept in their whole shape (`restWhole`: no main-body trimming, which cut the
+balloons off). **The count benchmark cannot see this kind of fault** (p. 6 was "4 panels" before and
+after): compare `pd_dump.mjs` output with the option on and off — only pp. 6 and 10 changed.
+`.rgba`. With pp. 42, ch. 2 pp. 2, 4, 6 and 10 and the ch. 2 building page in the set: exact
+24/38, within ±1 34/38, mean error 0.53. Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank

@@ -19,8 +19,8 @@ PD_DIR=… node test/panels/pd_dump.mjs out.json                       # hulls, 
 `PD_VARIANT` is the options object `detectFromImage` takes; `{"trace": true}` logs what the
 flood, the cut search, the frame finder and the corner-rectangle search decide on each page.
 
-The 37-page set of 2026-12-07 (Kenja no Mago ch. 1 pp. 3–42 and four of ch. 2, Spy×Family,
-One-Punch Man, Berserk): the defaults `exact 23/37, within ±1 33/37, mean |err| 0.54`
+The 38-page set of 2026-12-07 (Kenja no Mago ch. 1 pp. 3–42 and five of ch. 2, Spy×Family,
+One-Punch Man, Berserk): the defaults `exact 24/38, within ±1 34/38, mean |err| 0.53`
 (plain, on the 35 before ch. 2 p. 4: `exact 15/35, within ±1 26/35, mean |err| 1.11`), ≈570 ms a page in Node. The pages are the
 browser's decoded pixels where it mattered (`kenja2_2` was grabbed from the lab page: PIL and
 Chromium decode a JPEG a little differently, and a page can read differently in the two).

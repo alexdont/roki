@@ -319,7 +319,8 @@ function detectOnce(px, W, H, scale, direction = "rtl", debug = false, opts = {}
         if (lo >= 0) { pts.push(lo, y, hi + 1, y, lo, y + 1, hi + 1, y + 1); rows.set(y, [lo, hi + 1]); }
       }
       let box = { x0: g.minX, y0: g.minY, x1: g.maxX + 1, y1: g.maxY + 1 };
-      if (g.frameRest) {
+      if (g.frameRest && !g.restWhole) {
+        // (a slice cut off level by extendRestLines has no such strips: it keeps its whole shape)
         // art left beside cut-out frames keeps hairline strips of their
         // borders: shape it from its main body only — per row its longest
         // unbroken run, then the biggest run of rows more than a sliver wide
@@ -2124,18 +2125,51 @@ function extendRestLines(geo, pieces, minPanelPx) {
     if (below >= 0.7 * n) rests.push({ g, dir: 1, y: rect.b - pad });
     else if (above >= 0.7 * n) rests.push({ g, dir: -1, y: rect.t + pad });
   }
+  // ...and pieces a near-level line cut left under (or over) it: the cut follows the blank
+  // beside a neighbour's border, so the drawn line is looked for further off (Kenja no Mago
+  // ch. 2 p. 10: the king's face under two panels and a column, halved by the first cut down
+  // the gutter between them — its left half was cut off level, its right half stayed with the
+  // column above it)
+  for (const g of pieces) {
+    if (g.frameRest || g.bleed || g.area < minPanelPx || !g.cuts.length) continue;
+    const c = g.cuts[g.cuts.length - 1];
+    if (Math.abs(c.by - c.ay) > 0.15 * Math.abs(c.bx - c.ax)) continue;
+    const at = (x) => c.ay + ((c.by - c.ay) * (x - c.ax)) / (c.bx - c.ax);
+    const mid = at((g.minX + g.maxX) / 2);
+    const dir = (g.minY + g.maxY) / 2 > mid ? 1 : -1;
+    rests.push({ g, dir, y: Math.round(mid), at, cut: true });
+  }
   const done = new Set();
   for (const r of rests) {
     if (done.has(r.g)) continue;
-    const group = rests.filter((o) => o.g.id === r.g.id && o.dir === r.dir && Math.abs(o.y - r.y) <= 8);
+    const group = r.cut ? [r] : rests.filter((o) => !o.cut && o.g.id === r.g.id && o.dir === r.dir && Math.abs(o.y - r.y) <= 8);
     const added = [];
     for (let k = pieces.length - 1; k >= 0; k--) {
       const q = pieces[k];
       if (q.id !== r.g.id || q.frameRest || q.bleed || q.area < minPanelPx) continue;
-      if (q.minY > r.y - 20 || q.maxY < r.y + 20) continue;
+      let ry = r.y, reach = 8;
+      if (r.cut) {
+        // the piece beside it, the picture (not a gutter) running on across the border between
+        // them beyond the line
+        if (q === r.g) continue;
+        const bx = q.minX > r.g.maxX ? q.minX : q.maxX < r.g.minX ? q.maxX : -1;
+        if (bx < 0 || Math.min(Math.abs(q.minX - r.g.maxX), Math.abs(r.g.minX - q.maxX)) > 6) continue;
+        ry = Math.round(r.at(bx)); reach = 20;
+        const y0 = r.dir > 0 ? ry + 12 : Math.max(q.minY, r.g.minY), y1 = r.dir > 0 ? Math.min(q.maxY, r.g.maxY) : ry - 12;
+        let art = 0, n = 0;
+        for (let y = y0; y <= y1; y += 2) {
+          n++;
+          let open = false;
+          for (let x = Math.max(0, bx - 8); x <= Math.min(W - 1, bx + 8) && !open; x++) open = !geo.label[y * W + x];
+          if (!open) art++;
+        }
+        if (trace) console.log(`  rest line (cut) y≈${ry} beside piece ${q.minX},${q.minY}-${q.maxX},${q.maxY}: picture across the border ${(art / Math.max(1, n)).toFixed(2)} over ${n * 2}px`);
+        if (n * 2 < 40 || art < 0.6 * n) continue;
+      }
+      if (q.minY > ry - 20 || q.maxY < ry + 20) continue;
       // the line across the piece: the best row near it
       let best = 0, bestY = -1;
-      for (let y = r.y - 8; y <= r.y + 8; y++) {
+      for (let y = ry - reach; y <= ry + reach; y++) {
         let lo = -1, hi = -1, hit = 0;
         for (let x = q.minX; x <= q.maxX; x++) if (inside(geo, q, x, y)) { if (lo < 0) lo = x; hi = x; }
         if (lo < 0 || hi - lo < 30) continue;
@@ -2143,14 +2177,32 @@ function extendRestLines(geo, pieces, minPanelPx) {
         const c = hit / (hi - lo + 1);
         if (c > best) { best = c; bestY = y; }
       }
-      if (trace) console.log(`  rest line y≈${r.y} into piece ${q.minX},${q.minY}-${q.maxX},${q.maxY}: drawn ${best.toFixed(2)}`);
+      if (trace && geo.opts.traceRows) for (let y = ry - reach; y <= ry + reach; y++) { let lo = -1, hi = -1, hit = 0; for (let x = q.minX; x <= q.maxX; x++) if (inside(geo, q, x, y)) { if (lo < 0) lo = x; hi = x; } for (let x = lo; x <= hi; x++) if (lineAt(x, y)) hit++; console.log(`    row ${y}: ${lo}–${hi} line ${hit}`); }
+      if (trace) console.log(`  rest line y≈${ry} into piece ${q.minX},${q.minY}-${q.maxX},${q.maxY}: drawn ${best.toFixed(2)}`);
+      // the line hidden in this column (the borderless panel's own art over it — the king's
+      // hair over the foot of the column above) but going on beyond it at the same height:
+      // the border of the panel on the column's far side
+      if (best < REST_LINE_COVER && r.cut) {
+        const far = q.minX > r.g.maxX ? 1 : -1;
+        for (let y = ry - reach; y <= ry + reach; y++) {
+          let lo = -1, hi = -1;
+          for (let x = q.minX; x <= q.maxX; x++) if (inside(geo, q, x, y)) { if (lo < 0) lo = x; hi = x; }
+          if (lo < 0 || hi - lo < 30) continue;
+          const from = far > 0 ? hi + 4 : lo - 4, len = Math.max(60, hi - lo);
+          let hit = 0, n = 0;
+          for (let k = 0; k < len; k++) { const x = from + far * k; if (x < 0 || x >= W) break; n++; if (lineAt(x, y)) hit++; }
+          const c = n >= 40 ? hit / n : 0;
+          if (c > best) { best = c; bestY = y; }
+        }
+        if (trace) console.log(`  rest line y≈${ry}: beyond the column, drawn ${best.toFixed(2)} at y ${bestY}`);
+      }
       if (best < REST_LINE_COVER) continue;
       const rect = r.dir > 0 ? { l: q.minX - 9, r: q.maxX + 9, t: q.minY - 9, b: bestY + pad } : { l: q.minX - 9, r: q.maxX + 9, t: bestY - pad, b: q.maxY + 9 };
       const base = { id: q.id, cuts: q.cuts, quads: q.quads };
       const inner = measure(geo, { ...base, escapes: q.escapes, rects: [...(q.rects || []), { ...rect, keep: true }] }, q);
       const outer = measure(geo, { ...base, rects: [...(q.rects || []), { ...rect, keep: false }] }, q);
       if (inner.area < minPanelPx || outer.area < 0.25 * minPanelPx) continue;
-      outer.frameRest = true;
+      outer.frameRest = true; outer.restWhole = true;
       pieces.splice(k, 1, inner, outer);
       added.push(outer);
     }
@@ -2162,7 +2214,7 @@ function extendRestLines(geo, pieces, minPanelPx) {
         if (q.id !== r.g.id || slices.includes(q) || !q.escapes || !q.escapes.length) continue;
         q.escapes = q.escapes.filter((e) => !slices.some((sl) => inside(geo, sl, e.seedX, e.seedY)));
       }
-      for (const sl of slices) sl.restLine = true;
+      for (const sl of slices) { sl.restLine = true; if (!sl.frameRest && !sl.bleed) sl.restWhole = true; sl.frameRest = true; }
       for (const o of group) { done.add(o.g); if (o.g.bleed) { o.g.bleed = false; o.g.frameRest = true; if (trace) console.log(`  rest line y≈${r.y}: the bleed beyond it is a borderless panel's slice`); } }
     }
   }
