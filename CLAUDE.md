@@ -1104,8 +1104,17 @@ lines and sills running across them — cut it into eight strips; what crosses a
 figure, wide), a page-wide picture holding a drawn box is not re-read strictly
 (`escalateUnlessFrames`: the strict reading floods the pilasters from the page's bottom edge)
 and that box splits off as a panel (`insetFrames`: on a piece over 60% of the page, a frame
-under a fifth of it with picture on every side is a box set into it, not a window). With pp. 42
-and ch. 2 p. 2 in the set: exact 20/34, within ±1 30/34, mean error 0.59. Tried and left off (still there behind options): a smaller dilation, steeper
+under a fifth of it with picture on every side is a box set into it, not a window). A sealed
+cut whose thin band comes in scattered pieces along the line (the longest under 60% of the thin
+samples, with wide blank between) is the drawing's own white, not a gutter (`fragmented`: the
+real ch. 2 p. 2 — a speed-line splash — had a strip cut off beside its left frame), and a frame
+of any size over a tenth of a page-wide piece is held to the plain blank-column veto there
+(`strictInPicture`: a long speed line passed for a frame's fourth side on the same page).
+**Benchmark on the browser's pixels when a page disagrees with the lab**: Chromium and PIL
+decode a JPEG a little differently and a page can read differently in the two —
+`grab_px.js` in the session scratchpad saves the lab page's `getImageData` as the bench's
+`.rgba`. With pp. 42, ch. 2 p. 2 and the ch. 2 building page in the set: exact 21/35, within ±1
+31/35, mean error 0.57. Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank

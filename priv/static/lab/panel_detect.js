@@ -74,7 +74,9 @@ export const DEFAULTS = {
   bandEnds: true,                           // a thin blank band closed at both ends is drawn, not a gutter
   framedCut: true,                          // an unruled cut framed at both ends runs through one panel's inside
   thinCross: 2,                             // a sealed band crossed by thin lines is drawn (a pilaster)
-  escalateUnlessFrames: true, insetFrames: true // a page-wide picture with a box in it: the box is a panel, no strict re-read
+  escalateUnlessFrames: true, insetFrames: true, // a page-wide picture with a box in it: the box is a panel, no strict re-read
+  fragmented: 0.6,                          // a sealed band scattered in pieces along the cut is the drawing's white
+  strictInPicture: true, strictInPictureMin: 0.1 // a frame of some size inside a page-wide piece: no blank column through it
 };
 
 export function detectFromPixels(px, W, H, scale, direction = "rtl", debug = false, opts = {}) {
@@ -490,6 +492,17 @@ function splitRegion(geo, g, minPanelPx, depth, out) {
     if (geo.opts.trace) console.log(`  continuity ${r.corr.toFixed(2)} over ${r.n} samples (${cut.ax},${cut.ay})→(${cut.bx},${cut.by})`);
     if (r.n >= 20 && r.corr >= (geo.opts.continuityMin || CONTINUITY_MIN)) {
       if (geo.opts.trace) console.log(`  cut refused: the picture continues across the band`);
+      out.push(g); return;
+    }
+  }
+  // (AA) A sealed gutter is one thin band along the cut, broken only by what crosses it. Thin
+  // stretches scattered along the line with wide blank between them are the white of a drawing
+  // — the speed-line background beside the big panel's frame on Kenja no Mago ch. 2 p. 2.
+  if (!cut.rect && geo.opts && geo.opts.fragmented && cut.open < FRAG_OPEN && bandClosed(geo, g, cut) !== undefined) {
+    const b = bandClosed.last;
+    if (geo.opts.trace) console.log(`  fragmented? longest ${b.band / 2} thin ${b.thinTotal} samples ${b.samples} open ${cut.open.toFixed(2)} (${cut.ax},${cut.ay})→(${cut.bx},${cut.by})`);
+    if (b.thinTotal >= 0.2 * b.samples && b.band / 2 < geo.opts.fragmented * b.thinTotal) {
+      if (geo.opts.trace) console.log(`  cut refused: thin band in pieces (longest ${b.band / 2} of ${b.thinTotal} thin samples) (${cut.ax},${cut.ay})→(${cut.bx},${cut.by})`);
       out.push(g); return;
     }
   }
@@ -924,9 +937,11 @@ function framedEnds(geo, g, c, borderCounts = false, strictCentre = false) {
 const VERIFY_OPEN = 0.2;   // a cut with less flood along it than this is checked in the strict reading
 const CONTINUITY_MIN = 0.5; // correlation of the ink beside the band on its two sides, along the cut
 const VERIFY_MIN = 0.6;    // ...where this share of its thin band must be flooded
+const FRAG_OPEN = 0.1;     // a cut with less flood than this is checked for a band in pieces (p. 10 has a real one at 0.19)
 const BAND_BORDER = 16;    // px: a band ending this close to the page's edge is closed by it
 const BAND_OPEN_MAX = 0.15; // a drawn band has (nearly) no flood along it
 const BAND_SPAN_MAX = 0.8;  // ...and spans less of the cut than a gutter between two panels
+const BAND_SHORT = 0.5;     // a band under this share of the cut may end in blank of the piece
 function bandClosed(geo, g, c) {
   const { W, H } = geo;
   const lx = c.bx - c.ax, ly = c.by - c.ay, ll = Math.hypot(lx, ly) || 1;
@@ -949,21 +964,33 @@ function bandClosed(geo, g, c) {
     }
   });
   const band = first < 0 ? 0 : last - first + 1;
+  const thinTotal = kinds.filter((k) => k === 1).length;
   // thin crossings: runs of ink of one or two samples inside the band (lines drawn across it)
   let thinX = 0, wideX = 0;
   for (let i = first, run = 0; first >= 0 && i <= last + 1; i++) {
     if (i <= last && kinds[i] === 2) run++;
     else { if (run >= 1 && run <= 2) thinX++; else if (run > 2) wideX++; run = 0; }
   }
-  bandClosed.last = { first: first * 2, last: last * 2, band: band * 2, len: Math.round(ll), thinX, wideX, kinds: kinds.join("") };
+  bandClosed.last = { first: first * 2, last: last * 2, band: band * 2, len: Math.round(ll), thinX, wideX, thinTotal, samples: kinds.length, kinds: kinds.join("") };
   if (first < 0 || band * 2 < 0.3 * ll) return false;
   const closed = (end, dir) => {
     const x = c.ax + ux * end * 2, y = c.ay + uy * end * 2;
     const near = BAND_BORDER;
     if (x <= near || y <= near || x >= W - 1 - near || y >= H - 1 - near) return true; // the page's border (a cropped scan)
-    let ink = 0, n = 0;
-    for (let k = 1; k <= 8 && n < 6; k++) { const i = end + dir * k; if (i < 0 || i >= kinds.length) break; if (kinds[i] === 0) continue; n++; if (kinds[i] === 2) ink++; }
-    return n >= 3 && ink >= 0.6 * n;
+    // beyond the end, over a tenth of the cut: the band must not resume (a figure crossing a
+    // gutter), and the line must not leave the piece (a gutter opening out); ink or blank of the
+    // piece is a closed end — a drawn white area ends in the drawing (Kenja no Mago ch. 2 p. 2:
+    // the blank beside the big panel's left frame, between the frame and the sound effects)
+    let ink = 0, m = 0;
+    for (let k = 1; k <= 8 && m < 6; k++) { const i = end + dir * k; if (i < 0 || i >= kinds.length) break; if (kinds[i] === 0) continue; m++; if (kinds[i] === 2) ink++; }
+    if (m >= 3 && ink >= 0.6 * m) return true; // ink right beyond: closed
+    // a short band (under half the cut) also ends in blank of the piece, so long as the band
+    // does not resume and the line does not leave the piece there
+    if (!(geo.opts && geo.opts.bandEndsBlank) || band * 2 >= BAND_SHORT * ll) return false;
+    const K = Math.max(6, Math.round(0.05 * ll));
+    let n = 0, outside = 0, thin = 0;
+    for (let k = 1; k <= K; k++) { const i = end + dir * k; if (i < 0 || i >= kinds.length) break; n++; if (kinds[i] === 0) outside++; else if (kinds[i] === 1) thin++; }
+    return n >= 3 && thin <= 0.2 * n && outside <= 0.3 * n;
   };
   return closed(first, -1) && closed(last, 1);
 }
@@ -1669,7 +1696,7 @@ function findFrames(geo, leaky = false) {
     for (let y = y0; y <= y1; y++) worst = Math.max(worst, (rowF[y * (W + 1) + x1 + 1] - rowF[y * (W + 1) + x0]) / (x1 - x0 + 1));
     return worst;
   };
-  const interiorGutter = (pts) => {
+  const interiorGutter = (pts, strict = false) => {
     // the frame's inside, approximated by its box inset past the slant
     const xs = pts.map((p) => p[0]).sort((a, b) => a - b), ys = pts.map((p) => p[1]).sort((a, b) => a - b);
     const x0 = Math.max(0, Math.ceil(xs[1]) + 6), x1 = Math.min(W - 1, Math.floor(xs[2]) - 6);
@@ -1679,7 +1706,7 @@ function findFrames(geo, leaky = false) {
     // edge a steady distance away on both of its sides along most of its length. A panel's
     // blank inner margin (art standing off the frame) is blank the whole height too, but ruled
     // on the frame's side only — the left panel on Kenja no Mago p. 30 lost its frame to it.
-    const ruled = geo.opts && geo.opts.interiorRuled !== false;
+    const ruled = !strict && geo.opts && geo.opts.interiorRuled !== false;
     const isRuled = (vertical, pos) => {
       let ok = 0, n = 0, prev = null;
       for (let t = vertical ? y0 : x0; t <= (vertical ? y1 : x1); t += 3) {
@@ -1848,7 +1875,10 @@ function findFrames(geo, leaky = false) {
             const [x2, y2] = pts[(k + 1) % 4];
             return acc + x * y2 - x2 * y;
           }, 0));
-          quads.push({ pts, area, cov, runs });
+          // the plain test too (any blank column or row through the frame): a frame set into a
+          // page-wide picture is held to it in splitByFrames, where a long speed line can pass
+          // for a frame's fourth side (Kenja no Mago ch. 2 p. 2)
+          quads.push({ pts, area, cov, runs, blankThrough: interiorGutter(pts, true) });
         }
       }
     }
@@ -1888,6 +1918,8 @@ function splitByFrames(geo, g, frames, minPanelPx) {
       }
     }
     if (solid < 0.3 * total || mine < FRAME_IN * solid) continue;
+    const bigFrame = f.area >= (geo.opts && geo.opts.strictInPictureMin != null ? geo.opts.strictInPictureMin : 0.2) * g.area;
+    if (geo.opts && geo.opts.strictInPicture && bigFrame && g.area >= 0.6 * W * geo.H && f.blankThrough > FRAME_INTERIOR_GUTTER) { if (geo.opts && geo.opts.trace) console.log(`  frame skipped in a page-wide piece: blank through it (${f.blankThrough.toFixed(2)})`); continue; }
     // (M) a "frame" that is black inside is lines in a black field (hair strands across a dark
     // panel on Kenja no Mago p. 6 made one, and the panel's upper half was lost with it); a
     // panel that is really all black is its own flood region anyway
