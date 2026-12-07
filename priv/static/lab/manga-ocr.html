@@ -70,7 +70,7 @@ button:disabled{opacity:.5;cursor:default} button.on{background:#f60;border-colo
   <button id="furi" title="Readings beside the kanji (F)">Furigana</button>
   <button id="debug" title="Every panel outlined and numbered (B)">Panels</button>
   <button id="bench" disabled title="Add this page to the panel bench, to label its panels">+ Bench</button>
-  <button id="engine" title="Which panel detector: the rules (classical) or the model (learned, runs here in the browser)">Rules</button>
+  <button id="engine" title="Which panel detector: the rules (classical), chiqui7's model, or roki's own model (both learned, run here in the browser)">Rules</button>
 </header>
 <div id="pages"></div>
 <div id="stat">Load a chapter, open a page, press Detect: the panels are found and the words read; the first panel opens with its words laid back in place — tap a word for its meaning, tap the picture for the next panel.</div>
@@ -111,7 +111,8 @@ function panelWorker() {
 }
 // the panel engine: "rules" or "model", per device
 let engine = (() => { try { return localStorage.getItem("roki:panels:engine") || "rules" } catch (e) { return "rules" } })()
-function showEngine() { $("engine").textContent = engine === "model" ? "Model" : "Rules"; $("engine").classList.toggle("on", engine === "model") }
+const ENGINES = {rules: "Rules", model: "chiqui7", roki: "Roki model"}
+function showEngine() { $("engine").textContent = ENGINES[engine] || "Rules"; $("engine").classList.toggle("on", engine !== "rules") }
 async function detectPanels(image) {
   const t0 = performance.now()
   const nw = image.naturalWidth, nh = image.naturalHeight
@@ -119,6 +120,7 @@ async function detectPanels(image) {
   const ctx = cv.getContext("2d", {willReadFrequently: true}); ctx.drawImage(image, 0, 0)
   const px = ctx.getImageData(0, 0, nw, nh).data
   const local = async () => {
+    if (engine === "roki") { const m = await import("/lab/panel_unet.js"); const r = await m.detectWithUnet(px, nw, nh, {direction: "rtl"}); return {...r, msParts: r.ms, ms: Math.round(performance.now() - t0)} }
     if (engine === "model") { const m = await import("/lab/panel_model.js"); const r = await m.detectWithModel(px, nw, nh, {direction: "rtl"}); return {...r, msParts: r.ms, ms: Math.round(performance.now() - t0)} }
     const m = await import("/lab/panel_detect.js"); return {...m.detectFromImage(px, nw, nh, "rtl"), ms: Math.round(performance.now() - t0)}
   }
@@ -209,7 +211,7 @@ async function detect(then = "first") {
   $("page").disabled = false; $("toggle").disabled = !ocr
   const o = ocr ? `${(ocr.blocks || []).length} bubbles (${ocr.kept ? "kept" : ocr.ms + " ms"})` : "no words"
   const mp = panRes.status === "fulfilled" && panRes.value.msParts && typeof panRes.value.msParts === "object" ? panRes.value.msParts : null
-  const pn = panRes.status === "fulfilled" ? `${panels.length} panels by the ${engine === "model" ? "model" : "rules"} (${panRes.value.ms} ms${mp ? `: load ${mp.load}, run ${mp.prep_run}, outline ${mp.post}` : ""})` : `panels failed (${engine}): ${panRes.reason && panRes.reason.message || panRes.reason}`
+  const pn = panRes.status === "fulfilled" ? `${panels.length} panels by ${ENGINES[engine] || "Rules"} (${panRes.value.ms} ms${mp ? `: load ${mp.load}, run ${mp.prep_run}, outline ${mp.post}` : ""})` : `panels failed (${engine}): ${panRes.reason && panRes.reason.message || panRes.reason}`
   stat(`${pn} · ${o} · ${ms} ms in all`)
   if (then === "first" && panels.length) focus(0)
   else if (then === "last" && panels.length) focus(panels.length - 1)
@@ -362,7 +364,7 @@ $("load").onclick = loadChapter
 $("detect").onclick = () => detect("first")
 showEngine()
 $("engine").onclick = () => {
-  engine = engine === "model" ? "rules" : "model"
+  engine = engine === "rules" ? "model" : engine === "model" ? "roki" : "rules"
   try { localStorage.setItem("roki:panels:engine", engine) } catch (e) {}
   showEngine()
   if (pages.length && $("img").naturalWidth) detect("first")

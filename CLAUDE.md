@@ -1177,7 +1177,15 @@ YOLO11 — see the README beside it). Letterbox to 1024 px (stride 32, grey 114)
 bigger one dropped, `orderPanels` (exported from panel_detect.js) for the order, nothing found →
 the whole page. On the 40 bench pages in Chromium: **30/40 page-correct, F1 0.914, order 30/30,
 ~1 s a page** (one WASM thread: the page is not cross-origin isolated); the rules give 24/40.
-`test/panels/eval/model_lab.js` re-runs it (`PD_KEEP_ORDER=1` to score its own order). Tried and left off (still there behind options): a smaller dilation, steeper
+`test/panels/eval/model_lab.js` re-runs it (`ENGINE=model|roki`; `PD_KEEP_ORDER=1` to score its own order).
+**Roki's own model** (phase 4, round 2, step 5000; trained on the owner's Mac): the third engine
+(the button cycles Rules → chiqui7 → Roki model; the labeller's `Draft by:` too) —
+`priv/static/lab/panel_unet.js`, a 4.6M-parameter U-Net (MobileNetV3, MIT/Apache stack), served
+as `/lab/panels/model/roki-unet-5000.onnx` (18 MB full precision — a quick 8-bit conversion broke
+it). Grey 352 × 512 → classes gutter / inside / edge band → pieces grown back → traced, simplified
+outlines (the same steps as `test/panels/train/train.py`). In Chromium: **29/40, F1 0.860, order
+29/29, ~350 ms a page** (chiqui7 30/40, ~970 ms; rules 24/40). Its misses are mostly two touching
+panels read as one (8 of 11). Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank

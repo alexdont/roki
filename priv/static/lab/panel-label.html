@@ -408,18 +408,19 @@ $("onlyTodo").onchange = drawList
 // the drafts' detector: the model (default — it is right on more pages, so less to correct) or
 // the rules; per device
 let engine = (() => { try { return localStorage.getItem("roki:label:engine") || "model" } catch (e) { return "model" } })()
-const showEngine = () => { $("bEngine").textContent = `Draft by: ${engine === "model" ? "Model" : "Rules"}` }
+const ENGINES = {model: "chiqui7", roki: "Roki model", rules: "Rules"}
+const showEngine = () => { $("bEngine").textContent = `Draft by: ${ENGINES[engine] || "Rules"}` }
 async function detect() {
   const cv = document.createElement("canvas"); cv.width = w; cv.height = h
   const g = cv.getContext("2d", {willReadFrequently: true}); g.drawImage(img, 0, 0)
   const px = g.getImageData(0, 0, w, h).data
   let res
-  if (engine === "model") {
-    try { res = await (await import("/lab/panel_model.js")).detectWithModel(px, w, h, {direction: "rtl"}) }
+  if (engine === "model" || engine === "roki") {
+    try { res = engine === "roki" ? await (await import("/lab/panel_unet.js")).detectWithUnet(px, w, h, {direction: "rtl"}) : await (await import("/lab/panel_model.js")).detectWithModel(px, w, h, {direction: "rtl"}) }
     catch (e) { stat(`the model failed (${e.message || e}) — the rules drew this draft`); res = null }
   }
   if (!res) res = (await import("/lab/panel_detect.js?" + Date.now())).detectFromImage(px, w, h, "rtl")
-  draftBy = res.engine === "model" ? "model" : "rules"
+  draftBy = ENGINES[res.engine] || "rules"
   const eps = 0.004 * Math.max(w, h)
   return res.panels.map((p) => ({pts: simplify(p.hull.map(([x, y]) => [Math.round(x), Math.round(y)]), eps)}))
 }
@@ -487,7 +488,7 @@ $("bAuto").onclick = () => { push(); panels = autoOrder(panels); sel.clear(); dr
 $("bWhole").onclick = () => { push(); panels = [{pts: [[0, 0], [w, 0], [w, h], [0, h]]}]; sel.clear(); draw() }
 $("bDetect").onclick = async () => { push(); panels = await detect(); sel.clear(); draw(); stat(`draft by the ${draftBy}, ${panels.length} panels`) }
 showEngine()
-$("bEngine").onclick = () => { engine = engine === "model" ? "rules" : "model"; try { localStorage.setItem("roki:label:engine", engine) } catch (e) {} ; showEngine(); stat(`drafts now by the ${engine} — press Detector draft to redraw this page`) }
+$("bEngine").onclick = () => { engine = engine === "model" ? "roki" : engine === "roki" ? "rules" : "model"; try { localStorage.setItem("roki:label:engine", engine) } catch (e) {} ; showEngine(); stat(`drafts now by the ${engine} — press Detector draft to redraw this page`) }
 $("bSide").onclick = () => $("side").classList.toggle("open")
 $("bRight").onclick = () => $("right").classList.toggle("open")
 $("note").oninput = () => { note = $("note").value; setDirty(true) }

@@ -342,7 +342,15 @@ pages plus real pages where our rules and chiqui7's model agree (agreement was r
 bench pages; 89 of 276 pool pages from 7 other series agree). Everything is in
 `test/panels/train/README.md`. **Training happens on the owner's M1 Mac, not the server** (a run
 here used ~5 cores for ~2 h; stopped at step 50 on the owner's word). The bundle for the Mac is
-`/root/panel-eval/panel-train.tar.gz` (235 MB). No trained result yet.
+`/root/panel-eval/panel-train.tar.gz` (235 MB).
+
+**Round 2 result (6,000 steps on the Mac's GPU, ~2 h):** best at step 5000 — **29/40 page-correct,
+F1 0.860** (precision 0.894, recall 0.829, mean IoU 0.960); step 6000 28/40. Scores by step: 500
+22 · 1500 22 · 2000 24 · 2500 26 · 3000 25 · 4000 29 · 4500 29 · 5000 29 · 6000 28; recall only
+moved once the learning rate came down. In the lab (`panel_unet.js`): the same 29/40 in Chromium,
+~350 ms a page. Misses: 8 of 11 are two touching panels merged (thin gutters, a shared ruled line),
+the rest a panel split or drawn short. Round 3: the owner reviews ~500 new pages drafted by this
+model (✓/✗ fast, the hard ones fixed); more thin-gutter and shared-line synthetic pages.
 
 **In the lab (2026-12-07):** chiqui7 int8 runs in the OCR lab as the **Model** engine
 (`panel_model.js`, onnxruntime-web WASM, the model served from `/root/panel-bench/models/`, not
