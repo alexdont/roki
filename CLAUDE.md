@@ -1097,8 +1097,15 @@ beyond the piece at its other end) runs through one panel's leaked-in flood and 
 (`framedCut`: p. 30's top panel, cut between the boy and the speed lines). The frame finder's
 "a gutter runs through this frame" test wants the blank column ruled on both sides or actually
 flooded (`interiorRuled`): a panel's blank inner margin is blank the whole height too, and
-p. 30's left panel lost its frame to it, so its three bottom panels came out as one. With p. 42
-in the set: exact 18/33, within ±1 29/33, mean error 0.64. Tried and left off (still there behind options): a smaller dilation, steeper
+p. 30's left panel lost its frame to it, so its three bottom panels came out as one. A sealed
+band crossed by two or more *thin* lines and spanning under 80% of the cut is drawn, not a
+gutter (`thinCross`: ch. 2 p. 2 is a building across the whole page, and its pilasters — floor
+lines and sills running across them — cut it into eight strips; what crosses a real gutter is a
+figure, wide), a page-wide picture holding a drawn box is not re-read strictly
+(`escalateUnlessFrames`: the strict reading floods the pilasters from the page's bottom edge)
+and that box splits off as a panel (`insetFrames`: on a piece over 60% of the page, a frame
+under a fifth of it with picture on every side is a box set into it, not a window). With pp. 42
+and ch. 2 p. 2 in the set: exact 20/34, within ±1 30/34, mean error 0.59. Tried and left off (still there behind options): a smaller dilation, steeper
 line cuts, relaxed thresholds for big regions, absorbing narrow blank columns (took real
 caption panels), a wider frame-line coverage, a reclaim of frames the flood leaked into. Known
 misses: a caption box drawn across a panel's border lets the flood in and the panel's blank

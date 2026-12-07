@@ -19,9 +19,9 @@ PD_DIR=… node test/panels/pd_dump.mjs out.json                       # hulls, 
 `PD_VARIANT` is the options object `detectFromImage` takes; `{"trace": true}` logs what the
 flood, the cut search, the frame finder and the corner-rectangle search decide on each page.
 
-The 33-page set of 2026-12-07 (Kenja no Mago ch. 1 pp. 3–42, Spy×Family, One-Punch Man,
-Berserk): plain `exact 14/33, within ±1 26/33, mean |err| 0.91`; the defaults
-`exact 18/33, within ±1 29/33, mean |err| 0.64`, ≈630 ms a page in Node. What still misses:
+The 34-page set of 2026-12-07 (Kenja no Mago ch. 1 pp. 3–42 and ch. 2 p. 2, Spy×Family,
+One-Punch Man, Berserk): plain `exact 15/34, within ±1 26/34, mean |err| 1.09`; the defaults
+`exact 20/34, within ±1 30/34, mean |err| 0.59`, ≈600 ms a page in Node. What still misses:
 Berserk's 4–6 px gutters (the escalation pass gets some), a borderless panel between framed
 ones whose caption box opens the frame to the page (Kenja 7), a framed panel whose border is
 covered by the borderless neighbour's art (Kenja 30: the boy's face stays with the grandfather),
