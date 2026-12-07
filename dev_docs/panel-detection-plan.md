@@ -335,6 +335,15 @@ Consequences for the plan:
 4. Next measurements: speed with threads (COOP/COEP) and on a real phone; more labelled pages
    with a held-out split before any further threshold is chosen.
 
+## Phase 4 (started 2026-12-07)
+
+Approach D: a 4.6M-parameter U-Net (MobileNetV3-large, MIT/Apache stack) trained on synthetic
+pages plus real pages where our rules and chiqui7's model agree (agreement was right on 18/18
+bench pages; 89 of 276 pool pages from 7 other series agree). Everything is in
+`test/panels/train/README.md`. **Training happens on the owner's M1 Mac, not the server** (a run
+here used ~5 cores for ~2 h; stopped at step 50 on the owner's word). The bundle for the Mac is
+`/root/panel-eval/panel-train.tar.gz` (235 MB). No trained result yet.
+
 **In the lab (2026-12-07):** chiqui7 int8 runs in the OCR lab as the **Model** engine
 (`panel_model.js`, onnxruntime-web WASM, the model served from `/root/panel-bench/models/`, not
 committed). Re-scored in Chromium through the lab's own code: 30/40 page-correct, F1 0.914, reading
