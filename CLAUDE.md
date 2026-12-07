@@ -670,6 +670,13 @@ for the episode (they differ in timing), the one from the release's own group fi
 group. The matching MAL season is the ctx (`search_title` = romaji, `episode` = the episode of that
 MAL entry).
 
+**Switching episodes from the player** (2026-12-07): the player's episode menu, Next, Previous and
+autoplay all go to `/watch/...`; the release playing now travels as `?prefer=<hash>` **only when it
+is a season pack** (`prefer_q/1`, `Laev.Episodes.pack?`) — a single episode's hash sent the next
+page looking for it among the other episode's releases and probing a second page in list mode
+("found a source, then checked the other ones"). The next episode is prefetched 15 s into an
+episode (was 45), when the episode menu opens (`warm_next`), and for a row the pointer rests on
+350 ms (`warm`, six per visit), so the page it opens joins a search already running.
 **Next episode** (`Watch.next_episode/4`: the next one out in the season, else the first of the next season,
 with the "S2E1" tag). The player bar's **Next** button (watch page) sends `next`; the page goes to the next
 episode's watch address with `?prefer=<hash>` — a hint: the release that was playing is kept if it is among the

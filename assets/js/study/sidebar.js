@@ -1457,7 +1457,14 @@ export const StudySidebar = {
       row.append(badge, name)
       if (!e.ok) row.style.opacity = "0.4"
       if (e.now) now = row
-      else row.addEventListener("click", () => { this.closePops(); this.pushEvent("goto", {season, episode: e.n}) })
+      else {
+        row.addEventListener("click", () => { this.closePops(); this.pushEvent("goto", {season, episode: e.n}) })
+        // The pointer resting on a row for a moment: that episode is looked for already, so a
+        // click a second later opens a page that joins the search instead of starting it.
+        let dwell = null
+        row.addEventListener("mouseenter", () => { dwell = setTimeout(() => this.pushEvent("warm", {season, episode: e.n}), 350) })
+        row.addEventListener("mouseleave", () => clearTimeout(dwell))
+      }
       box.appendChild(row)
     }
     if (!eps.length) box.textContent = "No episode list for this one."
@@ -1467,7 +1474,7 @@ export const StudySidebar = {
 
   openPop(name) {
     const pop = this.pops[name]
-    if (name === "eps") this.buildEpisodes()
+    if (name === "eps") { this.buildEpisodes(); this.pushEvent("warm_next", {}) }
     this.dismissTip()
     pop.menu.hidden = false
     pop.btn.setAttribute("aria-expanded", "true")

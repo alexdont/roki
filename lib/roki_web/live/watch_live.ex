@@ -94,6 +94,7 @@ defmodule RokiWeb.WatchLive do
           caps: caps_param(socket),
           episodes: nil,
           up_next: nil,
+          warmed: 0,
           up_prev: nil
         )
 
@@ -502,6 +503,16 @@ defmodule RokiWeb.WatchLive do
   # Another episode of the title playing: from PenguPlay or Nuvio, back through the sources page
   # asking for its best stream (the next episode is another search); from a release, straight to
   # that release.
+  # The release playing now is a hint for the next episode only when it can hold it — a season
+  # pack. A single episode's hash was passed too, and the next page then went looking for it among
+  # the other episode's releases, probing a second page in list mode ("found a source, then checked
+  # the other ones") for a release that could never be there.
+  defp prefer_q(%{assigns: %{current: {%{name: name, hash: hash}, _}}}) when is_binary(name) do
+    if Laev.Episodes.pack?(name), do: [prefer: hash], else: []
+  end
+
+  defp prefer_q(_socket), do: []
+
   defp episode_path(%{assigns: %{nuvio: {_provider, _id}, id: id}}, s, e, _query),
     do: ~p"/sources/tv/#{id}/#{s}/#{e}?#{[src: "nuvio", auto: 1]}"
 
@@ -1065,7 +1076,9 @@ defmodule RokiWeb.WatchLive do
 
     data = Map.merge(data, media_info(socket.assigns))
 
-    Process.send_after(self(), :warm_next, 45_000)
+    # (Was 45 s: too late for someone who switches early. One search and one probe per episode
+    # begun, for a start that then joins instead of searching.)
+    Process.send_after(self(), :warm_next, 15_000)
 
     socket =
       socket
@@ -1580,11 +1593,7 @@ defmodule RokiWeb.WatchLive do
       when is_integer(n) do
     s = if is_integer(params["season"]) and params["season"] >= 0, do: params["season"], else: s
 
-    query =
-      case socket.assigns.current do
-        {source, _} -> [prefer: source.hash]
-        _ -> []
-      end
+    query = prefer_q(socket)
 
     {:noreply,
      push_navigate(socket,
@@ -1647,11 +1656,7 @@ defmodule RokiWeb.WatchLive do
   end
 
   def handle_event("next", _params, %{assigns: %{up_next: {s, e}}} = socket) do
-    query =
-      case socket.assigns.current do
-        {source, _} -> [prefer: source.hash]
-        _ -> []
-      end
+    query = prefer_q(socket)
 
     {:noreply,
      push_navigate(socket,
@@ -1663,11 +1668,7 @@ defmodule RokiWeb.WatchLive do
   def handle_event("next", _params, socket), do: {:noreply, socket}
 
   def handle_event("previous", _params, %{assigns: %{up_prev: {s, e, _tag}}} = socket) do
-    query =
-      case socket.assigns.current do
-        {source, _} -> [prefer: source.hash]
-        _ -> []
-      end
+    query = prefer_q(socket)
 
     {:noreply,
      push_navigate(socket,
@@ -1677,6 +1678,25 @@ defmodule RokiWeb.WatchLive do
   end
 
   def handle_event("previous", _params, socket), do: {:noreply, socket}
+
+  # The episode menu opened: the next episode is looked for now (the viewer is about to switch),
+  # and a row the pointer rests on (`warm`) too — a few per visit, each a search and a probe.
+  def handle_event("warm_next", _params, socket) do
+    send(self(), :warm_next)
+    {:noreply, socket}
+  end
+
+  def handle_event(
+        "warm",
+        %{"season" => s, "episode" => e},
+        %{assigns: %{type: "tv", title: %{} = title, uuid: uuid, warmed: warmed}} = socket
+      )
+      when is_integer(s) and is_integer(e) and is_binary(uuid) and warmed < 6 do
+    Roki.Watch.Prefetch.warm(uuid, title, s, e)
+    {:noreply, assign(socket, :warmed, warmed + 1)}
+  end
+
+  def handle_event("warm", _params, socket), do: {:noreply, socket}
 
   # A heavy-allowed account says yes to re-encoded releases for this search only.
   def handle_event("search_heavy", _params, %{assigns: %{uuid: uuid}} = socket) do
@@ -1701,11 +1721,7 @@ defmodule RokiWeb.WatchLive do
 
     with {season, episode} <- next,
          true <- socket.assigns.uuid && Watch.autoplay?(socket.assigns.uuid) do
-      query =
-        case socket.assigns.current do
-          {source, _} -> [prefer: source.hash]
-          _ -> []
-        end
+      query = prefer_q(socket)
 
       {:noreply,
        push_navigate(socket,
