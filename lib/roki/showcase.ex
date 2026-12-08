@@ -40,10 +40,31 @@ defmodule Roki.Showcase do
   `%{items: [%{type, id, title, poster, thumb, at, score, href}], total}` — `poster` the site's copy
   for the wall, `thumb` a 92px copy for the shape.
   """
+  @doc false
+  # On the profile: something of it was finished. Finished or caught up; a film only when finished
+  # (a film in progress is one begun); a show or an anime in progress or on hold when an episode of
+  # it was finished — a listing made from the episode log (`range`), a season of its own, or a
+  # count like "4/10 episodes" / "1/3 seasons" above zero.
+  def finished_something?(%{status: s}) when s in ["finished", "up_to_date"], do: true
+  def finished_something?(%{type: "movie"}), do: false
+  def finished_something?(%{range: r}) when is_binary(r), do: true
+  def finished_something?(%{season_no: n}) when is_integer(n), do: true
+
+  def finished_something?(%{note: note}) when is_binary(note) do
+    case Regex.run(~r/^(\d+)\s*\//, note) do
+      [_, n] -> String.to_integer(n) > 0
+      _ -> false
+    end
+  end
+
+  def finished_something?(_), do: false
+
   def history_page(uuid, scores, offset, limit) when is_binary(uuid) do
-    # The same list the watch history page shows, in its order: everything watched (finished, caught
-    # up, in progress, on hold; anime too), a show listed again on the day of each season dated —
-    # only what has a poster to show.
+    # The watch history page's list, in its order (a show listed again on the day of each season
+    # dated, by month of watching), but only what was *finished*: a film watched to the end, a show
+    # or an anime with at least one episode finished — never a film or an episode only begun (30
+    # seconds of a film put it on the profile). The history page keeps those, with the time
+    # watched. Only what has a poster to show.
     all =
       uuid
       |> Profile.history_all()
@@ -54,7 +75,7 @@ defmodule Roki.Showcase do
         |> Profile.by_season(notes, scores != nil)
         |> Profile.by_month(Roki.EpisodeLog.by_show(uuid), notes)
       end)
-      |> Enum.filter(&is_binary(&1.poster))
+      |> Enum.filter(&(is_binary(&1.poster) and finished_something?(&1)))
 
     shows = Profile.show_scores(all, scores || %{})
 

@@ -441,7 +441,10 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   again: the mix). Editing a shelf (`.pb-editkinds` → `shelf_edit`) brings back the SortableGrid
   editor (`shelf_editor/1`) and the picker. Manga is left out for someone not signed in
   (`shown_favorites/2`: its covers come through this site's proxy).
-- **Recently watched** a masonry wall month by month as the page reaches it; the hook asks for the
+- **Recently watched** a masonry wall month by month as the page reaches it — **only what was
+  finished** (`Showcase.finished_something?/1`: a film watched to the end; a show or anime finished,
+  caught up, or with at least one episode finished — never a film or episode only begun; the watch
+  history page keeps those, with the time watched); the hook asks for the
   history a page at a time (`wall_page` → `Roki.Showcase.history_page/4`; `thumb` is a 92px copy).
   Tiles carry their 2:3 shape before their picture comes, so the columns never rebalance.
 - **The poster shape** behind the page: the newest 360 watched posters as a sphere, heart, ring, star
