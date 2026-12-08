@@ -18,6 +18,7 @@ import {bindSkip} from "./skip.js"
 import {bindLoading} from "./loading.js"
 import {startLocalPlayer} from "./local_player.js"
 import {wordPrompt, sentencePrompt} from "./prompt.js"
+import {aiTranslate} from "../ai_explain.js"
 
 // Among tracks of one language: a full one first, SDH/CC next, "forced" (signs only) last.
 const subRank = (t) => (t.forced || /\bforced\b/i.test(t.label || "") ? 2 : t.sdh || /\b(sdh|cc|hearing)\b/i.test(t.label || "") ? 1 : 0)
@@ -979,6 +980,14 @@ export const StudySidebar = {
       wordPrompt({word: word.textContent, lemma: word.dataset.lemma, sentence, lang: this.langOf(word), answerLang: this.answerLang(), title: this.playingTitle()}))
     mk("tip-copy-line", "line", "Copy a prompt that explains the whole line (for an AI chat)", () =>
       sentencePrompt({sentence, lang: this.langOf(word), answerLang: this.answerLang(), title: this.playingTitle()}))
+    // The line translated and explained by AI here in the card (ai_explain.js, shared with the manga
+    // reader), on the button only; the three lines before it go along as context.
+    const ctx = (() => {
+      const cues = (this.p && this.p.cues) || []
+      const i = cues.length ? activeIndex(cues, this.video.currentTime) : -1
+      return i > 0 ? cues.slice(Math.max(0, i - 3), i).map((c) => c.text) : []
+    })()
+    tip.appendChild(aiTranslate({text: sentence, lang: this.langOf(word), kind: "subtitle", context: ctx, onChange: () => this.placeTip(word)}))
     tip.hidden = false
     this.placeTip(word)
   },
@@ -999,7 +1008,9 @@ export const StudySidebar = {
 
     // A small picture (a phone) has room for fewer meanings: drop the last entries until it fits.
     while (tip.querySelectorAll(".tip-entry").length > 1 && tip.offsetHeight > box.height * 0.6) {
-      tip.querySelector(".tip-entry:last-child").remove()
+      // (the last entry, wherever it sits: the AI section comes after the entries)
+      const entries = tip.querySelectorAll(".tip-entry")
+      entries[entries.length - 1].remove()
     }
     const width = tip.offsetWidth
     const height = tip.offsetHeight

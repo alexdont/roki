@@ -18,6 +18,8 @@
 // opens the card; a drag starting on a bubble does not pan — bubbles are small). Anywhere else the
 // reader has them as before.
 
+import { aiTranslate } from "./ai_explain";
+
 const VIEWER_ID = "fresco-reader";
 const MIN_SCREEN_PX = 15; // the typed text is never smaller than this on screen
 const STORE = "roki:jp";
@@ -134,7 +136,7 @@ async function openBubble(text, box) {
     `<div class="jp-meaning jp-dim">tap a word</div>` + `<div class="jp-ai-slot"></div>` +
     `<div class="jp-links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google</a>` +
     `<a target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`;
-  { const slot = body.querySelector(".jp-ai-slot"); if (slot) { const ai = aiSection(text, box?.__ctx); slot.replaceWith(ai); explainInto(ai, text, box?.__ctx); } }
+  { const slot = body.querySelector(".jp-ai-slot"); if (slot) slot.replaceWith(aiSection(text, box?.__ctx)); }
   body.querySelectorAll(".jp-chip").forEach((chip) => chip.addEventListener("click", () => {
     body.querySelectorAll(".jp-chip.on").forEach((x) => x.classList.remove("on"));
     chip.classList.add("on");
@@ -165,44 +167,9 @@ function openWord(p, text, span) {
   lookup(p, body.querySelector(".jp-meaning")).then(placeCard);
 }
 
-// ── The line explained by an LLM (Roki.AI.Explain, POST /ai/explain): a fixed shape, drawn the
-// same way every time — the translation, the line in phrases (reading over, gloss under), the
-// literal rendering, idioms, grammar patterns, tone, what is left unsaid. Asked on a click or a tap
-// (never on a hover peek: that shows a button), with the bubbles before it on the page as
-// context; a line is asked once and then kept on the server for good.
-function aiSection(text, ctx) {
-  const el = document.createElement("div");
-  el.className = "jp-ai";
-  el.innerHTML = `<button class="jp-ai-btn">✦ Explain the line</button>`;
-  el.querySelector("button").addEventListener("click", () => explainInto(el, text, ctx));
-  return el;
-}
-async function explainInto(el, text, ctx) {
-  if (el.dataset.state === "loading" || el.dataset.state === "done") return;
-  el.dataset.state = "loading";
-  el.innerHTML = `<div class="jp-dim">✦ explaining…</div>`;
-  placeCard();
-  try {
-    const r = await fetch("/ai/explain", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, lang: "ja", to: "en", kind: "manga", context: ctx || [] }) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { el.dataset.state = ""; el.innerHTML = `<div class="jp-dim">✦ ${esc(d.error || `failed (${r.status})`)}</div>`; return; }
-    el.dataset.state = "done";
-    el.innerHTML = renderAI(d.explanation || {});
-  } catch (err) { el.dataset.state = ""; el.innerHTML = `<div class="jp-dim">✦ ${esc(err.message || err)}</div>`; }
-  placeCard();
-}
-function renderAI(x) {
-  const list = (a) => (Array.isArray(a) ? a : []);
-  const phrases = list(x.phrases).map((p) =>
-    `<span class="jp-ph"><span class="jp-ph-r">${esc(p.reading || "")}</span><span class="jp-ph-t">${esc(p.text || "")}</span><span class="jp-ph-g">${esc(p.gloss || "")}</span></span>`).join("");
-  const rows = (title, a, k, v) => (list(a).length ? `<div class="jp-ai-h">${title}</div>` + list(a).map((i) => `<div class="jp-ai-row"><b>${esc(i[k] || "")}</b> — ${esc(i[v] || "")}</div>`).join("") : "");
-  return `<div class="jp-ai-h">✦ Translation</div><div class="jp-ai-tr">${esc(x.translation || "")}</div>` +
-    (phrases ? `<div class="jp-phs">${phrases}</div>` : "") +
-    (x.literal ? `<div class="jp-ai-lit">literally: ${esc(x.literal)}</div>` : "") +
-    rows("Idioms", x.idioms, "phrase", "meaning") + rows("Grammar", x.grammar, "pattern", "meaning") +
-    ((x.tone || x.note) ? `<div class="jp-ai-note">${x.tone ? `<span class="jp-ai-tone">${esc(x.tone)}</span>` : ""}${x.note ? ` ${esc(x.note)}` : ""}</div>` : "");
-}
+// The line explained by an LLM, on "✦ AI translate" only (ai_explain.js, shared with the study
+// player), with the bubbles before it on the page as context.
+const aiSection = (text, ctx) => aiTranslate({ text, lang: "ja", kind: "manga", context: ctx || [], onChange: () => placeCard() })
 
 // each kanji of the word: meanings, on (katakana) and kun (hiragana; the okurigana after the dot
 // shown faint), strokes, school grade, how common (KANJIDIC2 — /dict/kanji, held on the server)
@@ -482,7 +449,6 @@ for (const type of ["pointerup", "mouseup", "touchend"]) {
     if (Math.hypot(pt.clientX - d.x, pt.clientY - d.y) < 10 && performance.now() - d.t < 600) {
       if (d.w && d.w.__p) openWord(d.w.__p, d.b.__text, d.w); else openBubble(d.b.__text, d.b);
       peeking = false; clearTimeout(leaveT); // clicked: pinned
-      setTimeout(() => card?.querySelector(".jp-ai:not([data-state]) .jp-ai-btn")?.click(), 0); // and explained
     }
   }, { capture: true });
 }

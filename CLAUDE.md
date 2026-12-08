@@ -1239,6 +1239,23 @@ stacked small panels in one box. A page with no panel found is one panel, the pa
   endpoint answers 503 + `retry-after` while the models load (~15 s; the layer asks again).
   A page is 1–4 s the first time.
 
+## AI translate (2026-12-08)
+
+`Roki.AI.Explain` (`POST /ai/explain`, `RokiWeb.AiController`): a line of dialogue explained by an
+LLM through OpenRouter — model `anthropic/claude-haiku-5.5` (`config :roki, ai_model:` to change),
+temperature 0, strict JSON schema: `translation`, `literal`, `phrases` [{text, reading, gloss}],
+`idioms`, `grammar`, `tone`, `note`. English for now (`to: "en"`). The key is PhoenixKit's
+**OpenRouter integration, named "roki"** (system scope, stored encrypted under the integrations
+key — rotate it in PhoenixKit's admin integrations page; never in config or the repo). Answers
+are kept for good in `Roki.Kept` (kind `ai_explain`) by a hash of the model, prompt version,
+languages, line and context, so a line costs once (~$0.0003, ~4 s) and is then ~30 ms; a new
+line is asked within 60 per account per 10 min and 600 per hour site-wide (`Roki.RateLimit`).
+**Only on the button "✦ AI translate"** (`assets/js/ai_explain.js`, shared): in the manga reader's
+word / bubble card (Japanese layer; context = the bubbles before it on the page) and in the study
+player's word card beside the copy-prompt buttons (context = the three cues before the one
+playing; language = the line's own). The answer is only as good as the text: an OCR misreading
+gets explained as written.
+
 ## Nuvio (third source collection — switched off)
 - **Off since 2026-11-20:** its providers do not play. `config :roki, :nuvio_enabled` is false
   (`NUVIO_ENABLED=1` turns it back on; the suite keeps it true so its tests still run). While
