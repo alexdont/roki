@@ -151,8 +151,33 @@ function openWord(p, text, span) {
   lookup(p, body.querySelector(".jp-meaning")).then(placeCard);
 }
 
+// each kanji of the word: meanings, on (katakana) and kun (hiragana; the okurigana after the dot
+// shown faint), strokes, school grade, how common (KANJIDIC2 — /dict/kanji, held on the server)
+const GRADE = {1: "grade 1", 2: "grade 2", 3: "grade 3", 4: "grade 4", 5: "grade 5", 6: "grade 6", 8: "secondary school", 9: "names", 10: "names"};
+async function kanjiRows(word, el) {
+  if (!KANJI.test(word)) return;
+  try {
+    const r = await fetch("/dict/kanji?q=" + encodeURIComponent(word), { credentials: "same-origin" });
+    const d = r.ok ? await r.json() : { kanji: [] };
+    if (!d.kanji || !d.kanji.length) return;
+    const kun = (k) => esc(k).replace(/\.(.*)$/, '<span class="jp-oku">$1</span>');
+    el.innerHTML = d.kanji.map((k) =>
+      `<div class="jp-kanji"><span class="jp-k">${esc(k.k)}</span><div>` +
+      `<div class="jp-km">${esc((k.m || []).slice(0, 4).join(", "))}</div>` +
+      `<div class="jp-kr">${(k.on || []).length ? `<span class="jp-on">${(k.on || []).map(esc).join("、")}</span>` : ""}` +
+      `${(k.kun || []).length ? `<span class="jp-kun">${(k.kun || []).slice(0, 4).map(kun).join("、")}</span>` : ""}</div>` +
+      `<div class="jp-kx">${[k.s && `${k.s} strokes`, GRADE[k.g], k.f && `#${k.f} most used`].filter(Boolean).join(" · ")}</div>` +
+      `</div></div>`).join("") + `<div class="jp-credit">Kanji: KANJIDIC2, © EDRDG (CC BY-SA 4.0)</div>`;
+    placeCard();
+  } catch (_) {}
+}
+
 async function lookup(p, el) {
   const q = p.basic_form && p.basic_form !== "*" ? p.basic_form : p.surface_form;
+  // the kanji rows go under the meaning; a word written in kana has none
+  let rows = el.parentElement && el.parentElement.querySelector(".jp-kanjis");
+  if (!rows && el.parentElement) { rows = document.createElement("div"); rows.className = "jp-kanjis"; el.after(rows); }
+  if (rows) { rows.innerHTML = ""; kanjiRows(KANJI.test(p.surface_form) ? p.surface_form : q, rows); }
   el.className = "jp-meaning jp-dim"; el.textContent = "looking up…";
   try {
     const r = await fetch("/dict/ja?q=" + encodeURIComponent(q), { credentials: "same-origin" });

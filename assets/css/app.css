@@ -2146,3 +2146,12 @@ body.showcase-open { overflow: hidden; }
 .jp-card.anchored .jp-line { font-size: 20px; }
 .jp-card.anchored .jp-line.jp-small { font-size: 16px; }
 .jp-layer.furi .jp-rt { font-size: .55em; }
+/* the kanji of the word (KANJIDIC2), under its meaning */
+.jp-kanjis { margin-top: 8px; }
+.jp-kanji { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; border-top: 1px solid #2c2c2c; }
+.jp-k { font: 30px/1 "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif; min-width: 1.1em; text-align: center; }
+.jp-km { font-size: 14px; }
+.jp-kr { font: 14px "Noto Sans JP", "Hiragino Sans", sans-serif; margin-top: 2px; }
+.jp-on { color: #8cf; margin-right: 10px; } .jp-kun { color: #fc9; } .jp-oku { opacity: .55; }
+.jp-kx { color: #888; font-size: 11.5px; margin-top: 2px; }
+.jp-credit { color: #666; font-size: 10.5px; margin-top: 6px; }

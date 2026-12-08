@@ -6,6 +6,14 @@ defmodule RokiWeb.DictController do
   """
   use RokiWeb, :controller
 
+  # `/dict/kanji?q=賢者` — each kanji of the word from KANJIDIC2, held locally (Roki.Kanji): no
+  # outside dictionary is reached, so no rate limit beyond signing in.
+  def show(conn, %{"lang" => "kanji", "q" => q}) do
+    if conn.assigns[:phoenix_kit_current_user],
+      do: json(conn, %{kanji: Roki.Kanji.breakdown(String.slice(q, 0, 40))}),
+      else: send_resp(conn, 401, "sign in")
+  end
+
   def show(conn, %{"lang" => lang, "q" => q}) do
     case conn.assigns[:phoenix_kit_current_user] do
       nil ->
