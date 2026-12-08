@@ -2,8 +2,9 @@ defmodule Roki.Manga.Rawkuma do
   @moduledoc """
   Rawkuma (rawkuma.net): raw Japanese manga — the reader's Japanese source.
 
-  * Search: the site's WordPress API, `/wp-json/wp/v2/manga?search=` (its own search page is a
-    404 when fetched; the API answers JSON), covers from the embedded featured media.
+  * Search: the site's WordPress API, `/wp-json/wp/v2/manga?search=&orderby=relevance` (its own
+    search page is a 404 when fetched; by date, "spy x family" did not find Spy x Family), covers
+    from the embedded featured media.
   * A title: its page's schema.org block (name, Japanese synopsis, cover, author, illustrator,
     genres, status, year) and its chapter list (`data-chapter-number`, the link, a `<time>`).
   * A chapter: chapter links carry a site id after the number (`chapter-101.3.441837`), so the
@@ -17,7 +18,12 @@ defmodule Roki.Manga.Rawkuma do
   def search(query) do
     url =
       "#{@base}/wp-json/wp/v2/manga?" <>
-        URI.encode_query(%{"search" => query, "per_page" => 24, "_embed" => "wp:featuredmedia"})
+        URI.encode_query(%{
+          "search" => query,
+          "per_page" => 24,
+          "orderby" => "relevance",
+          "_embed" => "wp:featuredmedia"
+        })
 
     case Req.get(url, headers: headers(), retry: false, receive_timeout: 20_000) do
       {:ok, %{status: 200, body: list}} when is_list(list) ->
@@ -187,7 +193,9 @@ defmodule Roki.Manga.Rawkuma do
     |> String.replace(["&#8217;", "&#8216;"], "'")
     |> String.replace(["&#8220;", "&#8221;"], "\"")
     |> String.replace("&hellip;", "…")
-    |> String.replace("&#038;", "&")
+    |> String.replace(~r/&#(\d+);/, fn m ->
+      <<String.to_integer(String.slice(m, 2..-2//1))::utf8>>
+    end)
     |> String.replace("&amp;", "&")
     |> String.trim()
   end

@@ -9,6 +9,11 @@ defmodule Roki.Manga.MangaSource.Extensions do
 
   @key "kotatsu_sources"
   @native_key "native_sources"
+  # the built-in sources that existed when the selection was saved: one added later is on until
+  # the user switches it off (a saved list only says what was ticked)
+  @known_key "native_sources_known"
+  # added after selections had been saved without the list above (2026-12-08)
+  @newer_than_unlisted ["rawkuma"]
 
   @spec enabled(struct) :: [String.t()]
   def enabled(user) do
@@ -26,9 +31,21 @@ defmodule Roki.Manga.MangaSource.Extensions do
   """
   @spec enabled_native(struct) :: [String.t()]
   def enabled_native(user) do
-    case (user.custom_fields || %{})[@native_key] do
-      names when is_list(names) -> Enum.filter(names, &is_binary/1)
-      _ -> Enum.map(Roki.Manga.Sources.all(), &elem(&1, 0))
+    fields = user.custom_fields || %{}
+    all = Enum.map(Roki.Manga.Sources.all(), &elem(&1, 0))
+
+    case fields[@native_key] do
+      names when is_list(names) ->
+        known =
+          case fields[@known_key] do
+            k when is_list(k) -> k
+            _ -> all -- @newer_than_unlisted
+          end
+
+        Enum.uniq(Enum.filter(names, &is_binary/1) ++ (all -- known))
+
+      _ ->
+        all
     end
   end
 
@@ -53,6 +70,7 @@ defmodule Roki.Manga.MangaSource.Extensions do
       current
       |> Map.put(@key, Enum.uniq(kotatsu_names))
       |> Map.put(@native_key, Enum.uniq(native_names))
+      |> Map.put(@known_key, Enum.map(Roki.Manga.Sources.all(), &elem(&1, 0)))
     )
   end
 end
