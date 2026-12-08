@@ -59,11 +59,18 @@ defmodule Roki.Manga.Sources do
       label: "Com-X",
       url_fn: :comx_url,
       lang: :ru
+    },
+    # raw Japanese: read with the reader's Japanese layer (OCR + dictionary)
+    "rawkuma" => %{
+      module: Roki.Manga.Rawkuma,
+      label: "Rawkuma",
+      url_fn: :rawkuma_url,
+      lang: :ja
     }
   }
 
-  @lang_labels %{en: "English", ru: "Russian"}
-  @lang_order [:en, :ru]
+  @lang_labels %{en: "English", ru: "Russian", ja: "Japanese"}
+  @lang_order [:en, :ru, :ja]
 
   @allowed_hosts %{
     "images.mangafreak.me" => "https://ww2.mangafreak.me/",
@@ -85,7 +92,9 @@ defmodule Roki.Manga.Sources do
     "official.lowee.us" => "https://weebcentral.com/",
     "mangakatana.com" => "https://mangakatana.com/",
     "img.com-x.life" => "https://com-x.life/",
-    "com-x.life" => "https://com-x.life/"
+    "com-x.life" => "https://com-x.life/",
+    "cdn.rawkuma.com" => "https://rawkuma.net/",
+    "rawkuma.net" => "https://rawkuma.net/"
   }
 
   # "kotatsu" is a virtual aggregate source: the slug carries the
@@ -133,6 +142,7 @@ defmodule Roki.Manga.Sources do
       "weebcentral" -> "https://weebcentral.com/series/#{slug}"
       "mangakatana" -> "https://mangakatana.com/manga/#{slug}"
       "comx" -> "https://com-x.life/#{slug}.html"
+      "rawkuma" -> "https://rawkuma.net/manga/#{slug}/"
       _ -> nil
     end
   end
@@ -162,6 +172,9 @@ defmodule Roki.Manga.Sources do
 
   def valid?("kotatsu"), do: true
   def valid?(key), do: Map.has_key?(@sources, key)
+
+  @doc "The language of a source's titles (:en, :ru, :ja)."
+  def lang(key), do: get_in(@sources, [key, :lang])
 
   def allowed_hosts, do: @allowed_hosts
 
