@@ -1223,7 +1223,10 @@ stacked small panels in one box. A page with no panel found is one panel, the pa
   `Roki.Kanji`): meanings, on'yomi (blue), kun'yomi (orange, okurigana faint), strokes, school
   grade, frequency rank — KANJIDIC2 (EDRDG, CC BY-SA 4.0, credited in the card) trimmed to
   `priv/data/kanjidic.json` (10,384 kanji, 1 MB, read into `:persistent_term` on first use; no
-  outside site). Its JLPT field is the old four-level test, so it is not shown. **Taps are claimed on the window in the capture phase** — the reader takes its taps
+  outside site). Its JLPT field is the old four-level test, so it is not shown. With the card open, a tap
+  anywhere else (not the card, not a bubble) only closes it: the tap's end is held back from the
+  reader on the window (its start goes through, so a drag still pans), and the click after it
+  is swallowed for 700 ms. **Taps are claimed on the window in the capture phase** — the reader takes its taps
   there, so a handler on the box was too late and the page turned; a drag starting on a bubble
   therefore does not pan.
 - **OCR** (`Roki.Manga.Ocr`, shared with the OCR lab): `POST /manga-ocr/page` with the page's

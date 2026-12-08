@@ -418,4 +418,37 @@ for (const type of ["pointerup", "mouseup", "touchend"]) {
 }
 window.addEventListener("click", (e) => { if (onBubble(e)) { e.stopImmediatePropagation(); e.preventDefault(); } }, { capture: true });
 
+// With the card open, a tap anywhere else (not on the card, not on a bubble) only closes it — the
+// reader never sees that tap, so the page does not turn. A drag still pans: the gesture's start
+// goes through, only its end is held back when it was a tap.
+let dismiss = null, swallowUntil = 0;
+const outside = (e) => {
+  const t = e.target instanceof Element ? e.target : null;
+  return !!card && card.classList.contains("open") && !(t && (t.closest(".jp-card") || onBubble(e)));
+};
+for (const type of ["pointerdown", "touchstart"]) {
+  window.addEventListener(type, (e) => {
+    if (!outside(e)) return;
+    const pt = e.touches ? e.touches[0] : e;
+    dismiss = { x: pt.clientX, y: pt.clientY, t: performance.now() };
+  }, { capture: true, passive: true });
+}
+for (const type of ["pointerup", "mouseup", "touchend"]) {
+  window.addEventListener(type, (e) => {
+    if (!dismiss) return;
+    const pt = e.changedTouches ? e.changedTouches[0] : e;
+    if (Math.hypot(pt.clientX - dismiss.x, pt.clientY - dismiss.y) < 10 && performance.now() - dismiss.t < 600) {
+      e.stopImmediatePropagation();
+      swallowUntil = performance.now() + 700; // the click (and a touch's emulated mouse events) after it
+      closeCard();
+    }
+    if (type !== "pointerup") dismiss = null;
+  }, { capture: true });
+}
+for (const type of ["click", "mouseup", "mousedown"]) {
+  window.addEventListener(type, (e) => {
+    if (performance.now() < swallowUntil && !(e.target instanceof Element && e.target.closest(".jp-card"))) { e.stopImmediatePropagation(); if (type === "click") e.preventDefault(); }
+  }, { capture: true });
+}
+
 if (window.Fresco?.onViewerReady) window.Fresco.onViewerReady(VIEWER_ID, attach);
