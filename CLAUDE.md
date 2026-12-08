@@ -1214,7 +1214,12 @@ stacked small panels in one box. A page with no panel found is one panel, the pa
   drawn again once it is there): the mouse resting on one 250 ms, or a tap, opens its card
   (reading + meanings from `/dict/ja`, the line with furigana, Google / DeepL); a tap on the box
   outside a word opens the line with its words as chips. "ふ" puts furigana over the kanji in the
-  boxes (`roki:jp:furi`). **Taps are claimed on the window in the capture phase** — the reader takes its taps
+  boxes (`roki:jp:furi`). The typed text is never under 15 px on screen (`MIN_SCREEN_PX`, against the zoom
+  the page is drawn at; drawn again when the zoom changes by 15%), the box grown to hold it — on a
+  phone at whole-page size neighbouring boxes overlap; zoom or Smart panels fix that. The card sits
+  beside the bubble being read (`placeCard`: right of the box if there is room, else left, level
+  with the word; under or over it below 600 px wide), follows the page while it pans, and goes
+  when its word is no longer drawn. **Taps are claimed on the window in the capture phase** — the reader takes its taps
   there, so a handler on the box was too late and the page turned; a drag starting on a bubble
   therefore does not pan.
 - **OCR** (`Roki.Manga.Ocr`, shared with the OCR lab): `POST /manga-ocr/page` with the page's

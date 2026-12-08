@@ -2141,3 +2141,8 @@ body.showcase-open { overflow: hidden; }
 .jp-layer.furi .jp-text.h .jp-ln { height: 1.7em; align-items: flex-end; }
 .jp-layer.furi .jp-text.h .jp-rt { display: block; position: absolute; left: 0; right: 0; top: -1.05em; text-align: center; white-space: nowrap; }
 .jp-line.jp-small { font-size: 17px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #333; }
+/* the card beside the word (placeCard in manga_jp.js) */
+.jp-card.anchored { right: auto; bottom: auto; max-height: 60vh; padding: 12px 14px 10px; }
+.jp-card.anchored .jp-line { font-size: 20px; }
+.jp-card.anchored .jp-line.jp-small { font-size: 16px; }
+.jp-layer.furi .jp-rt { font-size: .55em; }

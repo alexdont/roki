@@ -18,6 +18,7 @@
 // reader has them as before.
 
 const VIEWER_ID = "fresco-reader";
+const MIN_SCREEN_PX = 15; // the typed text is never smaller than this on screen
 const STORE = "roki:jp";
 
 function jaSource() {
@@ -65,7 +66,35 @@ function ensureCard() {
   document.body.appendChild(card);
   return card;
 }
+// The card sits beside the bubble being read, level with the word — the eye should not have to
+// cross the page and back. Beside the box on the side with room (it never covers the box), level
+// with the word; on a narrow screen under (or over) the box instead. It follows the page while it
+// is panned and goes when the word is no longer drawn.
+let anchor = null; // {box, word}
+function placeCard() {
+  if (!card || !anchor) return;
+  if (!anchor.box.isConnected) { closeCard(); return; }
+  const b = anchor.box.getBoundingClientRect(), w = (anchor.word && anchor.word.isConnected ? anchor.word : anchor.box).getBoundingClientRect();
+  const vw = innerWidth, vh = innerHeight, gap = 10, m = 8;
+  card.classList.add("anchored");
+  const cw = Math.min(340, vw - 2 * m);
+  card.style.width = cw + "px";
+  const ch = card.offsetHeight;
+  let left, top;
+  if (vw >= 600 && (b.right + gap + cw <= vw - m || b.left - gap - cw >= m)) {
+    // beside the box: right if there is room (Japanese pages read right to left, so the next
+    // bubble is usually on the left), else left
+    left = b.right + gap + cw <= vw - m ? b.right + gap : b.left - gap - cw;
+    top = Math.min(Math.max(m, w.top - 12), vh - ch - m);
+  } else {
+    // a phone: under the box, or over it when there is no room under
+    left = Math.min(Math.max(m, b.left + b.width / 2 - cw / 2), vw - cw - m);
+    top = b.bottom + gap + ch <= vh - m ? b.bottom + gap : Math.max(m, b.top - gap - ch);
+  }
+  card.style.left = left + "px"; card.style.top = top + "px";
+}
 function closeCard() {
+  anchor = null;
   card?.classList.remove("open");
   document.querySelectorAll(".jp-box.hit, .jp-w.hit").forEach((b) => b.classList.remove("hit"));
 }
@@ -75,6 +104,9 @@ async function openBubble(text, box) {
   box?.classList.add("hit");
   const c = ensureCard(), body = c.querySelector(".jp-body");
   c.classList.add("open");
+  anchor = box ? { box, word: null } : null;
+  const place = () => requestAnimationFrame(placeCard);
+  place();
   body.innerHTML = `<div class="jp-line">${esc(text)}</div><div class="jp-meaning jp-dim">reading the words…</div>`;
   const t = await tokenizer();
   const parts = t ? t.tokenize(text) : [{ surface_form: text, basic_form: text, pos: "名詞" }];
@@ -95,6 +127,7 @@ async function openBubble(text, box) {
     chip.classList.add("on");
     lookup(words[+chip.dataset.i], body.querySelector(".jp-meaning"));
   }));
+  placeCard();
   // the first word that is not a particle, straight away
   const first = words.findIndex((p) => !/^(助詞|助動詞)/.test(p.pos));
   if (first >= 0) body.querySelectorAll(".jp-chip")[first]?.click();
@@ -106,6 +139,7 @@ function openWord(p, text, span) {
   span?.classList.add("hit");
   const c = ensureCard(), body = c.querySelector(".jp-body");
   c.classList.add("open");
+  anchor = span ? { box: span.closest(".jp-box"), word: span } : null;
   const parts = tok ? tok.tokenize(text) : [];
   const line = parts.length ? parts.map((q) => { const f = furiFor(q.surface_form, q.reading); return f ? `<ruby>${esc(q.surface_form)}<rt>${esc(f)}</rt></ruby>` : esc(q.surface_form); }).join("") : esc(text);
   const enc = encodeURIComponent(text);
@@ -113,7 +147,8 @@ function openWord(p, text, span) {
     `<div class="jp-line jp-small">${line}</div>` +
     `<div class="jp-links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google</a>` +
     `<a target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`;
-  lookup(p, body.querySelector(".jp-meaning"));
+  placeCard();
+  lookup(p, body.querySelector(".jp-meaning")).then(placeCard);
 }
 
 async function lookup(p, el) {
@@ -179,7 +214,9 @@ function attach(handle) {
   };
   let shownKey = "";
 
+  let scaleNow = 1;
   function render() {
+    scaleNow = handle.getTransform().s || 1;
     canvas.replaceChildren();
     layer.style.display = enabled ? "" : "none";
     if (!enabled) return;
@@ -205,7 +242,9 @@ function attach(handle) {
     const w = (x2 - x1) * sx, h = (y2 - y1) * sy;
     const longest = Math.max(...lines.map((l) => [...l].length));
     const along = (vert ? h : w) / Math.max(1, longest) / 1.12, across = (vert ? w : h) / lines.length / 1.12;
-    const font = Math.max(0.006 * im.width, Math.min(along, across));
+    // at least MIN_SCREEN_PX on screen at the zoom the page is drawn at (drawn again when the
+    // zoom changes much), the box grown to hold it
+    const font = Math.max(MIN_SCREEN_PX / scaleNow, Math.min(along, across));
     const pad = 4 * sx;
     const needAcross = lines.length * font * (furi ? (vert ? 1.75 : 1.7) : 1.12) + pad, needAlong = longest * font * 1.12 + pad;
     const bw = vert ? Math.max(w, needAcross) : Math.max(w, needAlong);
@@ -291,11 +330,12 @@ function attach(handle) {
     clearTimeout(scanT);
     scanT = setTimeout(() => {
       // a page turn shows other pages: draw theirs
-      if (enabled && handle.getImages().filter(shown).map((i) => i.id).join(",") !== shownKey) render();
+      if (enabled && (handle.getImages().filter(shown).map((i) => i.id).join(",") !== shownKey ||
+          Math.abs(Math.log((handle.getTransform().s || 1) / scaleNow)) > 0.15)) render();
       scan();
     }, 250);
   };
-  handle.on("update-viewport", () => { sync(); later(); });
+  handle.on("update-viewport", () => { sync(); if (anchor) placeCard(); later(); });
   handle.on("resize", sync);
   handle.on("image-loaded", later);
   handle.on("sources-changed", () => { results.clear(); closeCard(); render(); later(); });
