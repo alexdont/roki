@@ -23,7 +23,7 @@ defmodule Roki.AI.Explain do
   """
   require Logger
 
-  @version 1
+  @version 2
   @model "anthropic/claude-haiku-5.5"
   @endpoint "https://openrouter.ai/api/v1/chat/completions"
   @langs %{
@@ -43,8 +43,9 @@ defmodule Roki.AI.Explain do
   def model, do: Application.get_env(:roki, :ai_model, @model)
 
   @doc """
-  `explain(text, from: "ja", to: "en", context: [earlier lines], kind: "manga" | "subtitle", user: uuid)`
-  → `{:ok, map, :kept | :asked}` | `{:error, reason}`.
+  `explain(text, from: "ja", to: "en", context: [lines before], after: [lines after], title: "…",
+  kind: "manga" | "subtitle", word: "…", user: uuid)` → `{:ok, map, :kept | :asked}` | `{:error, reason}`.
+  The lines around it are the scene: the model reads who speaks to whom and what is answered.
   """
   def explain(text, opts) do
     text = text |> to_string() |> String.trim() |> String.slice(0, 400)
@@ -52,11 +53,17 @@ defmodule Roki.AI.Explain do
     to = opts[:to] || "en"
     kind = if opts[:kind] == "subtitle", do: "subtitle", else: "manga"
 
-    context =
-      opts[:context]
+    lines = fn l ->
+      l
       |> List.wrap()
       |> Enum.map(&String.slice(to_string(&1), 0, 200))
-      |> Enum.take(-4)
+      |> Enum.reject(&(&1 == ""))
+    end
+
+    context = opts[:context] |> lines.() |> Enum.take(-8)
+    after_lines = opts[:after] |> lines.() |> Enum.take(5)
+    title = opts[:title] |> to_string() |> String.trim() |> String.slice(0, 120)
+    scene = %{before: context, after: after_lines, title: title}
 
     word = opts[:word] |> to_string() |> String.trim() |> String.slice(0, 40)
     word = if word != "" and String.contains?(text, word), do: word, else: nil
@@ -64,7 +71,7 @@ defmodule Roki.AI.Explain do
     key =
       :crypto.hash(
         :sha256,
-        :erlang.term_to_binary({@version, model(), from, to, kind, text, context, word})
+        :erlang.term_to_binary({@version, model(), from, to, kind, text, scene, word})
       )
       |> Base.encode16(case: :lower)
 
@@ -80,7 +87,7 @@ defmodule Roki.AI.Explain do
           _ ->
             with :ok <- budget(opts[:user]),
                  {:ok, api_key} <- api_key(),
-                 {:ok, data} <- ask(api_key, text, from, to, kind, context, word) do
+                 {:ok, data, _usage} <- ask(model(), api_key, text, from, to, kind, scene, word) do
               Roki.Kept.put("ai_explain", key, data, true)
               {:ok, data, :asked}
             end
@@ -104,7 +111,39 @@ defmodule Roki.AI.Explain do
     end
   end
 
-  defp ask(api_key, text, from, to, kind, context, word) do
+  @doc """
+  The same request to another model, neither kept nor counted against the budget — for comparing
+  models (run on the live node). → `{:ok, map, usage, ms}`.
+  """
+  def try_model(model, text, opts) do
+    with {:ok, api_key} <- api_key() do
+      lines = fn l -> l |> List.wrap() |> Enum.map(&to_string/1) end
+
+      scene = %{
+        before: lines.(opts[:context]),
+        after: lines.(opts[:after]),
+        title: to_string(opts[:title] || "")
+      }
+
+      t0 = System.monotonic_time(:millisecond)
+
+      case ask(
+             model,
+             api_key,
+             text,
+             opts[:from] || "ja",
+             opts[:to] || "en",
+             opts[:kind] || "manga",
+             scene,
+             opts[:word]
+           ) do
+        {:ok, data, usage} -> {:ok, data, usage, System.monotonic_time(:millisecond) - t0}
+        other -> other
+      end
+    end
+  end
+
+  defp ask(model, api_key, text, from, to, kind, scene, word) do
     src = Map.get(@langs, from, from)
     tgt = Map.get(@langs, to, to)
 
@@ -129,20 +168,34 @@ defmodule Roki.AI.Explain do
       - tone: register and voice in a few words (polite, casual, rough, childish, archaic, dialect…).
       - note: what the line leaves unsaid that a learner needs (a dropped subject, who is meant, a
         pun, a cultural point), in one or two sentences; empty if nothing.
-      The earlier lines are context only — explain the line itself.
+      - scene: one sentence on what is happening around the line — who is speaking to whom, what
+        it answers or leads to — read from the lines around it; empty if there are none.
+      The lines before and after are the scene the line sits in: use them to work out who speaks
+      to whom, what is being answered or referred to, and why the tone is what it is, and explain
+      the line as it is meant in that scene (a word's sense, the dropped subject, the slang between
+      friends). Explain only the marked line, not the others.
       """ <> word_focus(word, tgt)
 
     user =
-      if(context == [],
-        do: "",
-        else: "Earlier lines:\n" <> Enum.map_join(context, "\n", &("- " <> &1)) <> "\n\n"
-      ) <>
-        "Line:\n" <> text
+      if(scene.title == "", do: "", else: "From: #{scene.title}\n\n") <>
+        if(scene.before == [],
+          do: "",
+          else: "Before:\n" <> Enum.map_join(scene.before, "\n", &("- " <> &1)) <> "\n\n"
+        ) <>
+        "LINE TO EXPLAIN:\n" <>
+        text <>
+        if(scene.after == [],
+          do: "",
+          else: "\n\nAfter:\n" <> Enum.map_join(scene.after, "\n", &("- " <> &1))
+        )
 
     body = %{
-      model: model(),
+      model: model,
       temperature: 0,
-      max_tokens: 1200,
+      max_tokens: 2500,
+      # no thinking before answering: it was half the bill (300–450 tokens a line, billed as
+      # output) and, counted against max_tokens, cut long answers off mid-JSON
+      reasoning: %{enabled: Application.get_env(:roki, :ai_reasoning, false)},
       messages: [%{role: "system", content: system}, %{role: "user", content: user}],
       response_format: %{
         type: "json_schema",
@@ -165,12 +218,16 @@ defmodule Roki.AI.Explain do
         case decode(content) do
           {:ok, data} ->
             Logger.info(
-              "ai explain: #{String.length(text)} chars, usage #{inspect(resp["usage"])}"
+              "ai explain: #{model} #{String.length(text)} chars, usage #{inspect(resp["usage"])}"
             )
 
-            {:ok, data}
+            {:ok, data, resp["usage"]}
 
           :error ->
+            Logger.warning(
+              "ai explain: #{model} gave no readable answer (finish #{inspect(get_in(resp, ["choices", Access.at(0), "finish_reason"]))}, usage #{inspect(resp["usage"])}): #{String.slice(to_string(content), 0, 200)}"
+            )
+
             {:error, :bad_answer}
         end
 
@@ -229,7 +286,8 @@ defmodule Roki.AI.Explain do
       idioms: %{type: "array", items: obj.(%{phrase: str, meaning: str})},
       grammar: %{type: "array", items: obj.(%{pattern: str, meaning: str})},
       tone: str,
-      note: str
+      note: str,
+      scene: str
     })
   end
 end

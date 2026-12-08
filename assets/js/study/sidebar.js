@@ -1003,13 +1003,21 @@ export const StudySidebar = {
       })
     }
     // Beside each copy button, the same asked of AI here in the card (ai_explain.js, shared with the
-    // manga reader): "✦ word" — this word in its line, "✦ line" — the whole line; the three lines
-    // before it go along as context; the answer below the row. On the buttons only.
-    const ctx = (() => {
+    // manga reader): "✦ word" — this word in its line, "✦ line" — the whole line; the scene goes
+    // along (five lines before, three after, the title); the answer below the row. Buttons only.
+    // the scene: the five lines before the one playing and the three after, and the title
+    const [ctx, after] = (() => {
       const cues = (this.p && this.p.cues) || []
-      const i = cues.length ? activeIndex(cues, this.video.currentTime) : -1
-      return i > 0 ? cues.slice(Math.max(0, i - 3), i).map((c) => c.text) : []
+      // around the line the word is in (a row of the list can be far from what is playing); the
+      // line playing when the text is not found
+      const norm = (t) => String(t || "").replace(/\s+/g, " ").trim()
+      const at = activeIndex(cues, this.video.currentTime)
+      const same = cues.map((c, k) => k).filter((k) => norm(cues[k].text) === norm(sentence))
+      const i = same.length ? same.reduce((a, k) => (Math.abs(k - at) < Math.abs(a - at) ? k : a)) : at
+      if (i < 0) return [[], []]
+      return [cues.slice(Math.max(0, i - 5), i).map((c) => c.text), cues.slice(i + 1, i + 4).map((c) => c.text)]
     })()
+    const title = this.playingTitle()
     const aiOut = document.createElement("div")
     aiOut.className = "ai-x ai-out"
     aiOut.hidden = true
@@ -1018,11 +1026,11 @@ export const StudySidebar = {
     mk("tip-copy-word", "word", "Copy a prompt that explains this word in its line (for an AI chat)", () =>
       wordPrompt({word: word.textContent, lemma: word.dataset.lemma, sentence, lang: this.langOf(word), answerLang: this.answerLang(), title: this.playingTitle()}))
     actions.appendChild(aiButton({label: "word", title: "Translate and explain this word in its line with AI", out: aiOut, onChange,
-      request: {text: sentence, word: surface, lang, kind: "subtitle", context: ctx}}))
+      request: {text: sentence, word: surface, lang, kind: "subtitle", context: ctx, after, title}}))
     mk("tip-copy-line", "line", "Copy a prompt that explains the whole line (for an AI chat)", () =>
       sentencePrompt({sentence, lang: this.langOf(word), answerLang: this.answerLang(), title: this.playingTitle()}))
     actions.appendChild(aiButton({label: "line", title: "Translate and explain the whole line with AI", out: aiOut, onChange,
-      request: {text: sentence, lang, kind: "subtitle", context: ctx}}))
+      request: {text: sentence, lang, kind: "subtitle", context: ctx, after, title}}))
     tip.appendChild(aiOut)
     tip.hidden = false
     this.placeTip(word)

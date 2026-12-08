@@ -137,7 +137,7 @@ async function openBubble(text, box) {
     `<div class="jp-meaning jp-dim">tap a word</div>` + `<div class="jp-ai-slot"></div>` +
     `<div class="jp-links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google</a>` +
     `<a target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`;
-  { const slot = body.querySelector(".jp-ai-slot"); if (slot) slot.replaceWith(aiSection(text, box?.__ctx)); }
+  { const slot = body.querySelector(".jp-ai-slot"); if (slot) slot.replaceWith(aiSection(text, box)); }
   body.querySelectorAll(".jp-chip").forEach((chip) => chip.addEventListener("click", () => {
     body.querySelectorAll(".jp-chip.on").forEach((x) => x.classList.remove("on"));
     chip.classList.add("on");
@@ -156,7 +156,7 @@ function openWord(p, text, span) {
   const c = ensureCard(), body = c.querySelector(".jp-body");
   c.classList.add("open");
   anchor = span ? { box: span.closest(".jp-box"), word: span } : null;
-  queueMicrotask(() => { const slot = card.querySelector(".jp-ai-slot"); if (slot) slot.replaceWith(aiSection(text, span?.closest(".jp-box")?.__ctx)); });
+  queueMicrotask(() => { const slot = card.querySelector(".jp-ai-slot"); if (slot) slot.replaceWith(aiSection(text, span?.closest(".jp-box"))); });
   const parts = tok ? tok.tokenize(text) : [];
   const line = parts.length ? parts.map((q) => { const f = furiFor(q.surface_form, q.reading); return f ? `<ruby>${esc(q.surface_form)}<rt>${esc(f)}</rt></ruby>` : esc(q.surface_form); }).join("") : esc(text);
   const enc = encodeURIComponent(text);
@@ -170,7 +170,10 @@ function openWord(p, text, span) {
 
 // The line explained by an LLM, on "✦ AI translate" only (ai_explain.js, shared with the study
 // player), with the bubbles before it on the page as context.
-const aiSection = (text, ctx) => aiTranslate({ text, lang: "ja", kind: "manga", context: ctx || [], onChange: () => placeCard() })
+// The scene: every bubble on the page before it (and the last few of the page before), the ones
+// after it on the page; the title of what is read.
+const aiSection = (text, box) => aiTranslate({ text, lang: "ja", kind: "manga", context: box?.__ctx || [], after: box?.__after || [],
+  title: document.title.replace(/\s*[·|–-]\s*Roki\s*$/i, "").trim(), onChange: () => placeCard() })
 
 // each kanji of the word: meanings, on (katakana) and kun (hiragana; the okurigana after the dot
 // shown faint), strokes, school grade, how common (KANJIDIC2 — /dict/kanji, held on the server)
@@ -275,13 +278,21 @@ function attach(handle) {
       const res = results.get(im.src);
       if (!res || typeof res !== "object" || !res.img_width) continue;
       const sx = im.width / res.img_width, sy = im.height / res.img_height;
-      const said = [];
+      // the page's bubbles in order, and the last few of the page before (when it has been read):
+      // the scene each bubble's AI translation is asked in
+      const texts = (r) => (r && typeof r === "object" ? (r.blocks || []).map((k) => (k.lines || []).filter((l) => l && l.trim()).join("")).filter(Boolean) : []);
+      const no = parseInt((im.id.match(/^page-(\d+)$/) || [])[1] || "0", 10);
+      const prevIm = handle.getImages().find((i) => i.id === `page-${no - 1}`);
+      const prev = texts(prevIm && results.get(prevIm.src)).slice(-3);
+      const page = texts(res);
+      let at = 0;
       for (const blk of res.blocks || []) {
         const lines = (blk.lines || []).filter((l) => l && l.trim());
         if (!lines.length) continue;
         const b = typedBox(blk, lines, im, sx, sy);
-        b.__ctx = said.slice(-3); // the bubbles before it on the page, as context for the AI
-        said.push(lines.join(""));
+        b.__ctx = prev.concat(page.slice(0, at)).slice(-8);
+        b.__after = page.slice(at + 1, at + 6);
+        at++;
         canvas.appendChild(b);
       }
     }

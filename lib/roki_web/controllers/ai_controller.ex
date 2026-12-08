@@ -18,6 +18,8 @@ defmodule RokiWeb.AiController do
           kind: params["kind"],
           context: List.wrap(params["context"]) |> Enum.filter(&is_binary/1),
           word: params["word"],
+          after: List.wrap(params["after"]) |> Enum.filter(&is_binary/1),
+          title: params["title"],
           user: user.uuid
         ]
 

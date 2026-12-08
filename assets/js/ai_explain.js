@@ -2,17 +2,17 @@
 // reader's Japanese layer and the study player's word card. Asked only when the person presses
 // "✦ AI translate"; the answer has one fixed shape and is drawn the same way everywhere: the
 // translation, the line in phrases (reading over, gloss under), the literal rendering, idioms,
-// grammar patterns, tone and what is left unsaid. A line is asked once and then kept on the
+// grammar patterns, tone and what is left unsaid, after a sentence on the scene around the line. A line is asked once and then kept on the
 // server, so asking again is instant.
 
 import { toRomaji } from "./romaji.js"
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
 
-export async function explainLine({ text, lang, to = "en", kind = "manga", context = [], word = null }) {
+export async function explainLine({ text, lang, to = "en", kind = "manga", context = [], after = [], title = "", word = null }) {
   const r = await fetch("/ai/explain", {
     method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text, lang, to, kind, context, word })
+    body: JSON.stringify({ text, lang, to, kind, context, after, title, word })
   })
   const d = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(d.error || `failed (${r.status})`)
@@ -28,7 +28,8 @@ export function renderExplanation(x) {
   const rows = (title, a, k, v) => (list(a).length
     ? `<div class="ai-h">${title}</div>` + list(a).map((i) => `<div class="ai-row"><b>${esc(i[k] || "")}</b> — ${esc(i[v] || "")}</div>`).join("")
     : "")
-  return `<div class="ai-h">✦ Translation</div><div class="ai-tr">${esc(x.translation || "")}</div>` +
+  return (x.scene ? `<div class="ai-scene">${esc(x.scene)}</div>` : "") +
+    `<div class="ai-h">✦ Translation</div><div class="ai-tr">${esc(x.translation || "")}</div>` +
     (phrases ? `<div class="ai-phs">${phrases}</div>` : "") +
     (x.literal ? `<div class="ai-lit">literally: ${esc(x.literal)}</div>` : "") +
     rows("Idioms", x.idioms, "phrase", "meaning") + rows("Grammar", x.grammar, "pattern", "meaning") +
@@ -37,7 +38,7 @@ export function renderExplanation(x) {
 
 // The button and the place the answer goes: `onChange` is told when the size changes (to place
 // the card again).
-export function aiTranslate({ text, lang, kind, context, onChange = () => {} }) {
+export function aiTranslate({ text, lang, kind, context, after = [], title = "", onChange = () => {} }) {
   const el = document.createElement("div")
   el.className = "ai-x"
   el.innerHTML = `<button type="button" class="ai-btn" title="Translate and explain the whole line with AI">✦ AI translate</button>`
@@ -48,7 +49,7 @@ export function aiTranslate({ text, lang, kind, context, onChange = () => {} }) 
     el.innerHTML = `<div class="ai-dim">✦ translating…</div>`
     onChange()
     try {
-      el.innerHTML = `<div class="ai-body">${renderExplanation(await explainLine({ text, lang, kind, context }))}</div>`
+      el.innerHTML = `<div class="ai-body">${renderExplanation(await explainLine({ text, lang, kind, context, after, title }))}</div>`
       el.dataset.state = "done"
     } catch (err) {
       delete el.dataset.state
