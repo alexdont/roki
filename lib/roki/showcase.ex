@@ -35,11 +35,6 @@ defmodule Roki.Showcase do
     end)
   end
 
-  @doc """
-  A page of what this person watched, newest first, for the profile's wall and its poster shape:
-  `%{items: [%{type, id, title, poster, thumb, at, score, href}], total}` — `poster` the site's copy
-  for the wall, `thumb` a 92px copy for the shape.
-  """
   @doc false
   # On the profile: something of it was finished. Finished or caught up; a film only when finished
   # (a film in progress is one begun); a show or an anime in progress or on hold when an episode of
@@ -59,6 +54,11 @@ defmodule Roki.Showcase do
 
   def finished_something?(_), do: false
 
+  @doc """
+  A page of what this person watched, newest first, for the profile's wall and its poster shape:
+  `%{items: [%{type, id, title, poster, thumb, at, score, href}], total}` — `poster` the site's copy
+  for the wall, `thumb` a 92px copy for the shape.
+  """
   def history_page(uuid, scores, offset, limit) when is_binary(uuid) do
     # The watch history page's list, in its order (a show listed again on the day of each season
     # dated, by month of watching), but only what was *finished*: a film watched to the end, a show
