@@ -7,9 +7,10 @@
 // box outside a word opens the line with its words as chips. "ふ" puts furigana over the kanji
 // in the boxes (`localStorage["roki:jp:furi"]`).
 //
-// On by default for a Japanese source (the root layout's `manga-ja-sources` meta against the
-// reader's `data-source`), elsewhere off; the "あ" button in fresco's nav column switches it, per
-// device (`localStorage["roki:jp"]`). The pages near the one being read are read first, the next
+// Only for a Japanese source (the root layout's `manga-ja-sources` meta against the reader's
+// `data-source` — Rawkuma): any other source gets no layer, no buttons and no OCR at all. On by
+// default there; the "あ" button in fresco's nav column switches it off, per device
+// (`localStorage["roki:jp"]`). The pages near the one being read are read first, the next
 // one ahead; a page is read once (results are kept on the server by the picture's hash).
 //
 // Taps: the reader takes its taps in the capture phase, so a bubble's are claimed on the window,
@@ -27,8 +28,8 @@ function jaSource() {
   return list.includes(src);
 }
 function readEnabled() {
-  try { const v = localStorage.getItem(STORE); if (v === "1") return true; if (v === "0") return false; } catch (_) {}
-  return jaSource();
+  try { if (localStorage.getItem(STORE) === "0") return false; } catch (_) {}
+  return true;
 }
 
 // ── Kuromoji, loaded the first time it is needed ──────────────────────────────────────────────
@@ -221,6 +222,8 @@ async function ocrPage(el) {
 // ── The layer ─────────────────────────────────────────────────────────────────────────────────
 function attach(handle) {
   if (typeof handle.getImages !== "function" || handle.__jp) return;
+  // Japanese sources only (Rawkuma today): anywhere else there is no layer, no button, no OCR
+  if (!jaSource()) return;
   handle.__jp = true;
   let enabled = readEnabled();
   let furi = (() => { try { return localStorage.getItem("roki:jp:furi") === "1"; } catch (_) { return false; } })();

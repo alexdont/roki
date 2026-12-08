@@ -1203,9 +1203,9 @@ stacked small panels in one box. A page with no panel found is one panel, the pa
   `cdn.rawkuma.com/…/<n>.<ext>` in order (allowlisted with the `https://rawkuma.net/` referer).
   Titles save, list and read like any other source, in the normal paged reader.
 - **The Japanese layer** (`assets/js/manga_jp.js`, on `Fresco.onViewerReady("fresco-reader")`
-  beside panel_overlay.js): on by default when the reader's `data-source` is in the root
-  layout's `manga-ja-sources` meta, "あ" in fresco's nav column switches it
-  (`localStorage["roki:jp"]`). Every page the reader *shows* (its `<img>` not `visibility:
+  beside panel_overlay.js): **only** when the reader's `data-source` is in the root layout's
+  `manga-ja-sources` meta (Rawkuma) — any other source gets no layer, no buttons, no OCR; on by
+  default there, "あ" in fresco's nav column switches it off (`localStorage["roki:jp"]`). Every page the reader *shows* (its `<img>` not `visibility:
   hidden`, not the `data:` SVG stand-in fresco keeps in unloaded pages) has every speech bubble
   set again in type over it — the OCR lab's look (`typedBox`: a white box, vertical or horizontal,
   the font sized to the bubble, grown to hold the text and kept on the page), in a layer moved with
