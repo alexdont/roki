@@ -36,6 +36,8 @@
       name="smart-panels"
       content="1"
     />
+    <%!-- The paged reader's Japanese layer (assets/js/manga_jp.js) is on by default for these. --%>
+    <meta name="manga-ja-sources" content={Enum.join(Roki.Manga.Sources.for_lang(:ja), " ")} />
     <meta
       name="roki-player-default"
       content={RokiWeb.PlayerMode.default_for(assigns[:phoenix_kit_current_user])}

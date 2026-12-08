@@ -121,6 +121,9 @@ import "../../deps/etcher/priv/static/etcher.js"
 // The paged manga reader's panel zoom ("Smart panels" in Reading settings), which reads the
 // meta the root layout writes. Its heavy lifting runs in /assets/js/panel_worker.js.
 import "./panel_overlay"
+// The paged reader's Japanese layer: the bubbles' text (server OCR) over the page, a tap for the
+// words and their meanings. On by default for Japanese sources.
+import "./manga_jp"
 // Custom tooltip slots for Etcher.
 // - header: annotation author's display name. Etcher renders the
 //   header slot in the same row as the delete (trash) button, so

@@ -1193,6 +1193,33 @@ inside reads as page (Kenja p. 6: the eye's upper half; p. 7's top panel), thin 
 stacked small panels in one box. A page with no panel found is one panel, the page.
 `{trace: true}` logs each stage's decisions.
 
+## Reading raw Japanese (Rawkuma + the reader's Japanese layer, 2026-12-08)
+
+- **Rawkuma** (`Roki.Manga.Rawkuma`, source key `rawkuma`, the "Japanese" group in search and
+  Explore; `Sources.for_lang(:ja)`): search through the site's WordPress API
+  (`/wp-json/wp/v2/manga?search=`, its own search page 404s), a title from its page's schema.org
+  block + `div[data-chapter-number]` list (decimal chapters; the site's id after the number is
+  kept ten minutes in `Roki.Manga.Cache` for the chapter URL), pages = the chapter page's
+  `cdn.rawkuma.com/…/<n>.<ext>` in order (allowlisted with the `https://rawkuma.net/` referer).
+  Titles save, list and read like any other source, in the normal paged reader.
+- **The Japanese layer** (`assets/js/manga_jp.js`, on `Fresco.onViewerReady("fresco-reader")`
+  beside panel_overlay.js): on by default when the reader's `data-source` is in the root
+  layout's `manga-ja-sources` meta, "あ" in fresco's nav column switches it
+  (`localStorage["roki:jp"]`). Every page the reader *shows* (its `<img>` not `visibility:
+  hidden`, not the `data:` SVG stand-in fresco keeps in unloaded pages) gets a box per speech
+  bubble, in a layer moved with fresco's transform; the pages in view are read first, loaded
+  neighbours ahead. A tap on a bubble opens a card: the line with furigana (Kuromoji, loaded
+  lazily), its words as chips, a chip's reading + meanings from `/dict/ja`, Google / DeepL
+  links. **Taps are claimed on the window in the capture phase** — the reader takes its taps
+  there, so a handler on the box was too late and the page turned; a drag starting on a bubble
+  therefore does not pan.
+- **OCR** (`Roki.Manga.Ocr`, shared with the OCR lab): `POST /manga-ocr/page` with the page's
+  picture as the body (the browser already has it; any source), results kept by the picture's
+  SHA-256 under `$TMPDIR/manga-ocr`. The worker (`/root/ocr/server.py`) is not supervised: when
+  it does not answer, `Ocr.start_worker/0` runs `/root/ocr/restart.sh` (once a minute) and the
+  endpoint answers 503 + `retry-after` while the models load (~15 s; the layer asks again).
+  A page is 1–4 s the first time.
+
 ## Nuvio (third source collection — switched off)
 - **Off since 2026-11-20:** its providers do not play. `config :roki, :nuvio_enabled` is false
   (`NUVIO_ENABLED=1` turns it back on; the suite keeps it true so its tests still run). While

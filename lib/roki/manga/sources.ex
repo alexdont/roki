@@ -173,6 +173,9 @@ defmodule Roki.Manga.Sources do
   def valid?("kotatsu"), do: true
   def valid?(key), do: Map.has_key?(@sources, key)
 
+  @doc "The sources whose titles are in a language, e.g. `for_lang(:ja)` — the reader's Japanese layer."
+  def for_lang(lang), do: for({key, %{lang: ^lang}} <- @sources, do: key) |> Enum.sort()
+
   @doc "The language of a source's titles (:en, :ru, :ja)."
   def lang(key), do: get_in(@sources, [key, :lang])
 

@@ -175,8 +175,6 @@ defmodule RokiWeb.LabController do
   # the picture itself for longer than the read. Signed-in accounts only.
   @ua "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
   @rawkuma_hosts ~w(rawkuma.net www.rawkuma.net cdn.rawkuma.com)
-  @ocr_dir "/tmp/lab-ocr"
-  @ocr_worker "http://127.0.0.1:4790"
 
   def manga_chapter(conn, %{"u" => url}) do
     with :ok <- signed_in(conn),
@@ -233,47 +231,7 @@ defmodule RokiWeb.LabController do
     with :ok <- signed_in(conn),
          true <- rawkuma?(url) || {:error, :host},
          {:ok, %{status: 200, body: body}} <- fetch_page_image(url) do
-      sha = :crypto.hash(:sha256, body) |> Base.encode16(case: :lower)
-      File.mkdir_p!(@ocr_dir)
-      kept = Path.join(@ocr_dir, sha <> ".json")
-
-      case File.read(kept) do
-        {:ok, json} ->
-          kept = json |> Jason.decode!() |> Map.put("kept", true) |> Jason.encode!()
-          conn |> put_resp_content_type("application/json") |> send_resp(200, kept)
-
-        _ ->
-          picture = Path.join(@ocr_dir, sha <> ".jpeg")
-          File.write!(picture, body)
-          t0 = System.monotonic_time(:millisecond)
-
-          result =
-            Req.post(@ocr_worker <> "/ocr",
-              json: %{path: picture},
-              retry: false,
-              receive_timeout: 180_000
-            )
-
-          File.rm(picture)
-
-          case result do
-            {:ok, %{status: 200, body: %{} = page}} ->
-              page = Map.put(page, "total_ms", System.monotonic_time(:millisecond) - t0)
-              json = Jason.encode!(page)
-              File.write(kept, json)
-              conn |> put_resp_content_type("application/json") |> send_resp(200, json)
-
-            {:ok, %{status: status, body: body}} ->
-              send_resp(conn, 502, "the OCR worker answered #{status}: #{inspect(body)}")
-
-            {:error, reason} ->
-              send_resp(
-                conn,
-                503,
-                "the OCR worker is not running (#{inspect(reason)}) — start it: /root/ocr/venv/bin/python /root/ocr/server.py"
-              )
-          end
-      end
+      ocr_reply(conn, body)
     else
       {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
       {:error, :host} -> send_resp(conn, 400, "a rawkuma picture only")
@@ -282,6 +240,42 @@ defmodule RokiWeb.LabController do
   end
 
   def manga_ocr(conn, _params), do: send_resp(conn, 400, "u= missing")
+
+  # The reader's Japanese layer: the page it shows, as the request body (the reader already has
+  # the picture; any source). Signed-in accounts.
+  def page_ocr(conn, _params) do
+    with :ok <- signed_in(conn),
+         {:ok, body, conn} <- read_all(conn, []),
+         true <- byte_size(body) > 0 || {:error, :empty} do
+      ocr_reply(conn, body)
+    else
+      {:error, :forbidden} -> send_resp(conn, 403, "sign in first")
+      _ -> send_resp(conn, 400, "no picture")
+    end
+  end
+
+  defp ocr_reply(conn, picture) do
+    case Roki.Manga.Ocr.read(picture) do
+      {:ok, json, how} ->
+        json =
+          if how == :kept,
+            do: json |> Jason.decode!() |> Map.put("kept", true) |> Jason.encode!(),
+            else: json
+
+        conn |> put_resp_content_type("application/json") |> send_resp(200, json)
+
+      {:error, :starting} ->
+        conn
+        |> put_resp_header("retry-after", "10")
+        |> send_resp(503, "the OCR worker is starting — ask again in a few seconds")
+
+      {:error, {:worker, status, body}} ->
+        send_resp(conn, 502, "the OCR worker answered #{status}: #{inspect(body)}")
+
+      {:error, reason} ->
+        send_resp(conn, 502, "OCR failed: #{inspect(reason)}")
+    end
+  end
 
   # ── The panel bench ──────────────────────────────────────────────────────────────────────
   # Pages are `<name>.img` (the picture as fetched) + `<name>.rgba` (the browser's decoded pixels:

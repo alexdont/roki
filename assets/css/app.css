@@ -2093,3 +2093,29 @@ body.showcase-open { overflow: hidden; }
   #board .pb-hours .pb-facts + span { display: none; }
   #board .pb-hours .pb-mono { font-size: 9.5px; }
 }
+
+/* ── The paged reader's Japanese layer (assets/js/manga_jp.js) ─────────────────────────────── */
+.jp-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 41; }
+.jp-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.jp-box { position: absolute; pointer-events: auto; cursor: pointer; border-radius: 6px;
+  outline: 1.5px dashed rgba(255, 102, 0, .55); outline-offset: 2px; background: rgba(255, 102, 0, .04); }
+.jp-box:hover { background: rgba(255, 102, 0, .12); }
+.jp-box.hit { outline: 2px solid #f60; background: rgba(255, 102, 0, .16); }
+.jp-card { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 60; display: none;
+  background: #1c1c1c; color: #eee; border: 1px solid #444; border-radius: 14px; padding: 14px 16px 12px;
+  box-shadow: 0 10px 36px rgba(0,0,0,.6); max-height: 55vh; overflow: auto; font: 15px system-ui; }
+.jp-card.open { display: block; }
+@media (min-width: 900px) { .jp-card { left: auto; right: 16px; bottom: 16px; width: 400px; } }
+.jp-close { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: #aaa; font-size: 18px; cursor: pointer; padding: 6px; }
+.jp-line { font: 24px/1.9 "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif; padding-right: 24px; }
+.jp-line rt { font-size: .45em; color: #fc9; }
+.jp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.jp-chip { font: 17px "Noto Sans JP", "Hiragino Sans", sans-serif; padding: 5px 10px; border-radius: 999px;
+  border: 1px solid #444; background: #262626; color: #eee; cursor: pointer; }
+.jp-chip.on { background: #f60; border-color: #f60; color: #000; }
+.jp-meaning { margin-top: 10px; line-height: 1.45; }
+.jp-word { font: 22px "Noto Sans JP", "Hiragino Sans", sans-serif; margin-right: 8px; }
+.jp-reading { color: #fc9; margin-right: 6px; } .jp-pos { color: #999; font-size: 12px; }
+.jp-dim { color: #999; }
+.jp-links, .jp-jisho { margin-top: 10px; }
+.jp-links a, .jp-jisho { display: inline-block; margin-right: 6px; padding: 5px 10px; border: 1px solid #444; border-radius: 8px; color: #ddd; font-size: 13px; text-decoration: none; }
