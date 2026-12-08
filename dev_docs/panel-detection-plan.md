@@ -352,6 +352,12 @@ moved once the learning rate came down. In the lab (`panel_unet.js`): the same 2
 the rest a panel split or drawn short. Round 3: the owner reviews ~500 new pages drafted by this
 model (✓/✗ fast, the hard ones fixed); more thin-gutter and shared-line synthetic pages.
 
+**Round 3 (2026-12-08):** 180 owner-approved review pages (of 209 judged; 198 more drafted, not yet
+reviewed) + the 89 agreed pool pages at half of each batch, shared-line / thin-gutter synthetic
+pages added. It did not beat round 2 (best ≤ 29/40). **On the back burner** at the owner's call.
+Likely next levers when it resumes: fix (not just reject) the pages the model gets wrong — Good /
+Bad keeps only what it already knows — and a held-out split of the review pages.
+
 **In the lab (2026-12-07):** chiqui7 int8 runs in the OCR lab as the **Model** engine
 (`panel_model.js`, onnxruntime-web WASM, the model served from `/root/panel-bench/models/`, not
 committed). Re-scored in Chromium through the lab's own code: 30/40 page-correct, F1 0.914, reading
