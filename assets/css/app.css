@@ -2119,3 +2119,25 @@ body.showcase-open { overflow: hidden; }
 .jp-dim { color: #999; }
 .jp-links, .jp-jisho { margin-top: 10px; }
 .jp-links a, .jp-jisho { display: inline-block; margin-right: 6px; padding: 5px 10px; border: 1px solid #444; border-radius: 8px; color: #ddd; font-size: 13px; text-decoration: none; }
+/* the bubbles set in type (the OCR lab's look) — sizes are canvas px, scaled with the page */
+.jp-box.jp-text { outline: none; background: rgba(255,255,255,.94); color: #111; border: 1px solid rgba(255,102,0,.55);
+  border-radius: 3px; display: flex; align-items: stretch; justify-content: center; line-height: 1.12; overflow: visible;
+  font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif; cursor: default; box-sizing: border-box; }
+.jp-box.jp-text:hover { background: rgba(255,255,255,.94); }
+.jp-box.jp-text.hit { outline: none; }
+.jp-text.h { flex-direction: column; } .jp-text.v { flex-direction: row-reverse; }
+.jp-text.low { border-style: dashed; opacity: .8; }
+.jp-ln { display: flex; flex: 0 0 auto; white-space: nowrap; align-items: center; justify-content: center; }
+.jp-text.h .jp-ln { flex-direction: row; height: 1.12em; }
+.jp-text.v .jp-ln { flex-direction: column; width: 1.12em; }
+.jp-text.v .jp-ln > * { display: flex; flex-direction: column; align-items: center; }
+.jp-c { display: block; height: 1.12em; line-height: 1.12em; width: 1em; text-align: center; }
+.jp-c.turn { transform: rotate(90deg); }
+.jp-w { position: relative; cursor: pointer; border-radius: 2px; }
+.jp-w:hover, .jp-w.hit { background: rgba(255,102,0,.35); }
+.jp-rt { display: none; font-size: .5em; color: #444; }
+.jp-layer.furi .jp-text.v .jp-ln { width: 1.75em; }
+.jp-layer.furi .jp-text.v .jp-rt { display: flex; position: absolute; left: 1.05em; top: 0; flex-direction: column; align-items: center; line-height: 1.12em; }
+.jp-layer.furi .jp-text.h .jp-ln { height: 1.7em; align-items: flex-end; }
+.jp-layer.furi .jp-text.h .jp-rt { display: block; position: absolute; left: 0; right: 0; top: -1.05em; text-align: center; white-space: nowrap; }
+.jp-line.jp-small { font-size: 17px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #333; }

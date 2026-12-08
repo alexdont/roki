@@ -1,9 +1,11 @@
 // The paged reader's Japanese layer: the text of every speech bubble, read by the server's OCR
-// worker (Roki.Manga.Ocr — mokuro: comic-text-detector + manga-ocr), laid over the page as
-// boxes that follow fresco's pan, zoom and rotation. A tap on a bubble opens a card at the
-// bottom: the line in type, furigana over the kanji (Kuromoji's readings), each word a chip; a
-// chip gives its reading and meanings (/dict/ja, Jisho), with Jisho / Google / DeepL links for
-// the whole bubble.
+// worker (Roki.Manga.Ocr — mokuro: comic-text-detector + manga-ocr), set again in type over the
+// bubble (the OCR lab's look: a white box, vertical or horizontal as the original, the font sized
+// to the bubble) in a layer that follows fresco's pan, zoom and rotation. Every word is its own
+// element (Kuromoji): the mouse resting on one for a moment, or a tap, opens its card — reading,
+// meanings (/dict/ja, Jisho), the whole line with furigana, Google / DeepL links. A tap on the
+// box outside a word opens the line with its words as chips. "ふ" puts furigana over the kanji
+// in the boxes (`localStorage["roki:jp:furi"]`).
 //
 // On by default for a Japanese source (the root layout's `manga-ja-sources` meta against the
 // reader's `data-source`), elsewhere off; the "あ" button in fresco's nav column switches it, per
@@ -29,11 +31,11 @@ function readEnabled() {
 }
 
 // ── Kuromoji, loaded the first time it is needed ──────────────────────────────────────────────
-let tokP = null;
+let tokP = null, tok = null;
 function tokenizer() {
   if (tokP) return tokP;
   tokP = new Promise((res) => {
-    const build = () => window.kuromoji.builder({ dicPath: "/kuromoji/dict/" }).build((err, t) => res(err ? null : t));
+    const build = () => window.kuromoji.builder({ dicPath: "/kuromoji/dict/" }).build((err, t) => { tok = err ? null : t; res(tok); });
     if (window.kuromoji) return build();
     const s = document.createElement("script");
     s.src = "/vendor/kuromoji.js"; s.onload = build; s.onerror = () => res(null);
@@ -65,11 +67,11 @@ function ensureCard() {
 }
 function closeCard() {
   card?.classList.remove("open");
-  document.querySelectorAll(".jp-box.hit").forEach((b) => b.classList.remove("hit"));
+  document.querySelectorAll(".jp-box.hit, .jp-w.hit").forEach((b) => b.classList.remove("hit"));
 }
 
 async function openBubble(text, box) {
-  document.querySelectorAll(".jp-box.hit").forEach((b) => b.classList.remove("hit"));
+  document.querySelectorAll(".jp-box.hit, .jp-w.hit").forEach((b) => b.classList.remove("hit"));
   box?.classList.add("hit");
   const c = ensureCard(), body = c.querySelector(".jp-body");
   c.classList.add("open");
@@ -96,6 +98,22 @@ async function openBubble(text, box) {
   // the first word that is not a particle, straight away
   const first = words.findIndex((p) => !/^(助詞|助動詞)/.test(p.pos));
   if (first >= 0) body.querySelectorAll(".jp-chip")[first]?.click();
+}
+
+// one word: its card straight away, the bubble's line under it
+function openWord(p, text, span) {
+  document.querySelectorAll(".jp-w.hit, .jp-box.hit").forEach((x) => x.classList.remove("hit"));
+  span?.classList.add("hit");
+  const c = ensureCard(), body = c.querySelector(".jp-body");
+  c.classList.add("open");
+  const parts = tok ? tok.tokenize(text) : [];
+  const line = parts.length ? parts.map((q) => { const f = furiFor(q.surface_form, q.reading); return f ? `<ruby>${esc(q.surface_form)}<rt>${esc(f)}</rt></ruby>` : esc(q.surface_form); }).join("") : esc(text);
+  const enc = encodeURIComponent(text);
+  body.innerHTML = `<div class="jp-meaning jp-dim">looking up…</div>` +
+    `<div class="jp-line jp-small">${line}</div>` +
+    `<div class="jp-links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google</a>` +
+    `<a target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`;
+  lookup(p, body.querySelector(".jp-meaning"));
 }
 
 async function lookup(p, el) {
@@ -134,6 +152,7 @@ function attach(handle) {
   if (typeof handle.getImages !== "function" || handle.__jp) return;
   handle.__jp = true;
   let enabled = readEnabled();
+  let furi = (() => { try { return localStorage.getItem("roki:jp:furi") === "1"; } catch (_) { return false; } })();
   const results = new Map(); // src → OCR result | "pending" | "failed"
   const retries = new Map();
 
@@ -173,16 +192,63 @@ function attach(handle) {
       for (const blk of res.blocks || []) {
         const lines = (blk.lines || []).filter((l) => l && l.trim());
         if (!lines.length) continue;
-        const [x1, y1, x2, y2] = blk.box;
-        const b = document.createElement("div");
-        b.className = "jp-box";
-        Object.assign(b.style, { left: `${im.x + x1 * sx}px`, top: `${im.y + y1 * sy}px`, width: `${(x2 - x1) * sx}px`, height: `${(y2 - y1) * sy}px` });
-        b.__text = lines.join("");
-        canvas.appendChild(b);
+        canvas.appendChild(typedBox(blk, lines, im, sx, sy));
       }
     }
     sync();
   }
+
+  // A bubble set in type (the OCR lab's drawBoxes, in canvas px): the font from the bubble's
+  // size and its longest line, the box grown to hold the text and kept on the page.
+  function typedBox(blk, lines, im, sx, sy) {
+    const [x1, y1, x2, y2] = blk.box, vert = !!blk.vertical;
+    const w = (x2 - x1) * sx, h = (y2 - y1) * sy;
+    const longest = Math.max(...lines.map((l) => [...l].length));
+    const along = (vert ? h : w) / Math.max(1, longest) / 1.12, across = (vert ? w : h) / lines.length / 1.12;
+    const font = Math.max(0.006 * im.width, Math.min(along, across));
+    const pad = 4 * sx;
+    const needAcross = lines.length * font * (furi ? (vert ? 1.75 : 1.7) : 1.12) + pad, needAlong = longest * font * 1.12 + pad;
+    const bw = vert ? Math.max(w, needAcross) : Math.max(w, needAlong);
+    const bh = vert ? Math.max(h, needAlong) : Math.max(h, needAcross);
+    const left = Math.max(im.x, Math.min(im.x + x1 * sx - (bw - w) / 2, im.x + im.width - bw));
+    const top = Math.max(im.y, Math.min(im.y + y1 * sy - (bh - h) / 2, im.y + im.height - bh));
+    const b = document.createElement("div");
+    b.className = "jp-box jp-text " + (vert ? "v" : "h") + (lines.join("").length < 2 ? " low" : "");
+    Object.assign(b.style, { left: `${left}px`, top: `${top}px`, width: `${bw}px`, height: `${bh}px`, fontSize: `${font}px` });
+    b.__text = lines.join("");
+    const fill = (span, text) => {
+      if (!vert) { span.textContent = text; return; }
+      for (const ch of [...text]) { const c = document.createElement("span"); c.className = "jp-c" + (/[ー〜「」『』（）()…\-]/.test(ch) ? " turn" : ""); c.textContent = ch; span.appendChild(c); }
+    };
+    for (const line of lines) {
+      const ln = document.createElement("span"); ln.className = "jp-ln";
+      const parts = tok ? tok.tokenize(line) : [{ surface_form: line, basic_form: line, pos: "名詞" }];
+      for (const p of parts) {
+        if (/^記号/.test(p.pos) || !p.surface_form.trim()) { const k = document.createElement("span"); k.className = "jp-p"; fill(k, p.surface_form); ln.appendChild(k); continue; }
+        const sp = document.createElement("span"); sp.className = "jp-w"; fill(sp, p.surface_form);
+        const f = furiFor(p.surface_form, p.reading);
+        if (f) {
+          const rt = document.createElement("span"); rt.className = "jp-rt";
+          if (vert) for (const ch of [...f]) { const c = document.createElement("span"); c.className = "jp-c"; c.textContent = ch; rt.appendChild(c); } else rt.textContent = f;
+          sp.appendChild(rt);
+        }
+        sp.__p = p;
+        ln.appendChild(sp);
+      }
+      b.appendChild(ln);
+    }
+    return b;
+  }
+
+  // the mouse resting on a word opens its card (a touch screen taps instead)
+  let hoverT = 0;
+  canvas.addEventListener("mouseover", (e) => {
+    const sp = e.target instanceof Element ? e.target.closest(".jp-w") : null;
+    clearTimeout(hoverT);
+    if (!sp || sp.classList.contains("hit")) return;
+    hoverT = setTimeout(() => openWord(sp.__p, sp.closest(".jp-box").__text, sp), 250);
+  });
+  canvas.addEventListener("mouseout", () => clearTimeout(hoverT));
 
   // the pages in view first, nearest the middle of the view, then the next one ahead
   function order() {
@@ -238,10 +304,19 @@ function attach(handle) {
     enabled = !enabled;
     try { localStorage.setItem(STORE, enabled ? "1" : "0"); } catch (_) {}
     btn?.setTitle?.(enabled ? "Hide the Japanese layer" : "Japanese: read the bubbles");
-    if (!enabled) closeCard();
+    if (!enabled) closeCard(); else tokenizer().then(() => render());
     render(); scan();
   });
-  if (enabled) tokenizer();
+  const furiBtn = handle.appendNavButton?.('<span style="font:700 15px/1 system-ui">ふ</span>', furi ? "Hide furigana" : "Furigana over the kanji", () => {
+    furi = !furi;
+    try { localStorage.setItem("roki:jp:furi", furi ? "1" : "0"); } catch (_) {}
+    furiBtn?.setTitle?.(furi ? "Hide furigana" : "Furigana over the kanji");
+    layer.classList.toggle("furi", furi);
+    render();
+  });
+  layer.classList.toggle("furi", furi);
+  // the words need Kuromoji: draw again once it is there
+  if (enabled) tokenizer().then(() => render());
   render(); scan();
 }
 
@@ -256,7 +331,7 @@ for (const type of ["pointerdown", "mousedown", "touchstart"]) {
     const b = onBubble(e);
     if (!b) return;
     const pt = e.touches ? e.touches[0] : e;
-    downOn = { b, x: pt.clientX, y: pt.clientY, t: performance.now() };
+    downOn = { b, w: e.target instanceof Element ? e.target.closest(".jp-w") : null, x: pt.clientX, y: pt.clientY, t: performance.now() };
     e.stopImmediatePropagation();
   }, { capture: true, passive: true });
 }
@@ -271,7 +346,9 @@ for (const type of ["pointerup", "mouseup", "touchend"]) {
     e.stopImmediatePropagation();
     if (type === "pointerup" || type === "touchend") downOn = type === "touchend" ? null : downOn;
     if (type !== "pointerup") { if (type === "mouseup") downOn = null; return; }
-    if (Math.hypot(pt.clientX - d.x, pt.clientY - d.y) < 10 && performance.now() - d.t < 600) openBubble(d.b.__text, d.b);
+    if (Math.hypot(pt.clientX - d.x, pt.clientY - d.y) < 10 && performance.now() - d.t < 600) {
+      if (d.w && d.w.__p) openWord(d.w.__p, d.b.__text, d.w); else openBubble(d.b.__text, d.b);
+    }
   }, { capture: true });
 }
 window.addEventListener("click", (e) => { if (onBubble(e)) { e.stopImmediatePropagation(); e.preventDefault(); } }, { capture: true });

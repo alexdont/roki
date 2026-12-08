@@ -1206,11 +1206,15 @@ stacked small panels in one box. A page with no panel found is one panel, the pa
   beside panel_overlay.js): on by default when the reader's `data-source` is in the root
   layout's `manga-ja-sources` meta, "あ" in fresco's nav column switches it
   (`localStorage["roki:jp"]`). Every page the reader *shows* (its `<img>` not `visibility:
-  hidden`, not the `data:` SVG stand-in fresco keeps in unloaded pages) gets a box per speech
-  bubble, in a layer moved with fresco's transform; the pages in view are read first, loaded
-  neighbours ahead. A tap on a bubble opens a card: the line with furigana (Kuromoji, loaded
-  lazily), its words as chips, a chip's reading + meanings from `/dict/ja`, Google / DeepL
-  links. **Taps are claimed on the window in the capture phase** — the reader takes its taps
+  hidden`, not the `data:` SVG stand-in fresco keeps in unloaded pages) has every speech bubble
+  set again in type over it — the OCR lab's look (`typedBox`: a white box, vertical or horizontal,
+  the font sized to the bubble, grown to hold the text and kept on the page), in a layer moved with
+  fresco's transform (sizes in canvas px, so they scale with the page); the pages in view are read
+  first, loaded neighbours ahead. Every word is an element (Kuromoji, loaded lazily; the boxes are
+  drawn again once it is there): the mouse resting on one 250 ms, or a tap, opens its card
+  (reading + meanings from `/dict/ja`, the line with furigana, Google / DeepL); a tap on the box
+  outside a word opens the line with its words as chips. "ふ" puts furigana over the kanji in the
+  boxes (`roki:jp:furi`). **Taps are claimed on the window in the capture phase** — the reader takes its taps
   there, so a handler on the box was too late and the page turned; a drag starting on a bubble
   therefore does not pan.
 - **OCR** (`Roki.Manga.Ocr`, shared with the OCR lab): `POST /manga-ocr/page` with the page's
