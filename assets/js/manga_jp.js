@@ -131,9 +131,10 @@ async function openBubble(text, box) {
   body.innerHTML =
     `<div class="jp-line">${line}</div>` +
     `<div class="jp-chips">${words.map((p, i) => `<button class="jp-chip" data-i="${i}">${esc(p.surface_form)}</button>`).join("")}</div>` +
-    `<div class="jp-meaning jp-dim">tap a word</div>` +
+    `<div class="jp-meaning jp-dim">tap a word</div>` + `<div class="jp-ai-slot"></div>` +
     `<div class="jp-links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google</a>` +
     `<a target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`;
+  { const slot = body.querySelector(".jp-ai-slot"); if (slot) { const ai = aiSection(text, box?.__ctx); slot.replaceWith(ai); explainInto(ai, text, box?.__ctx); } }
   body.querySelectorAll(".jp-chip").forEach((chip) => chip.addEventListener("click", () => {
     body.querySelectorAll(".jp-chip.on").forEach((x) => x.classList.remove("on"));
     chip.classList.add("on");
@@ -152,15 +153,55 @@ function openWord(p, text, span) {
   const c = ensureCard(), body = c.querySelector(".jp-body");
   c.classList.add("open");
   anchor = span ? { box: span.closest(".jp-box"), word: span } : null;
+  queueMicrotask(() => { const slot = card.querySelector(".jp-ai-slot"); if (slot) slot.replaceWith(aiSection(text, span?.closest(".jp-box")?.__ctx)); });
   const parts = tok ? tok.tokenize(text) : [];
   const line = parts.length ? parts.map((q) => { const f = furiFor(q.surface_form, q.reading); return f ? `<ruby>${esc(q.surface_form)}<rt>${esc(f)}</rt></ruby>` : esc(q.surface_form); }).join("") : esc(text);
   const enc = encodeURIComponent(text);
   body.innerHTML = `<div class="jp-meaning jp-dim">looking up…</div>` +
-    `<div class="jp-line jp-small">${line}</div>` +
+    `<div class="jp-line jp-small">${line}</div>` + `<div class="jp-ai-slot"></div>` +
     `<div class="jp-links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google</a>` +
     `<a target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`;
   placeCard();
   lookup(p, body.querySelector(".jp-meaning")).then(placeCard);
+}
+
+// ── The line explained by an LLM (Roki.AI.Explain, POST /ai/explain): a fixed shape, drawn the
+// same way every time — the translation, the line in phrases (reading over, gloss under), the
+// literal rendering, idioms, grammar patterns, tone, what is left unsaid. Asked on a click or a tap
+// (never on a hover peek: that shows a button), with the bubbles before it on the page as
+// context; a line is asked once and then kept on the server for good.
+function aiSection(text, ctx) {
+  const el = document.createElement("div");
+  el.className = "jp-ai";
+  el.innerHTML = `<button class="jp-ai-btn">✦ Explain the line</button>`;
+  el.querySelector("button").addEventListener("click", () => explainInto(el, text, ctx));
+  return el;
+}
+async function explainInto(el, text, ctx) {
+  if (el.dataset.state === "loading" || el.dataset.state === "done") return;
+  el.dataset.state = "loading";
+  el.innerHTML = `<div class="jp-dim">✦ explaining…</div>`;
+  placeCard();
+  try {
+    const r = await fetch("/ai/explain", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text, lang: "ja", to: "en", kind: "manga", context: ctx || [] }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { el.dataset.state = ""; el.innerHTML = `<div class="jp-dim">✦ ${esc(d.error || `failed (${r.status})`)}</div>`; return; }
+    el.dataset.state = "done";
+    el.innerHTML = renderAI(d.explanation || {});
+  } catch (err) { el.dataset.state = ""; el.innerHTML = `<div class="jp-dim">✦ ${esc(err.message || err)}</div>`; }
+  placeCard();
+}
+function renderAI(x) {
+  const list = (a) => (Array.isArray(a) ? a : []);
+  const phrases = list(x.phrases).map((p) =>
+    `<span class="jp-ph"><span class="jp-ph-r">${esc(p.reading || "")}</span><span class="jp-ph-t">${esc(p.text || "")}</span><span class="jp-ph-g">${esc(p.gloss || "")}</span></span>`).join("");
+  const rows = (title, a, k, v) => (list(a).length ? `<div class="jp-ai-h">${title}</div>` + list(a).map((i) => `<div class="jp-ai-row"><b>${esc(i[k] || "")}</b> — ${esc(i[v] || "")}</div>`).join("") : "");
+  return `<div class="jp-ai-h">✦ Translation</div><div class="jp-ai-tr">${esc(x.translation || "")}</div>` +
+    (phrases ? `<div class="jp-phs">${phrases}</div>` : "") +
+    (x.literal ? `<div class="jp-ai-lit">literally: ${esc(x.literal)}</div>` : "") +
+    rows("Idioms", x.idioms, "phrase", "meaning") + rows("Grammar", x.grammar, "pattern", "meaning") +
+    ((x.tone || x.note) ? `<div class="jp-ai-note">${x.tone ? `<span class="jp-ai-tone">${esc(x.tone)}</span>` : ""}${x.note ? ` ${esc(x.note)}` : ""}</div>` : "");
 }
 
 // each kanji of the word: meanings, on (katakana) and kun (hiragana; the okurigana after the dot
@@ -265,10 +306,14 @@ function attach(handle) {
       const res = results.get(im.src);
       if (!res || typeof res !== "object" || !res.img_width) continue;
       const sx = im.width / res.img_width, sy = im.height / res.img_height;
+      const said = [];
       for (const blk of res.blocks || []) {
         const lines = (blk.lines || []).filter((l) => l && l.trim());
         if (!lines.length) continue;
-        canvas.appendChild(typedBox(blk, lines, im, sx, sy));
+        const b = typedBox(blk, lines, im, sx, sy);
+        b.__ctx = said.slice(-3); // the bubbles before it on the page, as context for the AI
+        said.push(lines.join(""));
+        canvas.appendChild(b);
       }
     }
     sync();
@@ -437,6 +482,7 @@ for (const type of ["pointerup", "mouseup", "touchend"]) {
     if (Math.hypot(pt.clientX - d.x, pt.clientY - d.y) < 10 && performance.now() - d.t < 600) {
       if (d.w && d.w.__p) openWord(d.w.__p, d.b.__text, d.w); else openBubble(d.b.__text, d.b);
       peeking = false; clearTimeout(leaveT); // clicked: pinned
+      setTimeout(() => card?.querySelector(".jp-ai:not([data-state]) .jp-ai-btn")?.click(), 0); // and explained
     }
   }, { capture: true });
 }

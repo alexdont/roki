@@ -280,6 +280,8 @@ defmodule RokiWeb.Router do
     post "/lab/manga/ocr", LabController, :manga_ocr
     # The paged reader's Japanese layer: the page it shows, read by the OCR worker.
     post "/manga-ocr/page", LabController, :page_ocr
+    # A line explained by an LLM (Roki.AI.Explain): the reader's Japanese layer, the study player.
+    post "/ai/explain", AiController, :explain
     # The panel bench (test/panels, dev_docs/panel-detection-plan.md): the pages kept under
     # /root/panel-bench/pages, their hand-drawn panels saved into test/panels/truth/, and a page
     # of the OCR lab added to the bench (its picture and the browser's decoded pixels).
