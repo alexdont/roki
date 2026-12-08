@@ -2186,3 +2186,8 @@ body.showcase-open { overflow: hidden; }
 .jp-layer.furi .jp-text.h .jp-rt.jp-rt-ro { font-size: .55em; color: #135; font-weight: 600; }
 /* one scroll per card, and a quiet one */
 .jp-card, .study-tip { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, currentColor 25%, transparent) transparent; }
+
+/* the study player's card: "✦ word" / "✦ line" beside the copy buttons, the answer under the row */
+.ai-btn.ai-btn-sm { font-size: 0.75rem; padding: 0.25rem 0.55rem; border-radius: 0.5rem; }
+.ai-out[hidden] { display: none; }
+.ai-for { font-size: 11px; opacity: .6; margin-bottom: 2px; }

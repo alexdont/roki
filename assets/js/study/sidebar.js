@@ -18,7 +18,7 @@ import {bindSkip} from "./skip.js"
 import {bindLoading} from "./loading.js"
 import {startLocalPlayer} from "./local_player.js"
 import {wordPrompt, sentencePrompt} from "./prompt.js"
-import {aiTranslate} from "../ai_explain.js"
+import {aiButton} from "../ai_explain.js"
 import {toRomaji} from "../romaji.js"
 
 // Among tracks of one language: a full one first, SDH/CC next, "forced" (signs only) last.
@@ -39,6 +39,10 @@ const FOLLOW_RESUME_MS = 5000
 // How long a word must be hovered before the video stops and the card opens (a sweep of the
 // mouse across the line should not).
 const DWELL_MS = 300
+// With a card open, another word takes it over only when the pointer rests on it this long — a
+// pointer on its way to the card crosses other words (the line above, when the card sits over a
+// bottom-row subtitle) and must not change it.
+const SWITCH_MS = 380
 // How long a card stays once the pointer is on neither the word nor the card.
 const AWAY_MS = 1500
 
@@ -771,8 +775,15 @@ export const StudySidebar = {
         this.dismissTip()
       }
     })
-    this.tip.addEventListener("mouseenter", () => clearTimeout(this.leaveTimer))
-    this.tip.addEventListener("mouseleave", () => this.wordLeave())
+    // Reaching the card keeps it as it is: no leaving, and no word crossed on the way takes over.
+    this.tip.addEventListener("mouseenter", () => {
+      this.onTip = true
+      clearTimeout(this.leaveTimer)
+      clearTimeout(this.dwellTimer)
+      this.dwellTimer = null
+      if (this.tipFor) this.currentWord = this.tipFor
+    })
+    this.tip.addEventListener("mouseleave", () => { this.onTip = false; this.wordLeave() })
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") this.dismissTip() })
 
     // Leaving a word is not always announced: a right click, a context menu, another window
@@ -810,6 +821,18 @@ export const StudySidebar = {
     if (this.currentWord === w && (this.tipFor === w || this.dwellTimer)) return
     clearTimeout(this.dwellTimer)
     this.dwellTimer = null
+    // A card is open for another word: a clicked card changes only by a click; a hovered one only
+    // when this word is rested on (SWITCH_MS) and the pointer has not gone on to the card.
+    if (this.hovering && this.tipFor && this.tipFor !== w) {
+      if (this.pinned) return
+      this.currentWord = w
+      this.dwellTimer = setTimeout(() => {
+        this.dwellTimer = null
+        if (this.currentWord !== w || !w.isConnected || this.onTip) return
+        this.showTip(w)
+      }, SWITCH_MS)
+      return
+    }
     this.currentWord = w
     if (this.hovering) {
       this.showTip(w) // already reading: the next word at once
@@ -979,18 +1002,28 @@ export const StudySidebar = {
         this.copyWithNotice(b, build())
       })
     }
-    mk("tip-copy-word", "word", "Copy a prompt that explains this word in its line (for an AI chat)", () =>
-      wordPrompt({word: word.textContent, lemma: word.dataset.lemma, sentence, lang: this.langOf(word), answerLang: this.answerLang(), title: this.playingTitle()}))
-    mk("tip-copy-line", "line", "Copy a prompt that explains the whole line (for an AI chat)", () =>
-      sentencePrompt({sentence, lang: this.langOf(word), answerLang: this.answerLang(), title: this.playingTitle()}))
-    // The line translated and explained by AI here in the card (ai_explain.js, shared with the manga
-    // reader), on the button only; the three lines before it go along as context.
+    // Beside each copy button, the same asked of AI here in the card (ai_explain.js, shared with the
+    // manga reader): "✦ word" — this word in its line, "✦ line" — the whole line; the three lines
+    // before it go along as context; the answer below the row. On the buttons only.
     const ctx = (() => {
       const cues = (this.p && this.p.cues) || []
       const i = cues.length ? activeIndex(cues, this.video.currentTime) : -1
       return i > 0 ? cues.slice(Math.max(0, i - 3), i).map((c) => c.text) : []
     })()
-    tip.appendChild(aiTranslate({text: sentence, lang: this.langOf(word), kind: "subtitle", context: ctx, onChange: () => this.placeTip(word)}))
+    const aiOut = document.createElement("div")
+    aiOut.className = "ai-x ai-out"
+    aiOut.hidden = true
+    const lang = this.langOf(word), surface = word.textContent.replace(/\s+/g, "")
+    const onChange = () => this.placeTip(word)
+    mk("tip-copy-word", "word", "Copy a prompt that explains this word in its line (for an AI chat)", () =>
+      wordPrompt({word: word.textContent, lemma: word.dataset.lemma, sentence, lang: this.langOf(word), answerLang: this.answerLang(), title: this.playingTitle()}))
+    actions.appendChild(aiButton({label: "word", title: "Translate and explain this word in its line with AI", out: aiOut, onChange,
+      request: {text: sentence, word: surface, lang, kind: "subtitle", context: ctx}}))
+    mk("tip-copy-line", "line", "Copy a prompt that explains the whole line (for an AI chat)", () =>
+      sentencePrompt({sentence, lang: this.langOf(word), answerLang: this.answerLang(), title: this.playingTitle()}))
+    actions.appendChild(aiButton({label: "line", title: "Translate and explain the whole line with AI", out: aiOut, onChange,
+      request: {text: sentence, lang, kind: "subtitle", context: ctx}}))
+    tip.appendChild(aiOut)
     tip.hidden = false
     this.placeTip(word)
   },

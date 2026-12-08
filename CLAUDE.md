@@ -1258,8 +1258,12 @@ languages, line and context, so a line costs once (~$0.0003, ~4 s) and is then ~
 line is asked within 60 per account per 10 min and 600 per hour site-wide (`Roki.RateLimit`).
 **Only on the button "✦ AI translate"** (`assets/js/ai_explain.js`, shared): in the manga reader's
 word / bubble card (Japanese layer; context = the bubbles before it on the page) and in the study
-player's word card beside the copy-prompt buttons (context = the three cues before the one
-playing; language = the line's own). The answer is only as good as the text: an OCR misreading
+player's word card, where each copy-prompt button has its AI twin beside it — "✦ word" (the word
+in its line: `word` param, a focused prompt, kept separately) and "✦ line" — writing into one
+answer area under the row (context = the three cues before the one playing; language = the
+line's own). The player's card holds still while the mouse travels to it: with a card open,
+another word takes over only after `SWITCH_MS` (380 ms) of resting on it, reaching the card
+cancels a pending switch, and a clicked (pinned) card changes only by a click. The answer is only as good as the text: an OCR misreading
 gets explained as written.
 
 ## Nuvio (third source collection — switched off)

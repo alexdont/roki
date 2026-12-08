@@ -17,6 +17,7 @@ defmodule RokiWeb.AiController do
           to: params["to"] || "en",
           kind: params["kind"],
           context: List.wrap(params["context"]) |> Enum.filter(&is_binary/1),
+          word: params["word"],
           user: user.uuid
         ]
 

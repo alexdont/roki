@@ -58,10 +58,13 @@ defmodule Roki.AI.Explain do
       |> Enum.map(&String.slice(to_string(&1), 0, 200))
       |> Enum.take(-4)
 
+    word = opts[:word] |> to_string() |> String.trim() |> String.slice(0, 40)
+    word = if word != "" and String.contains?(text, word), do: word, else: nil
+
     key =
       :crypto.hash(
         :sha256,
-        :erlang.term_to_binary({@version, model(), from, to, kind, text, context})
+        :erlang.term_to_binary({@version, model(), from, to, kind, text, context, word})
       )
       |> Base.encode16(case: :lower)
 
@@ -77,7 +80,7 @@ defmodule Roki.AI.Explain do
           _ ->
             with :ok <- budget(opts[:user]),
                  {:ok, api_key} <- api_key(),
-                 {:ok, data} <- ask(api_key, text, from, to, kind, context) do
+                 {:ok, data} <- ask(api_key, text, from, to, kind, context, word) do
               Roki.Kept.put("ai_explain", key, data, true)
               {:ok, data, :asked}
             end
@@ -101,7 +104,7 @@ defmodule Roki.AI.Explain do
     end
   end
 
-  defp ask(api_key, text, from, to, kind, context) do
+  defp ask(api_key, text, from, to, kind, context, word) do
     src = Map.get(@langs, from, from)
     tgt = Map.get(@langs, to, to)
 
@@ -110,23 +113,24 @@ defmodule Roki.AI.Explain do
         do: "a subtitle line from a film or series",
         else: "a speech bubble from a manga"
 
-    system = """
-    You explain #{src} dialogue to a learner whose language is #{tgt}. The line is #{where}.
-    Answer only in the given JSON shape. Write every gloss, meaning and note in #{tgt}.
-    - translation: a natural #{tgt} rendering of the line, as a native speaker would say it.
-    - literal: a word-for-word #{tgt} rendering that keeps the original's order and structure.
-    - phrases: the line cut into meaningful chunks (a word with its particles and endings, a set
-      phrase kept whole), covering the whole line in order, punctuation left out. "text" is
-      exactly as in the line. "reading" is the hiragana reading for Japanese (empty if the chunk
-      is already all kana), empty for other languages. "gloss" is at most six words.
-    - idioms: set phrases, idioms, proverbs, slang expressions in the line; empty if none.
-    - grammar: the grammar patterns worth knowing in the line (a pattern as it is written in
-      dictionaries, e.g. 〜ないと, 〜たら), each with what it does in a short sentence; at most four.
-    - tone: register and voice in a few words (polite, casual, rough, childish, archaic, dialect…).
-    - note: what the line leaves unsaid that a learner needs (a dropped subject, who is meant, a
-      pun, a cultural point), in one or two sentences; empty if nothing.
-    The earlier lines are context only — explain the line itself.
-    """
+    system =
+      """
+      You explain #{src} dialogue to a learner whose language is #{tgt}. The line is #{where}.
+      Answer only in the given JSON shape. Write every gloss, meaning and note in #{tgt}.
+      - translation: a natural #{tgt} rendering of the line, as a native speaker would say it.
+      - literal: a word-for-word #{tgt} rendering that keeps the original's order and structure.
+      - phrases: the line cut into meaningful chunks (a word with its particles and endings, a set
+        phrase kept whole), covering the whole line in order, punctuation left out. "text" is
+        exactly as in the line. "reading" is the hiragana reading for Japanese (empty if the chunk
+        is already all kana), empty for other languages. "gloss" is at most six words.
+      - idioms: set phrases, idioms, proverbs, slang expressions in the line; empty if none.
+      - grammar: the grammar patterns worth knowing in the line (a pattern as it is written in
+        dictionaries, e.g. 〜ないと, 〜たら), each with what it does in a short sentence; at most four.
+      - tone: register and voice in a few words (polite, casual, rough, childish, archaic, dialect…).
+      - note: what the line leaves unsaid that a learner needs (a dropped subject, who is meant, a
+        pun, a cultural point), in one or two sentences; empty if nothing.
+      The earlier lines are context only — explain the line itself.
+      """ <> word_focus(word, tgt)
 
     user =
       if(context == [],
@@ -180,6 +184,23 @@ defmodule Roki.AI.Explain do
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  # One word of the line, rather than the whole line: the same JSON shape, turned on the word.
+  defp word_focus(nil, _), do: ""
+
+  defp word_focus(word, tgt) do
+    """
+
+    FOCUS ON ONE WORD: explain only "#{word}" as it is used in this line, not the whole line.
+    - translation: what "#{word}" means here, in #{tgt}, in a few words.
+    - literal: its dictionary form and part of speech, and the exact conjugation or inflection it has here.
+    - phrases: "#{word}" broken into its parts (stem, endings, particles attached), in order.
+    - idioms: a set phrase or idiom it belongs to here, if any.
+    - grammar: the grammar its form uses here (conjugation, particle, construction).
+    - tone: its register.
+    - note: its other common meanings, in one short sentence.
+    """
   end
 
   # the content is the JSON (some providers wrap it in a fence)

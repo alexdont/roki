@@ -9,10 +9,10 @@ import { toRomaji } from "./romaji.js"
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
 
-export async function explainLine({ text, lang, to = "en", kind = "manga", context = [] }) {
+export async function explainLine({ text, lang, to = "en", kind = "manga", context = [], word = null }) {
   const r = await fetch("/ai/explain", {
     method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text, lang, to, kind, context })
+    body: JSON.stringify({ text, lang, to, kind, context, word })
   })
   const d = await r.json().catch(() => ({}))
   if (!r.ok) throw new Error(d.error || `failed (${r.status})`)
@@ -57,4 +57,31 @@ export function aiTranslate({ text, lang, kind, context, onChange = () => {} }) 
     onChange()
   })
   return el
+}
+
+// A small "✦" button that asks into a shared answer area `out` — the study player's card has one
+// beside "copy word" (the word in its line) and one beside "copy line" (the whole line).
+export function aiButton({ label, title, out, request, onChange = () => {} }) {
+  const b = document.createElement("button")
+  b.type = "button"
+  b.className = "ai-btn ai-btn-sm"
+  b.title = title
+  b.setAttribute("aria-label", title)
+  b.textContent = `✦ ${label}`
+  b.addEventListener("click", async (e) => {
+    e.stopPropagation()
+    if (out.dataset.loading) return
+    out.dataset.loading = "1"
+    out.hidden = false
+    out.innerHTML = `<div class="ai-dim">✦ translating ${esc(label)}…</div>`
+    onChange()
+    try {
+      out.innerHTML = `<div class="ai-for">${esc(label === "word" ? `“${request.word}”` : "the line")}</div><div class="ai-body">${renderExplanation(await explainLine(request))}</div>`
+    } catch (err) {
+      out.innerHTML = `<div class="ai-dim">✦ ${esc(err.message || err)}</div>`
+    }
+    delete out.dataset.loading
+    onChange()
+  })
+  return b
 }
