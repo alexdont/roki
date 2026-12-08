@@ -19,6 +19,7 @@
 // reader has them as before.
 
 import { aiTranslate } from "./ai_explain";
+import { toRomaji, lineRomaji } from "./romaji";
 
 const VIEWER_ID = "fresco-reader";
 const MIN_SCREEN_PX = 15; // the typed text is never smaller than this on screen
@@ -131,7 +132,7 @@ async function openBubble(text, box) {
   const words = parts.filter((p) => !/^記号/.test(p.pos) && p.surface_form.trim());
   const enc = encodeURIComponent(text);
   body.innerHTML =
-    `<div class="jp-line">${line}</div>` +
+    `<div class="jp-line">${line}</div>` + `<div class="jp-romaji">${esc(lineRomaji(parts))}</div>` +
     `<div class="jp-chips">${words.map((p, i) => `<button class="jp-chip" data-i="${i}">${esc(p.surface_form)}</button>`).join("")}</div>` +
     `<div class="jp-meaning jp-dim">tap a word</div>` + `<div class="jp-ai-slot"></div>` +
     `<div class="jp-links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google</a>` +
@@ -160,7 +161,7 @@ function openWord(p, text, span) {
   const line = parts.length ? parts.map((q) => { const f = furiFor(q.surface_form, q.reading); return f ? `<ruby>${esc(q.surface_form)}<rt>${esc(f)}</rt></ruby>` : esc(q.surface_form); }).join("") : esc(text);
   const enc = encodeURIComponent(text);
   body.innerHTML = `<div class="jp-meaning jp-dim">looking up…</div>` +
-    `<div class="jp-line jp-small">${line}</div>` + `<div class="jp-ai-slot"></div>` +
+    `<div class="jp-line jp-small">${line}</div>` + (parts.length ? `<div class="jp-romaji">${esc(lineRomaji(parts))}</div>` : "") + `<div class="jp-ai-slot"></div>` +
     `<div class="jp-links"><a target="_blank" rel="noopener" href="https://translate.google.com/?sl=ja&tl=en&text=${enc}&op=translate">Google</a>` +
     `<a target="_blank" rel="noopener" href="https://www.deepl.com/translator#ja/en/${enc}">DeepL</a></div>`;
   placeCard();
@@ -184,8 +185,8 @@ async function kanjiRows(word, el) {
     el.innerHTML = d.kanji.map((k) =>
       `<div class="jp-kanji"><span class="jp-k">${esc(k.k)}</span><div>` +
       `<div class="jp-km">${esc((k.m || []).slice(0, 4).join(", "))}</div>` +
-      `<div class="jp-kr">${(k.on || []).length ? `<span class="jp-on">${(k.on || []).map(esc).join("、")}</span>` : ""}` +
-      `${(k.kun || []).length ? `<span class="jp-kun">${(k.kun || []).slice(0, 4).map(kun).join("、")}</span>` : ""}</div>` +
+      `<div class="jp-kr">${(k.on || []).length ? `<span class="jp-on">${(k.on || []).map((r) => `${esc(r)} <i>${esc(toRomaji(r))}</i>`).join("、")}</span>` : ""}` +
+      `${(k.kun || []).length ? `<span class="jp-kun">${(k.kun || []).slice(0, 4).map((r) => `${kun(r)} <i>${esc(toRomaji(r.replace(/^-|-$/g, "")).replace(".", "-"))}</i>`).join("、")}</span>` : ""}</div>` +
       `<div class="jp-kx">${[k.s && `${k.s} strokes`, GRADE[k.g], k.f && `#${k.f} most used`].filter(Boolean).join(" · ")}</div>` +
       `</div></div>`).join("") + `<div class="jp-credit">Kanji: KANJIDIC2, © EDRDG (CC BY-SA 4.0)</div>`;
     placeCard();
@@ -205,7 +206,7 @@ async function lookup(p, el) {
     const e = (d.entries || [])[0];
     el.className = "jp-meaning";
     el.innerHTML = e
-      ? `<span class="jp-word">${esc(e.word || q)}</span><span class="jp-reading">${esc(e.reading || "")}</span>` +
+      ? `<span class="jp-word">${esc(e.word || q)}</span><span class="jp-reading">${esc(e.reading || "")}</span>${e.reading ? `<span class="jp-ro">${esc(toRomaji(e.reading))}</span>` : ""}` +
         `<span class="jp-pos">${esc(e.pos || "")}</span><div>${esc((e.meanings || []).flat().slice(0, 8).join("; "))}</div>` +
         `<a class="jp-jisho" target="_blank" rel="noopener" href="https://jisho.org/search/${encodeURIComponent(q)}">Jisho</a>`
       : `<span class="jp-dim">nothing known for ${esc(q)}</span>`;
@@ -234,7 +235,8 @@ function attach(handle) {
   if (!jaSource()) return;
   handle.__jp = true;
   let enabled = readEnabled();
-  let furi = (() => { try { return localStorage.getItem("roki:jp:furi") === "1"; } catch (_) { return false; } })();
+  // furigana over the kanji on the page: off, in kana, or in romaji ("ふ" steps through them)
+  let furi = (() => { try { const v = localStorage.getItem("roki:jp:furi"); return v === "1" ? "kana" : v === "r" ? "ro" : "off"; } catch (_) { return "off"; } })();
   const results = new Map(); // src → OCR result | "pending" | "failed"
   const retries = new Map();
 
@@ -297,7 +299,7 @@ function attach(handle) {
     // zoom changes much), the box grown to hold it
     const font = Math.max(MIN_SCREEN_PX / scaleNow, Math.min(along, across));
     const pad = 4 * sx;
-    const needAcross = lines.length * font * (furi ? (vert ? 1.75 : 1.7) : 1.12) + pad, needAlong = longest * font * 1.12 + pad;
+    const needAcross = lines.length * font * (furi !== "off" ? (vert ? 1.75 : 1.7) : 1.12) + pad, needAlong = longest * font * 1.12 + pad;
     const bw = vert ? Math.max(w, needAcross) : Math.max(w, needAlong);
     const bh = vert ? Math.max(h, needAlong) : Math.max(h, needAcross);
     const left = Math.max(im.x, Math.min(im.x + x1 * sx - (bw - w) / 2, im.x + im.width - bw));
@@ -317,7 +319,11 @@ function attach(handle) {
         if (/^記号/.test(p.pos) || !p.surface_form.trim()) { const k = document.createElement("span"); k.className = "jp-p"; fill(k, p.surface_form); ln.appendChild(k); continue; }
         const sp = document.createElement("span"); sp.className = "jp-w"; fill(sp, p.surface_form);
         const f = furiFor(p.surface_form, p.reading);
-        if (f) {
+        if (f && furi === "ro") {
+          // romaji: one run of letters, set sideways along a vertical line
+          const rt = document.createElement("span"); rt.className = "jp-rt jp-rt-ro"; rt.textContent = toRomaji(f);
+          sp.appendChild(rt);
+        } else if (f) {
           const rt = document.createElement("span"); rt.className = "jp-rt";
           if (vert) for (const ch of [...f]) { const c = document.createElement("span"); c.className = "jp-c"; c.textContent = ch; rt.appendChild(c); } else rt.textContent = f;
           sp.appendChild(rt);
@@ -406,14 +412,15 @@ function attach(handle) {
     if (!enabled) closeCard(); else tokenizer().then(() => render());
     render(); scan();
   });
-  const furiBtn = handle.appendNavButton?.('<span style="font:700 15px/1 system-ui">ふ</span>', furi ? "Hide furigana" : "Furigana over the kanji", () => {
-    furi = !furi;
-    try { localStorage.setItem("roki:jp:furi", furi ? "1" : "0"); } catch (_) {}
-    furiBtn?.setTitle?.(furi ? "Hide furigana" : "Furigana over the kanji");
-    layer.classList.toggle("furi", furi);
+  const furiTitle = () => ({ off: "Furigana over the kanji (kana)", kana: "Furigana in romaji", ro: "Hide furigana" })[furi];
+  const furiBtn = handle.appendNavButton?.('<span style="font:700 15px/1 system-ui">ふ</span>', furiTitle(), () => {
+    furi = furi === "off" ? "kana" : furi === "kana" ? "ro" : "off";
+    try { localStorage.setItem("roki:jp:furi", furi === "kana" ? "1" : furi === "ro" ? "r" : "0"); } catch (_) {}
+    furiBtn?.setTitle?.(furiTitle());
+    layer.classList.toggle("furi", furi !== "off");
     render();
   });
-  layer.classList.toggle("furi", furi);
+  layer.classList.toggle("furi", furi !== "off");
   // the words need Kuromoji: draw again once it is there
   if (enabled) tokenizer().then(() => render());
   render(); scan();

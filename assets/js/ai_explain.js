@@ -5,6 +5,8 @@
 // grammar patterns, tone and what is left unsaid. A line is asked once and then kept on the
 // server, so asking again is instant.
 
+import { toRomaji } from "./romaji.js"
+
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")
 
 export async function explainLine({ text, lang, to = "en", kind = "manga", context = [] }) {
@@ -20,7 +22,9 @@ export async function explainLine({ text, lang, to = "en", kind = "manga", conte
 export function renderExplanation(x) {
   const list = (a) => (Array.isArray(a) ? a : [])
   const phrases = list(x.phrases).map((p) =>
-    `<span class="ai-ph"><span class="ai-ph-r">${esc(p.reading || "")}</span><span class="ai-ph-t">${esc(p.text || "")}</span><span class="ai-ph-g">${esc(p.gloss || "")}</span></span>`).join("")
+    `<span class="ai-ph"><span class="ai-ph-r">${esc(p.reading || "")}</span><span class="ai-ph-t">${esc(p.text || "")}</span>` +
+    (/[ぁ-んァ-ヶ]/.test(p.reading || "") ? `<span class="ai-ph-ro">${esc(toRomaji(p.reading))}</span>` : "") +
+    `<span class="ai-ph-g">${esc(p.gloss || "")}</span></span>`).join("")
   const rows = (title, a, k, v) => (list(a).length
     ? `<div class="ai-h">${title}</div>` + list(a).map((i) => `<div class="ai-row"><b>${esc(i[k] || "")}</b> — ${esc(i[v] || "")}</div>`).join("")
     : "")

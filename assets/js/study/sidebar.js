@@ -19,6 +19,7 @@ import {bindLoading} from "./loading.js"
 import {startLocalPlayer} from "./local_player.js"
 import {wordPrompt, sentencePrompt} from "./prompt.js"
 import {aiTranslate} from "../ai_explain.js"
+import {toRomaji} from "../romaji.js"
 
 // Among tracks of one language: a full one first, SDH/CC next, "forced" (signs only) last.
 const subRank = (t) => (t.forced || /\bforced\b/i.test(t.label || "") ? 2 : t.sdh || /\b(sdh|cc|hearing)\b/i.test(t.label || "") ? 1 : 0)
@@ -945,6 +946,8 @@ export const StudySidebar = {
         const head = add(box, "div")
         add(head, "span", "tip-word", e.word)
         if (e.reading) add(head, "span", "tip-reading", `【${e.reading}】`)
+        // a Japanese reading in romaji too, for whoever stumbles over kana
+        if (e.reading && /[ぁ-んァ-ヶ]/.test(e.reading)) add(head, "span", "tip-romaji", toRomaji(e.reading))
         if (e.jlpt) add(head, "span", "tip-jlpt", e.jlpt)
         if (e.pos && e.pos.length) add(box, "div", "tip-pos", e.pos.join(" · "))
         const list = add(box, "ol")

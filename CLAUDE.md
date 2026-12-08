@@ -1213,8 +1213,14 @@ stacked small panels in one box. A page with no panel found is one panel, the pa
   first, loaded neighbours ahead. Every word is an element (Kuromoji, loaded lazily; the boxes are
   drawn again once it is there): the mouse resting on one 250 ms, or a tap, opens its card
   (reading + meanings from `/dict/ja`, the line with furigana, Google / DeepL); a tap on the box
-  outside a word opens the line with its words as chips. "ふ" puts furigana over the kanji in the
-  boxes (`roki:jp:furi`). The typed text is never under 15 px on screen (`MIN_SCREEN_PX`, against the zoom
+  outside a word opens the line with its words as chips. "ふ" steps the furigana over the kanji
+  in the boxes: off → kana → romaji (`roki:jp:furi` "0" / "1" / "r"; romaji set sideways beside a
+  vertical line). **Romaji** (`assets/js/romaji.js`, Hepburn in plain ASCII, long vowels doubled):
+  the card has the word's reading, the whole line (`lineRomaji`: words spaced, は/へ/を as
+  wa/e/o, a verb's kana joined with its endings before converting so っ doubles the right
+  consonant, the copula kept apart), the kanji rows' on/kun and the AI phrases in romaji; the
+  study player's word card shows a Japanese reading in romaji too. One scroll per card: the AI
+  answer no longer scrolls inside the card. The typed text is never under 15 px on screen (`MIN_SCREEN_PX`, against the zoom
   the page is drawn at; drawn again when the zoom changes by 15%), the box grown to hold it — on a
   phone at whole-page size neighbouring boxes overlap; zoom or Smart panels fix that. The card sits
   beside the bubble being read (`placeCard`: right of the box if there is room, else left, level
