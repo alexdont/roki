@@ -173,7 +173,9 @@ defmodule Roki.AI.Explain do
       The lines before and after are the scene the line sits in: use them to work out who speaks
       to whom, what is being answered or referred to, and why the tone is what it is, and explain
       the line as it is meant in that scene (a word's sense, the dropped subject, the slang between
-      friends). Explain only the marked line, not the others.
+      friends). Explain only the marked line, not the others. Name a character only when the
+      lines themselves name them — never guess who speaks from the title or what you know of the
+      story; say "the speaker", "the girl", "his friend" instead.
       """ <> word_focus(word, tgt)
 
     user =

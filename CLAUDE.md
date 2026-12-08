@@ -1266,6 +1266,21 @@ another word takes over only after `SWITCH_MS` (380 ms) of resting on it, reachi
 cancels a pending switch, and a clicked (pinned) card changes only by a click. The answer is only as good as the text: an OCR misreading
 gets explained as written.
 
+The scene goes with every request (prompt version 2): the reader sends the page's bubbles before
+and after the line (and the previous page's last three), the player the five cues before the
+clicked line and the three after, both the title; the answer opens with a one-sentence `scene`.
+**Reasoning is off** (`reasoning: %{enabled: false}`, `config :roki, ai_reasoning:`): it was half
+the cost (300–450 tokens a line, billed as output) and, counted against `max_tokens`, cut long
+answers off mid-JSON. The prompt forbids naming characters the lines do not name (models guessed
+"Anya" / "Loid" from the title). ~$0.0004 a new line with Haiku.
+
+**Models compared** (2026-12-08, `test/ai/model_bench.exs`, 7 hard lines — slang, ヅラ, 八つ当たり,
+カンケー, 〜やがる, らしい, French "toujours"): Haiku 5.5 no mistakes ($0.00039); Tencent
+`hy4-flash` no mistakes ($0.00015); DeepSeek `v4-flash` one invented-names slip ($0.00012);
+Qwen 3.5/3.8 Flash, Gemini 2.5 Flash-Lite ("toujours" → "always"), MiMo, Ling, Inkling made real
+translation mistakes; GPT-5 nano, GLM-5.3 Flash and MiniMax M3.1 Flash refused the request (400 —
+probably the reasoning switch). Switch with `config :roki, ai_model:`.
+
 ## Nuvio (third source collection — switched off)
 - **Off since 2026-11-20:** its providers do not play. `config :roki, :nuvio_enabled` is false
   (`NUVIO_ENABLED=1` turns it back on; the suite keeps it true so its tests still run). While
