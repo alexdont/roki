@@ -636,8 +636,21 @@ defmodule RokiWeb.WatchedLive do
 
   def handle_async(:season_notes, _other, socket), do: {:noreply, socket}
 
-  def handle_async(:history, {:ok, items}, socket) when is_list(items),
-    do: {:noreply, socket |> assign(:history, items) |> wait_for_genres()}
+  # The history comes after laev's marks are copied (`Profile.history_all` waits for that copy),
+  # and the same copy writes the episodes just marked, with their days, into the episode log and
+  # the season dates. Those were asked for beside the history, so they can be older than it: a
+  # show marked a moment ago then arrived with no episodes and was listed under "no date"
+  # (ALEX-185). Read again now, after the copy.
+  def handle_async(:history, {:ok, items}, socket) when is_list(items) do
+    uuid = socket.assigns.uuid
+
+    {:noreply,
+     socket
+     |> assign(:history, items)
+     |> wait_for_genres()
+     |> start_async(:episode_log, fn -> Roki.EpisodeLog.by_show(uuid) end)
+     |> start_async(:season_notes, fn -> Profile.season_notes(uuid) end)}
+  end
 
   def handle_async(:history, _other, socket), do: {:noreply, assign(socket, :history, [])}
 
