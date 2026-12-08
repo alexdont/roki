@@ -63,6 +63,11 @@ function ensureCard() {
   card.className = "jp-card";
   card.innerHTML = '<button class="jp-close" aria-label="Close">✕</button><div class="jp-body"></div>';
   card.querySelector(".jp-close").addEventListener("click", closeCard);
+  card.addEventListener("mouseenter", hoverKeep);
+  card.addEventListener("mouseleave", (e) => {
+    const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+    if (!(to && to.closest(".jp-w"))) hoverLeave();
+  });
   document.body.appendChild(card);
   return card;
 }
@@ -71,6 +76,12 @@ function ensureCard() {
 // with the word; on a narrow screen under (or over) the box instead. It follows the page while it
 // is panned and goes when the word is no longer drawn.
 let anchor = null; // {box, word}
+// A card opened by the mouse resting on a word is a peek: it goes ~0.3 s after the mouse leaves
+// the word, unless the mouse goes onto the card (to scroll it or follow a link) — then when it
+// leaves the card. A click or a tap pins the card: it stays until a tap elsewhere or ✕.
+let peeking = false, leaveT = 0, cancelHover = () => {};
+function hoverKeep() { clearTimeout(leaveT); }
+function hoverLeave() { if (!peeking) return; clearTimeout(leaveT); leaveT = setTimeout(() => { if (peeking) closeCard(); }, 300); }
 function placeCard() {
   if (!card || !anchor) return;
   if (!anchor.box.isConnected) { closeCard(); return; }
@@ -94,7 +105,7 @@ function placeCard() {
   card.style.left = left + "px"; card.style.top = top + "px";
 }
 function closeCard() {
-  anchor = null;
+  anchor = null; peeking = false; clearTimeout(leaveT);
   card?.classList.remove("open");
   document.querySelectorAll(".jp-box.hit, .jp-w.hit").forEach((b) => b.classList.remove("hit"));
 }
@@ -306,13 +317,21 @@ function attach(handle) {
 
   // the mouse resting on a word opens its card (a touch screen taps instead)
   let hoverT = 0;
+  cancelHover = () => clearTimeout(hoverT);
   canvas.addEventListener("mouseover", (e) => {
     const sp = e.target instanceof Element ? e.target.closest(".jp-w") : null;
     clearTimeout(hoverT);
-    if (!sp || sp.classList.contains("hit")) return;
-    hoverT = setTimeout(() => openWord(sp.__p, sp.closest(".jp-box").__text, sp), 250);
+    if (!sp) return;
+    hoverKeep();
+    if (sp.classList.contains("hit")) return;
+    hoverT = setTimeout(() => { openWord(sp.__p, sp.closest(".jp-box").__text, sp); peeking = true; }, 250);
   });
-  canvas.addEventListener("mouseout", () => clearTimeout(hoverT));
+  canvas.addEventListener("mouseout", (e) => {
+    clearTimeout(hoverT);
+    const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+    if (to && (to.closest(".jp-w") || to.closest(".jp-card"))) return;
+    hoverLeave();
+  });
 
   // the pages in view first, nearest the middle of the view, then the next one ahead
   function order() {
@@ -397,6 +416,7 @@ for (const type of ["pointerdown", "mousedown", "touchstart"]) {
     if (!b) return;
     const pt = e.touches ? e.touches[0] : e;
     downOn = { b, w: e.target instanceof Element ? e.target.closest(".jp-w") : null, x: pt.clientX, y: pt.clientY, t: performance.now() };
+    cancelHover(); // a click is not a peek: the hover that led here must not reopen it as one
     e.stopImmediatePropagation();
   }, { capture: true, passive: true });
 }
@@ -413,6 +433,7 @@ for (const type of ["pointerup", "mouseup", "touchend"]) {
     if (type !== "pointerup") { if (type === "mouseup") downOn = null; return; }
     if (Math.hypot(pt.clientX - d.x, pt.clientY - d.y) < 10 && performance.now() - d.t < 600) {
       if (d.w && d.w.__p) openWord(d.w.__p, d.b.__text, d.w); else openBubble(d.b.__text, d.b);
+      peeking = false; clearTimeout(leaveT); // clicked: pinned
     }
   }, { capture: true });
 }

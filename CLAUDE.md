@@ -1226,7 +1226,10 @@ stacked small panels in one box. A page with no panel found is one panel, the pa
   outside site). Its JLPT field is the old four-level test, so it is not shown. With the card open, a tap
   anywhere else (not the card, not a bubble) only closes it: the tap's end is held back from the
   reader on the window (its start goes through, so a drag still pans), and the click after it
-  is swallowed for 700 ms. **Taps are claimed on the window in the capture phase** — the reader takes its taps
+  is swallowed for 700 ms. A card opened by the mouse resting on a word is a *peek*: it closes ~0.3 s after
+  the mouse leaves the word, unless the mouse goes onto the card (then when it leaves the card);
+  a click or tap *pins* it (and cancels the pending hover, which would otherwise reopen it as a
+  peek). **Taps are claimed on the window in the capture phase** — the reader takes its taps
   there, so a handler on the box was too late and the page turned; a drag starting on a bubble
   therefore does not pan.
 - **OCR** (`Roki.Manga.Ocr`, shared with the OCR lab): `POST /manga-ocr/page` with the page's
