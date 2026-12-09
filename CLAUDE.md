@@ -468,6 +468,10 @@ and the `ProfileBoard` hook (assets/js/profile_board.js) brings it alive:
   the owner's TMDB access), each placed in a free spot. A poster or a tile tapped opens over a veil
   (`#pb-veil`, details from `item_details`) — caught on the window in the capture phase, before the
   site's own poster-link handling. The lab's depth on scroll was left out on purpose (smoothness).
+- **Numbers at once** (ALEX-188, 2026-12-09): the counts, rating bars, countries and hours are kept
+  per person as last worked out (`Roki.ProfileNumbers`, `roki_kept` kind `profile_numbers`, one row
+  per piece, Erlang terms) and drawn in the first paint (`kept_numbers/1`); the fresh ones replace
+  them when they come and are kept in turn. Cold, the counts after a mark took 3.6 s and the hours 2 s.
 - **Edit profile** (`edit_panel/1`, in the board's look): the page background (`look.mesh`: pastel,
   sunset, ocean, forest, mono — `#board[data-mesh]`), the name's effect and what is behind it
   (`look.namefx`, `look.nameground`), the background shape, a link to the account page for the

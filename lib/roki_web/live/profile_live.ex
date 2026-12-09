@@ -88,8 +88,30 @@ defmodule RokiWeb.ProfileLive do
             else: s
         end)
 
+      socket = if socket.assigns.visible?, do: kept_numbers(socket), else: socket
       {:ok, if(connected?(socket) and socket.assigns.visible?, do: load(socket), else: socket)}
     end
+  end
+
+  # The numbers as they were last worked out (`Roki.ProfileNumbers`): the page opens with them —
+  # in its first paint — and `load/1` puts the fresh ones in when they come (ALEX-188).
+  defp kept_numbers(socket) do
+    kept = Roki.ProfileNumbers.get(socket.assigns.uuid)
+
+    socket
+    |> then(fn s ->
+      case kept[:counts] do
+        %{watched: n, films: f} = c -> assign(s, watched: n, films: f, kinds: c[:kinds])
+        _ -> s
+      end
+    end)
+    |> then(fn s ->
+      if is_map(kept[:ratings]), do: assign(s, :rating_counts, kept[:ratings]), else: s
+    end)
+    |> then(fn s ->
+      if is_map(kept[:countries]), do: assign(s, :country_counts, kept[:countries]), else: s
+    end)
+    |> then(fn s -> if is_map(kept[:hours]), do: assign(s, :stats, kept[:hours]), else: s end)
   end
 
   # Everything here is read from this server — the owner's files, the site's tables, the media
@@ -99,9 +121,9 @@ defmodule RokiWeb.ProfileLive do
 
     socket
     |> start_async(:favorites, fn -> Profile.favorites(uuid) end)
-    |> start_async(:watched, fn -> Profile.counts(uuid) end)
-    |> start_async(:ratings, fn -> Profile.rating_counts(uuid) end)
-    |> start_async(:countries, fn -> Profile.country_counts(uuid) end)
+    |> start_async(:watched, fn -> keep(uuid, :counts, Profile.counts(uuid)) end)
+    |> start_async(:ratings, fn -> keep(uuid, :ratings, Profile.rating_counts(uuid)) end)
+    |> start_async(:countries, fn -> keep(uuid, :countries, Profile.country_counts(uuid)) end)
     |> start_async(:decor, fn -> Roki.Showcase.decor(uuid, uuid) end)
     |> start_async(:recent, fn ->
       scores = Profile.ratings(uuid)
@@ -109,10 +131,19 @@ defmodule RokiWeb.ProfileLive do
     end)
     |> then(fn s ->
       if Roki.Laev.connected?(uuid),
-        do: start_async(s, :stats, fn -> Profile.hours(uuid) end),
+        do:
+          start_async(s, :stats, fn ->
+            with {:ok, h} <- Profile.hours(uuid), do: {:ok, keep(uuid, :hours, h)}
+          end),
         else: s
     end)
   end
+
+  # A number worked out is kept for the next opening; a failure is not.
+  defp keep(uuid, piece, value) when is_map(value),
+    do: Roki.ProfileNumbers.put(uuid, piece, value)
+
+  defp keep(_uuid, _piece, value), do: value
 
   # ── events: the profile ─────────────────────────────────────────────
 
