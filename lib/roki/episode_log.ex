@@ -134,10 +134,45 @@ defmodule Roki.EpisodeLog do
   end
 
   # `%{key => {last n, its watched_at in unix | nil}}`.
+  @doc """
+  The owner put these titles on another day (the history's backdating, `Profile.set_watched_at/3`):
+  their first watches move there too — the month-by-month history is made of them, and a show
+  backdated to 2015 was still listed under the month its episodes were marked (Oban Star-Racers,
+  2026-12-09). Laev's own stamp is kept in `stamped_at`, so the next sync does not take the same
+  mark for a rewatch. `dated`: `[{type, id, %DateTime{}}]` as the history names titles
+  (`"movie"`, `"tv"` a TMDB show, `"mal"` an anime entry). Rewatches keep their days.
+  """
+  def move_first_watches(uuid, dated) when is_binary(uuid) and is_list(dated) do
+    {:ok, bin} = Ecto.UUID.dump(uuid)
+
+    for {type, id, at} <- dated, is_integer(id) do
+      at = at |> DateTime.to_naive() |> NaiveDateTime.truncate(:second)
+
+      where =
+        case type do
+          "movie" -> "type = 'movie' and show_id = $2"
+          "tv" -> "type = 'tv' and show_id = $2 and mal_id = 0"
+          "mal" -> "type = 'tv' and mal_id = $2"
+          _ -> nil
+        end
+
+      if where do
+        Repo.query!(
+          "update roki_episode_log set stamped_at = coalesce(stamped_at, watched_at), watched_at = $3 where user_uuid = $1 and n = 1 and " <>
+            where,
+          [bin, id, at]
+        )
+      end
+    end
+
+    :ok
+  end
+
   defp last_watches(bin) do
     %{rows: rows} =
       Repo.query!(
-        "select distinct on (type, show_id, mal_id, season, episode) type, show_id, mal_id, season, episode, n, watched_at from roki_episode_log where user_uuid = $1 order by type, show_id, mal_id, season, episode, n desc",
+        # a watch moved to another day by its owner is compared by laev's stamp of it
+        "select distinct on (type, show_id, mal_id, season, episode) type, show_id, mal_id, season, episode, n, coalesce(stamped_at, watched_at) from roki_episode_log where user_uuid = $1 order by type, show_id, mal_id, season, episode, n desc",
         [bin]
       )
 

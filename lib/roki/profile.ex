@@ -482,6 +482,7 @@ defmodule Roki.Profile do
     # what it measured), so the terminal app and laev's own stats put the title on that day, and
     # a later sync brings the same date back here rather than none.
     tell_laev_dates(uuid, dated_keys)
+    Roki.EpisodeLog.move_first_watches(uuid, dated_keys)
 
     # The activity feed: a finish recorded a moment ago for these was a marking, and is now a
     # backdating — it must not read as if they had just watched it.

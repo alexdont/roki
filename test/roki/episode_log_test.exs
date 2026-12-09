@@ -59,6 +59,21 @@ defmodule Roki.EpisodeLogTest do
              %{}
   end
 
+  test "a backdated title moves its first watches, and the next sync is not a rewatch" do
+    marks!(%{"tv-4335-s1e1" => seen(@t), "tv-4335-s1e2" => seen(@t), "movie-5" => seen(@t)})
+    day = ~U[2015-11-08 12:00:01Z]
+    EpisodeLog.move_first_watches(@uuid, [{"tv", 4335, day}, {"movie", 5, day}])
+
+    log = marks!(%{"tv-4335-s1e1" => seen(@t), "tv-4335-s1e2" => seen(@t), "movie-5" => seen(@t)})
+    assert [%{n: 1, at: a}, %{n: 1, at: b}] = log[{"tv", 4335}]
+    assert a == DateTime.to_unix(day) and b == DateTime.to_unix(day)
+    assert [%{n: 1}] = log[{"movie", 5}]
+
+    # Watched again for real, a day after the mark: that is a rewatch.
+    later = @t + 86_400
+    assert [%{n: 1}, %{n: 2, at: ^later}] = marks!(%{"movie-5" => seen(later)})[{"movie", 5}]
+  end
+
   test "an episode played to the end (\"done\") is a watch, like one ticked (\"seen\")" do
     done = %{"deleted" => false, "data" => "done", "updated_at" => @t + 500}
     log = marks!(%{"tv-7-s1e1" => seen(@t), "tv-7-s1e2" => done, "movie-9" => done})

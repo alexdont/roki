@@ -518,6 +518,12 @@ imported episodes stay on the show's own listing (joining its month if that mont
 dated seasons keep their own listing and are left out of the months. The range shows on the
 history's poster (top right) and under it, and on the wall's badge.
 
+**A backdate moves the episodes** (2026-12-09): `Profile.set_watched_at/3` also calls
+`EpisodeLog.move_first_watches/2` — a title's first watches go to the chosen day (rewatches keep
+theirs), laev's own stamp kept in `stamped_at`, which the rewatch rule compares against, so the
+next sync does not read the same mark as a rewatch. Before, a show backdated to 2015 stayed
+under the month its episodes were marked.
+
 **Rewatches** (history only — hours, counts and stats stay laev's): the log keeps every watch,
 numbered (`n`; films too, `type`): a "watched" mark stamped again more than six hours after the
 last watch logged is a rewatch; a mark that is a play position (being watched again) leaves the
