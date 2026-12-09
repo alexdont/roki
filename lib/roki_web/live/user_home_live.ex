@@ -1006,7 +1006,8 @@ defmodule RokiWeb.UserHomeLive do
 
   attr :cols, :string, required: true, doc: "the grid's columns (GridSize)"
 
-  defp fold(assigns) do
+  @doc false
+  def fold(assigns) do
     ~H"""
     <section class="space-y-3">
       <p :if={@items == [] and @empty} class="text-sm text-base-content/50">{@empty}</p>
@@ -1018,6 +1019,7 @@ defmodule RokiWeb.UserHomeLive do
           :for={i <- @items}
           item={i}
           kind={String.to_atom(@id)}
+          seen={i[:seen] == true}
           upcoming={@upcoming}
         >
           <%!-- No badge: everything here is saved. Taking a title off in its hover card clicks this
