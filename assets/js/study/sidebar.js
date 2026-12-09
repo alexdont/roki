@@ -209,6 +209,20 @@ export const StudySidebar = {
     }
     for (const a of old.attributes) this.video.setAttribute(a.name, a.value)
     old.replaceWith(this.video)
+    // Every listener this player puts on the element goes when the player goes: the element is
+    // handed on to the next player page (`handOnVideo`, the adoption above), and the old player's
+    // listeners came with it — one left click then ran two toggles, a pause and a play, and the
+    // picture seemed not to take clicks after Next or a reload of the player (ALEX-195). Calls on
+    // the element from any of the player's modules carry this player's signal.
+    this.videoListeners = new AbortController()
+    {
+      const v = this.video, signal = this.videoListeners.signal
+      const add = HTMLMediaElement.prototype.addEventListener
+      v.addEventListener = function (type, fn, opts) {
+        const o = typeof opts === "object" && opts ? {...opts, signal} : {capture: !!opts, signal}
+        return add.call(v, type, fn, o)
+      }
+    }
     this.list = this.el.querySelector("[data-role=list]")
     this.title = this.el.querySelector("[data-role=title]")
     this.count = this.el.querySelector("[data-role=count]")
@@ -296,6 +310,7 @@ export const StudySidebar = {
     if (this.panelState && this.ui && this.ui.dataset.panel !== this.panelState) this.setPanel(this.panelState)
     this.readPlayer()
     this.readFinding()
+    this.epButton()
   },
 
   destroyed() {
@@ -308,6 +323,7 @@ export const StudySidebar = {
     document.documentElement.classList.remove("study-open")
     if (this.video) for (const el of this.video.querySelectorAll("track[data-ours]")) URL.revokeObjectURL(el.src)
     if (this.local) { const l = this.local; this.local = null; l.stop() }
+    if (this.videoListeners) { this.videoListeners.abort(); if (this.video) delete this.video.addEventListener }
     this.handOnVideo()
     if (this.panelWatch) this.panelWatch.disconnect()
     cancelAnimationFrame(this.raf)
@@ -1246,6 +1262,7 @@ export const StudySidebar = {
       settings: {btn: $("[data-role=settings-btn]"), menu: $("[data-role=settings-menu]")},
     }
     if ($("[data-role=ep-btn]")) this.pops.eps = {btn: $("[data-role=ep-btn]"), menu: $("[data-role=ep-menu]")}
+    this.epButton()
     for (const [name, pop] of Object.entries(this.pops)) {
       pop.btn.addEventListener("click", (e) => {
         e.stopPropagation()
@@ -1482,7 +1499,23 @@ export const StudySidebar = {
   // The episode menu: the title's seasons along the top (when there are several), then the
   // episodes of the one chosen — this season's from what the page put on the root, another's
   // asked of the server. A pick goes to the server.
+  // The bar's episode button, from the root's data: the bar sits in `#study-ui`, which LiveView
+  // leaves alone, and it is drawn before the title and its episodes arrive — without this it
+  // stayed an empty oval (ALEX-194).
+  epButton() {
+    const btn = this.el.querySelector("[data-role=ep-btn]")
+    if (!btn) return
+    let eps = []
+    try { eps = JSON.parse(this.el.dataset.episodes || "[]") } catch {}
+    const label = btn.querySelector(".study-ep-label"), icon = btn.querySelector("[data-role=ep-icon]")
+    const text = this.el.dataset.label || (eps.length ? "Episodes" : "")
+    if (label && label.textContent !== text) label.textContent = text
+    if (icon) icon.hidden = eps.length === 0
+    btn.hidden = !text && eps.length === 0
+  },
+
   buildEpisodes() {
+    this.epButton()
     let eps = []
     let seasons = []
     try { eps = JSON.parse(this.el.dataset.episodes || "[]") } catch {}

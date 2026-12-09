@@ -97,6 +97,7 @@ defmodule RokiWeb.StudyComponents do
       data-look={@look}
       data-study={to_string(@study?)}
       data-episodes={@eps_json}
+      data-label={@label}
       data-seasons={@seasons_json}
       data-season={@season}
       data-home={@home}
@@ -246,8 +247,12 @@ defmodule RokiWeb.StudyComponents do
                     aria-haspopup="menu"
                     title="Episodes"
                   >
+                    <%!-- Filled from `data-label` / `data-episodes` on #study by the hook (`epButton`):
+                          this bar is drawn once, before the title and its episodes have loaded. --%>
                     <span class="study-ep-label">{@label}</span>
-                    <.icon :if={@episodes != []} name="hero-queue-list" class="h-4 w-4 shrink-0" />
+                    <span data-role="ep-icon" hidden={@episodes == []} class="contents">
+                      <.icon name="hero-queue-list" class="h-4 w-4 shrink-0" />
+                    </span>
                   </button>
                   <button
                     type="button"

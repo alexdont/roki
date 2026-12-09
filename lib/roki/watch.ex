@@ -2900,6 +2900,7 @@ defmodule Roki.Watch do
 
     Roki.Laev.run(uuid, fn ->
       before? = Laev.Position.finished?(ctx)
+      mark = mark_word(ctx)
 
       if watched do
         measured(ctx, position, duration, watched)
@@ -2907,6 +2908,7 @@ defmodule Roki.Watch do
         Laev.Playback.progress(ctx, position, duration: duration, interval: 5)
       end
 
+      keep_mark(ctx, mark)
       finished? = Laev.Position.finished?(ctx)
       if finished? and not before?, do: Roki.Laev.serial(&Laev.Sync.live_push/0)
       {:finished, finished? and not before?}
@@ -2987,6 +2989,61 @@ defmodule Roki.Watch do
       reported: position
     })
   end
+
+  # A watched mark outlives the progress reports after it. Laev writes "done" in the one report
+  # that crosses 85% and the plain position in every report after it, so an episode left by Next
+  # in the credits (or any play of something already watched) came out unmarked a few seconds
+  # later (ALEX-196: episodes 7–10, each "finished" in the feed, none ticked on the list). The
+  # word is put back as it was: "seen" (by hand) stays "seen", so the stats still tell them apart.
+  defp keep_mark(ctx, mark) do
+    cond do
+      is_nil(mark) or mark_word(ctx) == mark ->
+        :ok
+
+      mark == "seen" ->
+        Laev.Position.set_watched(ctx, true)
+
+      true ->
+        played = Laev.Position.played(ctx) || %{watched: 0, skipped: 0, reported: nil}
+
+        Laev.Position.record(ctx, %{
+          position: 0,
+          watched: played.watched,
+          skipped: played.skipped,
+          reported: played[:reported],
+          finished: true
+        })
+    end
+  end
+
+  # "done" or "seen" when the title or episode is marked watched, else nil — the word in laev's
+  # position file (laev's own `key/1` is private; this is the same naming).
+  @doc false
+  def mark_word(ctx) do
+    with key when is_binary(key) <- mark_key(ctx),
+         {:ok, body} <- File.read(Path.join([Laev.Scope.dir(), "positions", key])),
+         word when word in ["done", "seen"] <- String.trim(body) do
+      word
+    else
+      _ -> nil
+    end
+  end
+
+  defp mark_key(%{mal_id: mal_id} = ctx) when is_integer(mal_id),
+    do: if(ctx[:episode], do: "mal-#{mal_id}-e#{ctx[:episode]}", else: "mal-#{mal_id}")
+
+  defp mark_key(%{type: type, tmdb_id: id} = ctx)
+       when type in ["movie", "tv"] and not is_nil(id) do
+    base = "#{type}-#{id}"
+
+    cond do
+      ctx[:season] && ctx[:episode] -> "#{base}-s#{ctx[:season]}e#{ctx[:episode]}"
+      ctx[:episode] -> "#{base}-e#{ctx[:episode]}"
+      true -> base
+    end
+  end
+
+  defp mark_key(_), do: nil
 
   defp seconds(n) when is_integer(n) and n >= 0, do: n
   defp seconds(n) when is_float(n) and n >= 0, do: trunc(n)
