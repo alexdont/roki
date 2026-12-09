@@ -505,7 +505,8 @@ TMDB rates a show as a whole, so a show with several seasons can also be rated *
 
 `Roki.EpisodeLog` (`roki_episode_log`: user, TMDB show, MAL entry or 0, season, episode,
 `watched_at`, how) keeps which episode was finished on which day, filled on every history sync
-from laev's own per-mark times (`sync.json` `positions` "seen" + `updated_at`), so the site's
+from laev's own per-mark times (`sync.json` `positions` "seen" — ticked — or "done" — played to the
+end, which was missed until 2026-12-09 — + `updated_at`), so the site's
 marks, the player's and the terminal app's all land the same; an episode taken off leaves it. A
 second that stamped more than three titles at once is an import or a sync: logged without a day
 (alex: 6,776 episodes, 915 with a day). An anime's episodes are logged under its TMDB show with

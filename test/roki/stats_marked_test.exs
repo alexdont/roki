@@ -32,5 +32,29 @@ defmodule Roki.StatsMarkedTest do
     refute Map.has_key?(m, {"movie", 901})
   end
 
+  test "a title played to the end (\"done\") is dated like one ticked" do
+    path =
+      Path.join(System.tmp_dir!(), "roki-marked-done-#{System.unique_integer([:positive])}.json")
+
+    File.write!(
+      path,
+      Jason.encode!(%{
+        "positions" => %{
+          "mal-64340-e11" => %{
+            "data" => "done",
+            "deleted" => false,
+            "updated_at" => 1_796_172_429
+          },
+          "movie-77" => %{"data" => "1234", "deleted" => false, "updated_at" => 1_796_172_500}
+        }
+      })
+    )
+
+    dates = Roki.Stats.marked_at(path)
+    File.rm(path)
+    assert Enum.any?(dates, fn {_k, at} -> at == 1_796_172_429 end)
+    refute Enum.any?(dates, fn {_k, at} -> at == 1_796_172_500 end)
+  end
+
   test "no sync file, no dates", do: assert(Roki.Stats.marked_at("/nonexistent/sync.json") == %{})
 end

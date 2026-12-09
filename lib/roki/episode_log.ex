@@ -3,7 +3,8 @@ defmodule Roki.EpisodeLog do
   Every watch of every episode and film, and on what day (`roki_episode_log`): the first time
   each was finished (`n` 1) and every time it was finished again after (`n` 2, 3… — rewatches).
   Kept from laev's own per-mark times (`sync.json`'s `positions`, each stamped when its value
-  changes), so marks from the site, the player and the terminal app all land here the same way.
+  changes), so marks from the site, the player and the terminal app all land here the same way. A
+  watch is a mark of "seen" (ticked) or "done" (played to the end).
 
   For the history only: hours, counts and stats stay laev's own, which a rewatch does not touch.
 
@@ -49,8 +50,12 @@ defmodule Roki.EpisodeLog do
   def read_marks(marks, anime_shows) do
     parsed = for {name, v} <- marks, key = key_of(name, anime_shows), key != nil, do: {key, v}
 
+    # Watched: "seen" (marked by hand) or "done" (the player reached the end — laev's own word for
+    # it; an episode watched through, never ticked, was missing from the history: ALEX, Overgeared
+    # e11 on 2026-12-08).
     seen =
-      for {key, %{"deleted" => false, "data" => "seen", "updated_at" => at}} <- parsed,
+      for {key, %{"deleted" => false, "data" => data, "updated_at" => at}} <- parsed,
+          data in ["seen", "done"],
           is_integer(at),
           do: {key, at}
 

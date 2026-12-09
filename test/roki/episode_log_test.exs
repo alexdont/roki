@@ -59,6 +59,18 @@ defmodule Roki.EpisodeLogTest do
              %{}
   end
 
+  test "an episode played to the end (\"done\") is a watch, like one ticked (\"seen\")" do
+    done = %{"deleted" => false, "data" => "done", "updated_at" => @t + 500}
+    log = marks!(%{"tv-7-s1e1" => seen(@t), "tv-7-s1e2" => done, "movie-9" => done})
+
+    assert [%{episode: 1, at: @t}, %{episode: 2, at: at2}] =
+             Enum.sort_by(log[{"tv", 7}], & &1.episode)
+
+    assert at2 == @t + 500
+    assert [%{n: 1, at: at9}] = log[{"movie", 9}]
+    assert at9 == @t + 500
+  end
+
   test "a stamp within hours of the last watch is the same watch, and an import's stamp is never a rewatch" do
     marks!(%{"tv-1-s1e1" => seen(@t)})
     assert %{{"tv", 1} => [_]} = marks!(%{"tv-1-s1e1" => seen(@t + 3600)})

@@ -164,7 +164,7 @@ defmodule Roki.Stats do
 
   @doc false
   # When each title was last marked, from the times laev's sync keeps per mark (`sync.json`,
-  # `positions`; only those saying "seen"). A second that carries marks of more than three titles is an import or a sync
+  # `positions`; only those saying "seen" — ticked — or "done" — played to the end). A second that carries marks of more than three titles is an import or a sync
   # (2026-10-01 stamped 12,224 marks at once), not someone watching, and dates nothing.
   def marked_at(path \\ nil) do
     path = path || Path.join(Laev.Scope.dir(), "sync.json")
@@ -174,7 +174,8 @@ defmodule Roki.Stats do
       marks
       |> Enum.flat_map(fn
         # Only a mark of "watched": a position cleared (`""`) or a place to resume is not.
-        {name, %{"deleted" => false, "data" => "seen", "updated_at" => at}} when is_integer(at) ->
+        {name, %{"deleted" => false, "data" => data, "updated_at" => at}}
+        when data in ["seen", "done"] and is_integer(at) ->
           case mark_title(name) do
             nil -> []
             key -> [{at, key}]
