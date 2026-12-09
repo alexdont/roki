@@ -289,6 +289,10 @@ defmodule RokiWeb.SourcesLive do
     heavy_ok = socket.assigns.heavy_ok
     caps = socket.assigns.caps
     parent = self()
+    # Starting by itself (`?auto=1`: Play, Next in the external player's panel) wants one release
+    # that plays — the quick search the player page uses (the best first, a second beside it only
+    # when the first is slow), not a page checked to choose from; the rest stay under Load more.
+    quick? = socket.assigns[:auto] == :pending and not force?
 
     socket
     |> cancel_async(:pipeline)
@@ -320,7 +324,7 @@ defmodule RokiWeb.SourcesLive do
         episode,
         force?,
         mode,
-        false,
+        quick?,
         heavy_ok,
         caps
       )

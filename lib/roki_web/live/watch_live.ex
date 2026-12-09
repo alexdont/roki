@@ -235,7 +235,10 @@ defmodule RokiWeb.WatchLive do
                  {heavy_ok, caps},
                  res,
                  hash || prefer,
-                 if(hash, do: 3, else: 1)
+                 # A release named in the address is looked for a few pages on; the one the last
+                 # episode played (`prefer`) is only a hint — taken when the quick search found it,
+                 # never a reason to probe another page (Next did, and waited like the old search).
+                 if(hash, do: 3, else: 0)
                ),
              pair = if(hash, do: pair, else: within_cap(res, pair)),
              {:ok, pair} <- choose(res, pair, caps),
