@@ -793,6 +793,15 @@ tap that had just resumed it ("plays half a second and stops"). `bindWords` igno
 after a touch pointer (`lastPointer`); a tap acts through its click only. A pause within two seconds
 of a play is reported with its caller's stack (`pause_report`, three a visit) in case it comes back.
 
+**A player leaves nothing behind** (ALEX-197, 2026-12-09): every page-wide listener the player adds
+(document, window, the width query, the video's track lists) goes through `listen()` in sidebar.js,
+carrying the mounted player's `pageSignal`, aborted in `destroyed()`; listeners on the video itself
+carry `videoListeners`' signal (the element is handed on to the next player); the pause probe comes
+off the video, an unused video drops its source, and the subtitle loader stops with the player.
+Before, every episode change kept the whole previous player in memory (5 of 5 after five Nexts,
+measured by WeakRefs to each `#study` and a forced GC; the heap snapshot named the holders). New
+listeners on anything outside `this.el` must use `listen()`.
+
 ## Dialogue on the timeline, skip intro/credits
 - The bar's white marks are where the studied track's lines fall (`dialogueSpans` in `cues.js`, drawn on a canvas by `transport.js`); sound/music lines (`[..]`, `(..)`, anything with ♪) don't count. Player setting "Dialogue on timeline" (`roki:study:talk`).
 - Skip button (`assets/js/study/skip.js`, setting `roki:study:skip`): AniSkip times for anime (`Roki.AniSkip`, MAL id + MAL-local episode, cached a day, 60/min site-wide, off in tests via `aniskip_offline`; sent as `skips` in the player data, dropped when measured on a cut of another length), else gaps in the dialogue (`findSkips`): intro = longest 50–150 s gap starting in the first 10 min, credits = a 45–240 s gap in the last quarter with a line after it, or the silence to the end (only from a complete track, never one still read out of the release on this device). Credits to the end become "Next episode" for a series and nothing for a film. Shown 1.5 s after entering the gap (a growing track may still fill it).

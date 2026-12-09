@@ -13,6 +13,18 @@
 // No framework: the video is a plain <video>, the rest is plain DOM.
 import {parseVtt, activeIndex, liveIndexes, formatTime} from "./cues.js"
 import {bindTransport} from "./transport.js"
+
+// Page-wide listeners (document, window) belong to the player that added them and go with it:
+// left behind, each kept the whole previous player in memory — its video's buffers, decoders and
+// subtitles — one more for every episode in the same tab, until the tab crashed (ALEX-197); and
+// they went on answering keys and clicks meant for the new one. `pageSignal` is the mounted
+// player's; `destroyed()` aborts it.
+let pageSignal = null
+function listen(target, type, fn, opts) {
+  const o = typeof opts === "object" && opts ? {...opts} : {capture: !!opts}
+  if (pageSignal) o.signal = pageSignal
+  target.addEventListener(type, fn, o)
+}
 import {bindAirPlay, remoteSubtitleTrack} from "./airplay.js"
 import {bindSkip} from "./skip.js"
 import {bindLoading} from "./loading.js"
@@ -181,6 +193,8 @@ export const StudySidebar = {
   isKuromojiReady() { return !!tokenizer },
 
   mounted() {
+    this.pageListeners = new AbortController()
+    pageSignal = this.pageListeners.signal
     this.mountedAt = performance.now()
     // `?diag=1` (kept for the tab by app.js, since the page rewrites its own address): the
     // numbers on the page and a report home, for a device that is not at hand.
@@ -318,6 +332,9 @@ export const StudySidebar = {
     // find its own detached video at 0:00 and say the stream "did not start", 25 s after a
     // fallback to another provider, and end the film that was playing fine.
     this.gone = true
+    if (this.pageListeners) this.pageListeners.abort()
+    clearInterval(this.pendingTimer)
+    clearInterval(this.diagTimer)
     clearTimeout(this.startTimer)
     if (this.loader) this.loader.stop()
     document.documentElement.classList.remove("study-open")
@@ -384,10 +401,10 @@ export const StudySidebar = {
     // Where the lines go depends on the picture's shape and the screen's: settled when either changes.
     const place = () => this.placeOverlay()
     for (const ev of ["loadedmetadata", "resize"]) v.addEventListener(ev, place)
-    window.addEventListener("resize", place)
-    window.addEventListener("orientationchange", () => setTimeout(place, 300))
-    document.addEventListener("fullscreenchange", () => setTimeout(place, 100))
-    this.wide.addEventListener("change", place)
+    listen(window, "resize", place)
+    listen(window, "orientationchange", () => setTimeout(place, 300))
+    listen(document, "fullscreenchange", () => setTimeout(place, 100))
+    listen(this.wide, "change", place)
 
     // Progress goes back to the server only when the page asked for it, and never before the
     // resume seek has happened (a playhead at 0 would overwrite where you were).
@@ -404,8 +421,8 @@ export const StudySidebar = {
       // throttled to about once a minute, and a closed one never fires again. Both flush here,
       // and what has not been acknowledged stays in the counter either way.
       this.onHide = () => { if (document.hidden) this.postProgress(true) }
-      document.addEventListener("visibilitychange", this.onHide)
-      window.addEventListener("pagehide", this.onHide)
+      listen(document, "visibilitychange", this.onHide)
+      listen(window, "pagehide", this.onHide)
     }
   },
 
@@ -800,7 +817,7 @@ export const StudySidebar = {
       if (this.tipFor) this.currentWord = this.tipFor
     })
     this.tip.addEventListener("mouseleave", () => { this.onTip = false; this.wordLeave() })
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") this.dismissTip() })
+    listen(document, "keydown", (e) => { if (e.key === "Escape") this.dismissTip() })
 
     // Leaving a word is not always announced: a right click, a context menu, another window
     // taking focus, or the pointer leaving the page can all swallow the "mouseout", and the card
@@ -810,10 +827,10 @@ export const StudySidebar = {
     this.awaySince = 0
     this.onMove = (e) => { this.pointerOn = !!(e.target.closest && e.target.closest(".study-word, .study-tip")) }
     this.onAway = () => { this.pointerOn = false }
-    document.addEventListener("mousemove", this.onMove, {passive: true})
-    document.addEventListener("contextmenu", this.onAway)
-    document.documentElement.addEventListener("mouseleave", this.onAway)
-    window.addEventListener("blur", this.onAway)
+    listen(document, "mousemove", this.onMove, {passive: true})
+    listen(document, "contextmenu", this.onAway)
+    listen(document.documentElement, "mouseleave", this.onAway)
+    listen(window, "blur", this.onAway)
     this.watchTimer = setInterval(() => this.checkTip(), 300)
   },
 
@@ -1157,7 +1174,7 @@ export const StudySidebar = {
       this.el.addEventListener("pointerleave", () => { pointerY = null; overTip = false; evaluate() })
       this.el.addEventListener("pointerdown", (e) => { pointerY = e.clientY; if (e.pointerType === "touch") wake(3000); evaluate() }, {passive: true})
       // (`;` only blurs or unblurs a translation: it must not bring the bar up.)
-      document.addEventListener("keydown", (e) => { if (this.quietKey(e)) return; wake(); evaluate() })
+      listen(document, "keydown", (e) => { if (this.quietKey(e)) return; wake(); evaluate() })
       this.el.addEventListener("roki:wake", () => { wake(); evaluate() })
       this.wakeTimer = setInterval(evaluate, 250)
       evaluate()
@@ -1173,7 +1190,7 @@ export const StudySidebar = {
 
     // ── AirPlay (Safari): the picture on a TV; the bar's button shows when one is in reach.
     this.airplay = bindAirPlay(this.el, this.video, this.stage, this)
-    if (this.video.textTracks && this.video.textTracks.addEventListener) this.video.textTracks.addEventListener("addtrack", () => this.syncRemoteSubs())
+    if (this.video.textTracks && this.video.textTracks.addEventListener) listen(this.video.textTracks, "addtrack", () => this.syncRemoteSubs())
 
     // ── theater and fullscreen
     const theater = $("[data-role=theater]")
@@ -1197,7 +1214,7 @@ export const StudySidebar = {
       else if (this.stage.requestFullscreen) this.stage.requestFullscreen().catch(() => {})
       else if (this.video.webkitEnterFullscreen) this.video.webkitEnterFullscreen()
     })
-    document.addEventListener("fullscreenchange", () => {
+    listen(document, "fullscreenchange", () => {
       const full = document.fullscreenElement === this.stage
       ;(full ? this.stage : this.ui).appendChild(this.tip)
       this.hideTip()
@@ -1253,7 +1270,7 @@ export const StudySidebar = {
     const savedPanel = store.get(this.panelKey)
     const firstTime = immersive ? (studying ? "open" : "closed") : "open"
     this.setPanel(["open", "compact", "closed"].includes(savedPanel) ? savedPanel : firstTime)
-    this.wide.addEventListener("change", reflect)
+    listen(this.wide, "change", reflect)
 
     // ── the two menus
     this.pops = {
@@ -1275,13 +1292,13 @@ export const StudySidebar = {
     this.backdrop.addEventListener("click", () => { this.closePops(); if (!this.wide.matches) this.setSheet(false) })
     // Outside a menu closes it. The path is read at the click: a row that re-drew the menu is gone
     // from the page by the time this runs, and would look like an outside click.
-    document.addEventListener("click", (e) => {
+    listen(document, "click", (e) => {
       const inside = e.composedPath().some((n) => n.classList && (n.classList.contains("study-pop") || n.matches("[data-role=subs-btn], [data-role=audio-btn], [data-role=settings-btn], [data-role=ep-btn]")))
       if (!inside) this.closePops()
     })
     // Escape closes what is open first (a menu, a phone's list); with nothing open it closes the
     // player, like the X. Not while typing in a field, and not when something else already took it.
-    document.addEventListener("keydown", (e) => {
+    listen(document, "keydown", (e) => {
       if (e.key !== "Escape") return
       const menuOpen = this.pops && Object.values(this.pops).some((pop) => !pop.menu.hidden)
       const sheetOpen = !this.wide.matches && this.ui.dataset.sheet === "open"
@@ -1307,8 +1324,8 @@ export const StudySidebar = {
     this.video.addEventListener("loadedmetadata", () => this.refreshAudio())
     const native = this.video.audioTracks
     if (native && native.addEventListener) {
-      native.addEventListener("addtrack", () => this.refreshAudio())
-      native.addEventListener("change", () => this.refreshAudio())
+      listen(native, "addtrack", () => this.refreshAudio())
+      listen(native, "change", () => this.refreshAudio())
     }
 
     // ── settings: timing (a file made for another cut), text size, study mode, peek
@@ -2146,7 +2163,14 @@ export const StudySidebar = {
   // the one the tap on Play unlocked — hidden, outside the LiveView, marked `data-warm`.
   handOnVideo() {
     const v = this.video
-    if (!v || !v.played || !v.played.length) return
+    // The pause probe (`origPause`, a closure over this player) comes off the element first.
+    if (v && Object.prototype.hasOwnProperty.call(v, "pause")) delete v.pause
+    if (!v || !v.played || !v.played.length) {
+      // Not handed on: let the element go. One still loading is kept by the browser, and with
+      // it everything its listeners reach.
+      if (v) { try { v.removeAttribute("src"); v.load() } catch (e) {} }
+      return
+    }
     try {
       v.pause()
       for (const el of v.querySelectorAll("track")) el.remove()
@@ -2883,7 +2907,9 @@ export const StudySidebar = {
 
     // A track read out of the release on this device grows for as long as it plays (and after a
     // seek), so it is never given up on; a file on the server is, once it stops growing.
-    for (let tries = 0; (tries < 75 || track.read) && target.loading === track.url; tries++) {
+    // (and never after the player is gone: a track read on the device was asked for every 4 s for
+    // ever, the whole old player kept alive by the wait — ALEX-197)
+    for (let tries = 0; (tries < 75 || track.read) && target.loading === track.url && !this.gone; tries++) {
       try {
         // A track read out of the release on this device has no address: it is asked for its
         // text so far, the same way a file still being written is.

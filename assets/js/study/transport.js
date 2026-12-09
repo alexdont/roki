@@ -271,7 +271,7 @@ export function bindTransport(root, video, stage, study) {
       case "f": $("[data-role=fullscreen]")?.click(); break
       default: return
     }
-  })
+  }, {signal: study.pageListeners ? study.pageListeners.signal : undefined})
 
   showPlaying(); showTime(); showVolume()
 }
