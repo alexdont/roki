@@ -1836,7 +1836,17 @@ defmodule Roki.Profile do
 
     %{rows: rows} =
       Repo.query!(
-        "select type, score, count(*) from roki_ratings where user_uuid = $1 and score > 0 group by type, score",
+        # Only titles in the watch history, under the kind the history files them as — so a
+        # bar's count is what its link to the history lists. An anime film or show is rated on
+        # TMDB *and* on MyAnimeList, and the history holds it once, as anime: its TMDB rating is
+        # left out (counted, it put ~50 films in Movies the history files under Anime, twice).
+        """
+        select r.type, r.score, count(*) from roki_ratings r
+        where r.user_uuid = $1 and r.score > 0
+          and exists (select 1 from roki_watched w
+                      where w.user_uuid = r.user_uuid and w.type = r.type and w.id = r.id)
+        group by r.type, r.score
+        """,
         [bin]
       )
 

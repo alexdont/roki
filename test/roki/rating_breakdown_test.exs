@@ -42,12 +42,33 @@ defmodule Roki.RatingBreakdownTest do
       %{uuid: user.uuid}
     end
 
+    defp item(type, id),
+      do: %{type: type, id: id, title: "T#{id}", at: 0, dated?: false, status: "finished"}
+
     test "a season rated on its own counts with the shows", %{uuid: uuid} do
+      Profile.replace_watched(uuid, [item("tv", 7)])
       Profile.note_rating(uuid, {"tv", 7}, 8.0, local: true)
       Profile.put_season_rating(uuid, 7, 1, 8.0)
       Profile.put_season_rating(uuid, 7, 2, 6.5)
 
       assert %{"tv" => %{8.0 => 2, 6.5 => 1}} = Profile.rating_counts(uuid)
+    end
+
+    test "a title is counted once, as the history files it — an anime film's TMDB rating is not a film",
+         %{uuid: uuid} do
+      Profile.replace_watched(uuid, [
+        item("movie", 1),
+        # Rated on TMDB as film 2 and on MyAnimeList as entry 50; the history has it as anime.
+        Map.merge(item("movie", 2), %{mal_id: 50, anime: true})
+      ])
+
+      Profile.note_rating(uuid, {"movie", 1}, 8.0, local: true)
+      Profile.note_rating(uuid, {"movie", 2}, 9.0, local: true)
+      Profile.note_rating(uuid, {"mal", 50}, 9.0, local: true)
+      # Rated, never marked watched: not in the history, so not on its bars either.
+      Profile.note_rating(uuid, {"movie", 3}, 5.0, local: true)
+
+      assert Profile.rating_counts(uuid) == %{"movie" => %{8.0 => 1}, "mal" => %{9.0 => 1}}
     end
   end
 end
