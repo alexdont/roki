@@ -1901,11 +1901,13 @@ defmodule Roki.Profile do
   end
 
   @doc """
-  What this account rated at each score, newest first, up to `per` a score (six: the sheet's row) — for the rating
-  sheet's shelf: `%{"8.5" => [%{type, id, title, year, poster}]}`, the keys as the slider says
-  them (`score_key/1`). One kind at a time (`type`: films, shows or anime — TMDB's order is
-  only known within a kind), the title at `except` left out. Newest is a date where there is
-  one (MyAnimeList, a rating made here), else the place in TMDB's list (`seq`).
+  What this account rated at each score, the most recently *watched* first, up to `per` a score
+  (six: the sheet's row) — for the rating sheet's shelf: `%{"8.5" => [%{type, id, title, year,
+  poster}]}`, the keys as the slider says them (`score_key/1`). One kind at a time (`type`:
+  films, shows or anime), the title at `except` left out. Ordered by the day the title was
+  watched (the watch history's), not the day it was rated: a backlog — something watched years
+  ago, rated or backdated today — is not what the score is being compared with. Only titles in
+  the history with a day of their own; an undated one (an import) is left out.
   """
   def rated_like(uuid, type, except \\ nil, per \\ 6)
       when is_binary(uuid) and type in ["movie", "tv", "mal"] do
@@ -1913,7 +1915,12 @@ defmodule Roki.Profile do
 
     %{rows: rows} =
       Repo.query!(
-        "select id, score from roki_ratings where user_uuid = $1 and type = $2 order by rated_at desc nulls last, seq desc nulls last, id desc",
+        """
+        select r.id, r.score from roki_ratings r
+        join roki_watched w on w.user_uuid = r.user_uuid and w.type = r.type and w.id = r.id
+        where r.user_uuid = $1 and r.type = $2 and r.score > 0 and w.dated
+        order by w.at desc, r.rated_at desc nulls last, r.seq desc nulls last, r.id desc
+        """,
         [bin, type]
       )
 
